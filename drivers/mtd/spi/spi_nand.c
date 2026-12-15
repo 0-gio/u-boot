@@ -12,18 +12,23 @@
 */
 
 #include <common.h>
+#include <asm/global_data.h>
 #include <nand.h>
 #include <linux/mtd/nand.h>
 #include <spi_flash.h>
 #include <asm/errno.h>
-#include "spi_flash_internal.h"
 #include "spi_nand_dev.h"
 #include <malloc.h>
+#include "spi.h"
+#include "sf_internal.h"
+#include <watchdog.h>
 
 #define CONFIG_SF_DEFAULT_SPEED		(48 * 1000 * 1000)
 #define TIMEOUT		5000
 #define MFID_GIGA	0xc8
 #define MFID_ATO	0x9b
+#define TOSHIBA_NORM_READ_MASK	0x1F
+
 /* Macronix Specific Defines */
 #define MFID_MACRONIX   	0xc2
 #define MACRONIX_WRAP		((0 & 0x3) << 6)
@@ -31,15 +36,30 @@
 
 #define MACRONIX_NORM_READ_MASK	(MACRONIX_WRAP | MACRONIX_PLANE | 0x0F)
 
+/* Fidelix Specific Defines */
+#define SET_CMD_PLANE_BIT(plane)	(plane << 4)
+/* Introduce the 6th bit in the page address and insert the plane ID */
+#define INSERT_PLANE_BIT(x, plane)	(((x << 1) & 0xFFFFFF80) | (x & 0x3F) \
+								| (plane << 6))
+
+#define GIGADEVICE_NORM_READ_MASK 0x0F
+
 #define spi_print(...)  printf("spi_nand: " __VA_ARGS__)
+
+DECLARE_GLOBAL_DATA_PTR;
 
 struct nand_chip nand_chip[CONFIG_SYS_MAX_NAND_DEVICE];
 int verify_3bit_ecc(int status);
 int verify_2bit_ecc(int status);
 int verify_dummy_ecc(int status);
+int verify_2bit_toshiba_ecc(int status);
 void gigadevice_norm_read_cmd(u8 *cmd, int column);
+void gigadevice_norm_read_cmd_12bit_addr(u8 *cmd, int column);
 void macronix_norm_read_cmd(u8 *cmd, int column);
 void winbond_norm_read_cmd(u8 *cmd, int column);
+void toshiba_norm_read_cmd(u8 *cmd, int column);
+void fidelix_norm_read_cmd(u8 *cmd, int column);
+
 int spi_nand_die_select(struct mtd_info *mtd, struct spi_flash *flash,
 			int die_id);
 
@@ -52,6 +72,7 @@ static struct spi_nand_flash_params spi_nand_flash_tbl[] = {
 		.erase_size = 0x00020000,
 		.no_of_dies = 1,
 		.prev_die_id = INT_MAX,
+		.plane_id = 0,
 		.pages_per_die = 0x10000,
 		.pages_per_sector = 64,
 		.nr_sectors = 1024,
@@ -63,11 +84,29 @@ static struct spi_nand_flash_params spi_nand_flash_tbl[] = {
 		.name = "GD5F1GQ4XC",
 	},
 	{
+		.id = { 0xc8, 0xc1, 0xc8, 0xc1 },
+		.page_size = 2048,
+		.erase_size = 0x00020000,
+		.no_of_dies = 1,
+		.prev_die_id = INT_MAX,
+		.plane_id = 0,
+		.pages_per_die = 0x10000,
+		.pages_per_sector = 64,
+		.nr_sectors = 1024,
+		.oob_size = 128,
+		.protec_bpx = 0xC7,
+		.norm_read_cmd = gigadevice_norm_read_cmd_12bit_addr,
+		.verify_ecc = verify_3bit_ecc,
+		.die_select = NULL,
+		.name = "GD5F1GQ4R",
+	},
+	{
 		.id = { 0xc8, 0xb4, 0x68, 0xc8 },
 		.page_size = 4096,
 		.erase_size = 0x00040000,
 		.no_of_dies = 1,
 		.prev_die_id = INT_MAX,
+		.plane_id = 0,
 		.pages_per_die = 0x20000,
 		.pages_per_sector = 64,
 		.nr_sectors = 2048,
@@ -84,6 +123,7 @@ static struct spi_nand_flash_params spi_nand_flash_tbl[] = {
 		.erase_size = 0x00020000,
 		.no_of_dies = 1,
 		.prev_die_id = INT_MAX,
+		.plane_id = 0,
 		.pages_per_die = 0x10000,
 		.pages_per_sector = 64,
 		.nr_sectors = 1024,
@@ -100,6 +140,7 @@ static struct spi_nand_flash_params spi_nand_flash_tbl[] = {
 		.erase_size = 0x00020000,
 		.no_of_dies = 1,
 		.prev_die_id = INT_MAX,
+		.plane_id = 0,
 		.pages_per_die = 0x10000,
 		.pages_per_sector = 64,
 		.nr_sectors = 1024,
@@ -116,6 +157,7 @@ static struct spi_nand_flash_params spi_nand_flash_tbl[] = {
 		.erase_size = 0x00020000,
 		.no_of_dies = 1,
 		.prev_die_id = INT_MAX,
+		.plane_id = 0,
 		.pages_per_die = 0x10000,
 		.pages_per_sector = 64,
 		.nr_sectors = 1024,
@@ -132,6 +174,7 @@ static struct spi_nand_flash_params spi_nand_flash_tbl[] = {
 		.erase_size = 0x00020000,
 		.no_of_dies = 2,
 		.prev_die_id = INT_MAX,
+		.plane_id = 0,
 		.pages_per_die = 0x10000,
 		.pages_per_sector = 64,
 		.nr_sectors = 2048,
@@ -142,7 +185,40 @@ static struct spi_nand_flash_params spi_nand_flash_tbl[] = {
 		.die_select = spi_nand_die_select,
 		.name = "W25M02GV",
         },
-
+	{
+		.id = { 0x00, 0x98, 0xcd, 0x98 },
+		.page_size = 4096,
+		.erase_size = 0x00040000,
+		.no_of_dies = 1,
+		.prev_die_id = INT_MAX,
+		.plane_id = 0,
+		.pages_per_die = 0x20000,
+		.pages_per_sector = 64,
+		.nr_sectors = 2048,
+		.oob_size = 128,
+		.protec_bpx = 0xC7,
+		.norm_read_cmd = toshiba_norm_read_cmd,
+		.verify_ecc = verify_2bit_toshiba_ecc,
+		.die_select = NULL,
+		.name = "TC58CVG2S0F",
+	},
+	{
+		.id = { 0x00, 0xe5, 0x72, 0xe5 },
+		.page_size = 2048,
+		.erase_size = 0x00020000,
+		.no_of_dies = 2,
+		.prev_die_id = INT_MAX,
+		.plane_id = 0,
+		.pages_per_die = 0x10000,
+		.pages_per_sector = 64,
+		.nr_sectors = 2048,
+		.oob_size = 64,
+		.protec_bpx = 0xC7,
+		.norm_read_cmd = fidelix_norm_read_cmd,
+		.verify_ecc = verify_2bit_ecc,
+		.die_select = NULL,
+		.name = "FM35X2GA",
+        },
 };
 
 struct spi_nand_flash_params *params;
@@ -156,10 +232,26 @@ void gigadevice_norm_read_cmd(u8 *cmd, int column)
 	cmd[3] = (u8)(column);
 }
 
+void gigadevice_norm_read_cmd_12bit_addr(u8 *cmd, int column)
+{
+	cmd[0] = IPQ40XX_SPINAND_CMD_NORM_READ;
+	cmd[1] = ((u8)(column >> 8) & GIGADEVICE_NORM_READ_MASK);
+	cmd[2] = (u8)(column);
+	cmd[3] = 0;
+}
+
 void macronix_norm_read_cmd(u8 *cmd, int column)
 {
 	cmd[0] = IPQ40XX_SPINAND_CMD_NORM_READ;
 	cmd[1] = ((u8)(column >> 8) & MACRONIX_NORM_READ_MASK);
+	cmd[2] = (u8)(column);
+	cmd[3] = 0;
+}
+
+void fidelix_norm_read_cmd(u8 *cmd, int column)
+{
+	cmd[0] = IPQ40XX_SPINAND_CMD_NORM_READ;
+	cmd[1] = ((u8)(column >> 8)) | SET_CMD_PLANE_BIT(params->plane_id);
 	cmd[2] = (u8)(column);
 	cmd[3] = 0;
 }
@@ -170,6 +262,49 @@ void winbond_norm_read_cmd(u8 *cmd, int column)
 	cmd[1] = (u8)(column >> 8);
 	cmd[2] = (u8)(column);
 	cmd[3] = 0;
+}
+
+void toshiba_norm_read_cmd(u8 *cmd, int column)
+{
+	cmd[0] = IPQ40XX_SPINAND_CMD_NORM_READ;
+	cmd[1] = ((u8)(column >> 8) & TOSHIBA_NORM_READ_MASK);
+	cmd[2] = (u8)(column);
+	cmd[3] = 0;
+}
+
+int spi_nand_flash_cmd_poll_bit(struct spi_flash *flash, unsigned long timeout,
+				u8 cmd, u8 poll_bit, u8 *status)
+{
+	struct spi_slave *spi = flash->spi;
+	unsigned long timebase;
+	u8 cmd_buf[2];
+
+	cmd_buf[0] = 0x0F;
+	cmd_buf[1] = cmd;
+
+	timebase = get_timer(0);
+	do {
+		WATCHDOG_RESET();
+
+		spi_flash_cmd_read(spi, cmd_buf, 2, status, 1);
+		if ((*status & poll_bit) == 0)
+			break;
+
+	} while (get_timer(timebase) < timeout);
+
+	if ((*status & poll_bit) == 0)
+		return 0;
+
+	/* Timed out */
+	debug("SF: time out!\n");
+	return -1;
+}
+
+int spi_nand_flash_cmd_wait_ready(struct spi_flash *flash, u8 status_bit, u8 *status,
+					unsigned long timeout)
+{
+	return spi_nand_flash_cmd_poll_bit(flash, timeout,
+				0xC0, status_bit, status);
 }
 
 static int spinand_waitfunc(struct mtd_info *mtd, u8 val, u8 *status)
@@ -216,6 +351,19 @@ static int get_die_id(struct ipq40xx_spinand_info *info, u32 page)
 	return die_id;
 }
 
+static int get_plane_id(struct ipq40xx_spinand_info *info, u32 page)
+{
+	if (info->params->no_of_dies == 2 && info->params->die_select == NULL) {
+		params->plane_id = page / info->params->pages_per_die;
+
+		if (params->plane_id > info->params->no_of_dies) {
+			printf("Invalid Plane ID: %d\n", params->plane_id);
+			return -EINVAL;
+		}
+	}
+	return 0;
+}
+
 int spi_nand_die_select(struct mtd_info *mtd, struct spi_flash *flash,
 			int die_id)
 {
@@ -223,7 +371,7 @@ int spi_nand_die_select(struct mtd_info *mtd, struct spi_flash *flash,
 	u8 status;
 	int ret = 0;
 
-	if(die_id < 0)
+	if (die_id < 0)
 		return -EINVAL;
 
 	if (params->prev_die_id == die_id)
@@ -259,6 +407,16 @@ static inline int do_die_select(struct mtd_info *mtd, struct spi_flash *flash,
 	return ret;
 }
 
+static int fidelix_plane_select(u32 page)
+{
+	if (params->no_of_dies == 2 && params->die_select == NULL) {
+		if (params->plane_id)
+			page = page - params->pages_per_die;
+		page = INSERT_PLANE_BIT(page, params->plane_id);
+	}
+	return page;
+}
+
 static int spi_nand_erase(struct mtd_info *mtd, struct erase_info *instr)
 {
 	u8 cmd[8];
@@ -282,6 +440,9 @@ static int spi_nand_erase(struct mtd_info *mtd, struct erase_info *instr)
 	if (ret)
 		goto out;
 
+	if (get_plane_id(info, page))
+		goto out;
+
 	ret = spi_flash_cmd(flash->spi, IPQ40XX_SPINAND_CMD_WREN, NULL, 0);
 	if (ret) {
 		printf ("Write enable failed %s\n", __func__);
@@ -291,6 +452,8 @@ static int spi_nand_erase(struct mtd_info *mtd, struct erase_info *instr)
 	if (ret) {
 		goto out;
 	}
+
+	page = fidelix_plane_select(page);
 
 	cmd[0] = IPQ40XX_SPINAND_CMD_ERASE;
 	cmd[1] = (u8)(page >> 16);
@@ -350,6 +513,10 @@ static int spi_nand_block_isbad(struct mtd_info *mtd, loff_t offs)
 	if (ret)
 		goto out;
 
+	if (get_plane_id(info, page))
+		goto out;
+	page = fidelix_plane_select(page);
+
 	cmd[0] = IPQ40XX_SPINAND_CMD_READ;
 	cmd[1] = (u8)(page >> 16);
 	cmd[2] = (u8)(page >> 8);
@@ -400,6 +567,9 @@ static int spinand_write_oob_std(struct mtd_info *mtd, struct nand_chip *chip,
 	if (ret)
 		goto out;
 
+	if (get_plane_id(info, page))
+		goto out;
+
 	ret = spi_flash_cmd(flash->spi, IPQ40XX_SPINAND_CMD_WREN, NULL, 0);
 	if (ret) {
 		printf("Write enable failed in %s\n", __func__);
@@ -407,7 +577,7 @@ static int spinand_write_oob_std(struct mtd_info *mtd, struct nand_chip *chip,
 	}
 
 	cmd[0] = IPQ40XX_SPINAND_CMD_PLOAD;
-	cmd[1] = (u8)(column >> 8);
+	cmd[1] = ((u8)(column >> 8)) | SET_CMD_PLANE_BIT(params->plane_id);
 	cmd[2] = (u8)(column);
 
 	ret = spi_flash_cmd_write(flash->spi, cmd, 3, wbuf, ops->ooblen);
@@ -416,6 +586,8 @@ static int spinand_write_oob_std(struct mtd_info *mtd, struct nand_chip *chip,
 		ret = 1;
 		goto out;
 	}
+
+	page = fidelix_plane_select(page);
 
 	cmd[0] = IPQ40XX_SPINAND_CMD_PROG;
 	cmd[1] = (u8)(page >> 16);
@@ -540,6 +712,18 @@ int verify_2bit_ecc(int status)
 		return 0;
 }
 
+int verify_2bit_toshiba_ecc(int status)
+{
+	int ecc_status = (status & SPINAND_2BIT_ECC_MASK);
+
+	if (ecc_status == SPINAND_2BIT_ECC_ERROR)
+		return ECC_ERR;
+	else if (ecc_status == SPINAND_2BIT_ECC_CORRECTED_TOSHIBA)
+		return ECC_CORRECTED;
+	else
+		return 0;
+}
+
 int verify_dummy_ecc(int status)
 {
 	return 0;
@@ -569,6 +753,10 @@ static int spi_nand_read_std(struct mtd_info *mtd, loff_t from, struct mtd_oob_o
 		ret = do_die_select(mtd, flash, info, page);
 		if (ret)
 			goto out;
+
+		if (get_plane_id(info, page))
+			goto out;
+		page = fidelix_plane_select(page);
 
 		cmd[0] = IPQ40XX_SPINAND_CMD_READ;
 		cmd[1] = (u8)(page >> 16);
@@ -600,10 +788,7 @@ static int spi_nand_read_std(struct mtd_info *mtd, loff_t from, struct mtd_oob_o
 
 		/* Read Data */
 		if (bytes) {
-			cmd[0] = IPQ40XX_SPINAND_CMD_NORM_READ;
-			cmd[1] = 0;
-			cmd[2] = 0;
-			cmd[3] = 0;
+			info->params->norm_read_cmd(cmd, 0);
 			ret = spi_flash_cmd_read(flash->spi, cmd, 4, ops->datbuf, bytes);
 			if (ret) {
 				printf("%s: read data failed\n", __func__);
@@ -644,7 +829,7 @@ static int spi_nand_read(struct mtd_info *mtd, loff_t from, size_t len,
 	struct mtd_oob_ops ops = {0};
 	u32 ret;
 
-	ops.mode = MTD_OOB_AUTO;
+	ops.mode = MTD_OPS_AUTO_OOB;
 	ops.len = len;
 	ops.datbuf = (uint8_t *)buf;
 	ret = spi_nand_read_std(mtd, from, &ops);
@@ -702,6 +887,9 @@ static int spi_nand_write_std(struct mtd_info *mtd, loff_t to, struct mtd_oob_op
 		if (ret)
 			goto out;
 
+		if (get_plane_id(info, page))
+			goto out;
+
 		ret = spi_flash_cmd(flash->spi, IPQ40XX_SPINAND_CMD_WREN, NULL, 0);
 		if (ret) {
 			printf("Write enable failed\n");
@@ -710,13 +898,15 @@ static int spi_nand_write_std(struct mtd_info *mtd, loff_t to, struct mtd_oob_op
 
 		/* buffer to be transmittted here */
 		cmd[0] = IPQ40XX_SPINAND_CMD_PLOAD;
-		cmd[1] = 0;
+		cmd[1] = SET_CMD_PLANE_BIT(params->plane_id);
 		cmd[2] = 0;
 		ret = spi_flash_cmd_write(flash->spi, cmd, 3, wbuf, bytes);
 		if (ret) {
 			printf("%s: write command failed\n", __func__);
 			goto out;
 		}
+
+		page = fidelix_plane_select(page);
 
 		cmd[0] = IPQ40XX_SPINAND_CMD_PROG;
 		cmd[1] = (u8)(page >> 16);
@@ -748,6 +938,8 @@ static int spi_nand_write_std(struct mtd_info *mtd, loff_t to, struct mtd_oob_op
 		}
 		if (ops->ooblen)
 			ret = spi_nand_write_oob_data(mtd, to, ops);
+
+		ops->retlen += bytes;
 		write_len -= bytes;
 		if (!write_len)
 			break;
@@ -771,6 +963,7 @@ static int spi_nand_write(struct mtd_info *mtd, loff_t to, size_t len,
 	ops.len = len;
 	ops.datbuf = (uint8_t *)buf;
 	ret = spi_nand_write_std(mtd, to, &ops);
+	*retlen = ops.retlen;
 
 	return ret;
 }
@@ -789,10 +982,9 @@ static int spi_nand_write_oob(struct mtd_info *mtd, loff_t to,
 	return ret;
 }
 
-struct spi_flash *spi_nand_flash_probe(struct spi_slave *spi,
-                                                u8 *idcode)
+int spi_nand_flash_probe(struct spi_slave *spi, struct spi_flash *flash,
+							u8 *idcode)
 {
-	struct spi_flash *flash;
 	unsigned int i;
 
 	for (i = 0; i < ARRAY_SIZE(spi_nand_flash_tbl); i++) {
@@ -809,25 +1001,16 @@ struct spi_flash *spi_nand_flash_probe(struct spi_slave *spi,
 	}
 
 	if (i == ARRAY_SIZE(spi_nand_flash_tbl)) {
-		printf("SF NAND unsupported id:%x:%x:%x:%x",
-			idcode[0], idcode[1], idcode[2], idcode[3]);
-		return NULL;
+		return -EINVAL;
 	}
-
-	flash = (struct spi_flash *)malloc(sizeof (*flash));
-	if (!flash) {
-		printf ("SF Failed to allocate memeory\n");
-		return NULL;
-	}
-
-	flash->spi = spi;
 
 	flash->name = params->name;
 	flash->page_size = params->page_size;
 	flash->sector_size = params->page_size;
+	flash->erase_size = params->erase_size;
 	flash->size = (params->page_size * params->nr_sectors * params->pages_per_sector);
 
-	return flash;
+	return 0;
 }
 
 static int spinand_unlock_protect(struct mtd_info *mtd)
@@ -938,6 +1121,9 @@ int spi_nand_init(void)
 	struct nand_chip *chip;
 	struct ipq40xx_spinand_info *info;
 	int ret;
+	int node;
+	u8 bus = CONFIG_SF_DEFAULT_BUS;
+	u8 cs = CONFIG_SF_SPI_NAND_CS;
 
 	info = (struct ipq40xx_spinand_info *)malloc(
 			sizeof(struct ipq40xx_spinand_info));
@@ -947,10 +1133,15 @@ int spi_nand_init(void)
 	}
 	memset(info, '0', sizeof(struct ipq40xx_spinand_info));
 
-	flash = spi_flash_probe(CONFIG_SF_DEFAULT_BUS,
-				CONFIG_SF_SPI_NAND_CS,
-				CONFIG_SF_DEFAULT_SPEED,
-				CONFIG_SF_DEFAULT_MODE);
+	node = fdt_path_offset(gd->fdt_blob, "/spi/spi_nand");
+	if (node >= 0) {
+		bus = fdtdec_get_uint(gd->fdt_blob,
+			node, "bus-num", CONFIG_SF_DEFAULT_BUS);
+		cs = fdtdec_get_uint(gd->fdt_blob,
+			node, "cs", CONFIG_SF_SPI_NAND_CS);
+	}
+	flash = spi_flash_probe(bus, cs, CONFIG_SF_DEFAULT_SPEED,
+					CONFIG_SF_DEFAULT_MODE);
 	if (!flash) {
 	    	free(info);
 		spi_print("Id could not be mapped\n");
@@ -962,20 +1153,19 @@ int spi_nand_init(void)
 
 	mtd->priv = chip;
 	mtd->writesize = flash->page_size;
+	mtd->writebufsize = mtd->writesize;
 	mtd->erasesize = params->erase_size;
 	mtd->oobsize = params->oob_size;
 	mtd->size = flash->size;
 	mtd->type = MTD_NANDFLASH;
 	mtd->flags = MTD_CAP_NANDFLASH;
-	mtd->point = NULL;
-	mtd->unpoint = NULL;
-	mtd->read = spi_nand_read;
-	mtd->write = spi_nand_write;
-	mtd->erase = spi_nand_erase;
-	mtd->read_oob = spi_nand_read_oob;
-	mtd->write_oob = spi_nand_write_oob;
-	mtd->block_isbad = spi_nand_block_isbad;
-	mtd->block_markbad = spi_nand_block_markbad;
+	mtd->_read = spi_nand_read;
+	mtd->_write = spi_nand_write;
+	mtd->_erase = spi_nand_erase;
+	mtd->_read_oob = spi_nand_read_oob;
+	mtd->_write_oob = spi_nand_write_oob;
+	mtd->_block_isbad = spi_nand_block_isbad;
+	mtd->_block_markbad = spi_nand_block_markbad;
 
 	chip->page_shift = ffs(mtd->writesize) - 1;
 	chip->phys_erase_shift = ffs(mtd->erasesize) - 1;

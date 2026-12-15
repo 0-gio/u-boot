@@ -1,6 +1,6 @@
 /*
  * BLSP QUP SPI controller driver.
- * Copyright (c) 2015, The Linux Foundation. All rights reserved.
+ * Copyright (c) 2015, 2017 The Linux Foundation. All rights reserved.
  *
  * Redistribution and use in source and binary forms, with or without
  * modification, are permitted provided that the following conditions are
@@ -29,35 +29,20 @@
  */
 
 #include <common.h>
-#include <watchdog.h>
 #include <spi.h>
 #include <malloc.h>
 #include <asm/io.h>
 #include <asm/errno.h>
-#include <asm/arch-qcom-common/gpio.h>
-#include <asm/arch-qcom-common/bam.h>
-#include <asm/arch-ipq40xx/iomap.h>
+#include <asm/arch-qca-common/bam.h>
 #include "qca_qup_spi_bam.h"
+#include <asm/arch-qca-common/gpio.h>
+#include <fdtdec.h>
 
 DECLARE_GLOBAL_DATA_PTR;
 
-/*
- * CS GPIO number array cs_gpio_array[port_num][cs_num]
- * cs_gpio_array[0][x] -- QUP0
- */
-static unsigned int cs_gpio_array_dk01[NUM_PORTS][NUM_CS] = {
-	{
-		QUP0_SPI_CS_0, QUP0_SPI_CS_1_DK01,
-	},
-};
-
-static unsigned int cs_gpio_array_dk04[NUM_PORTS][NUM_CS] = {
-	{
-		QUP0_SPI_CS_0, QUP0_SPI_CS_1_DK04,
-	},
-};
-
-static unsigned int (*cs_gpio_array)[NUM_CS] = cs_gpio_array_dk01;
+static unsigned int read_pipe[NO_OF_QUPS];
+static unsigned int write_pipe[NO_OF_QUPS];
+static unsigned char qup_pipe_initialized = 0;
 
 static int check_bit_state(uint32_t reg_addr, int bit_num, int val,
 							int us_delay)
@@ -184,61 +169,123 @@ void spi_init()
 	/* do nothing */
 }
 
+static void qup_pipe_init(void)
+{
+	char rd_pipe_name[10], wr_pipe_name[10];
+	int node,i;
+
+	qup_pipe_initialized = 1;
+	node = fdt_path_offset(gd->fdt_blob, "/spi");
+	if (node >= 0) {
+		for(i = 0; i < NO_OF_QUPS; i++) {
+
+		        snprintf(rd_pipe_name, sizeof(rd_pipe_name),
+				"rd_pipe_%01d", i);
+
+		        snprintf(wr_pipe_name, sizeof(wr_pipe_name),
+				"wr_pipe_%01d", i);
+
+			read_pipe[i] = fdtdec_get_uint(gd->fdt_blob,
+					node, rd_pipe_name, 0);
+			write_pipe[i] = fdtdec_get_uint(gd->fdt_blob,
+					node, wr_pipe_name, 0);
+		}
+	}
+}
+
 /*
  * Function to assert and De-assert chip select
  */
 static void CS_change(int port_num, int cs_num, int enable)
 {
-	unsigned int cs_gpio = cs_gpio_array[port_num][cs_num];
-	uint32_t addr = GPIO_IN_OUT_ADDR(cs_gpio);
-	uint32_t val = readl(addr);
+	unsigned int cs_gpio = 0;
+	uint32_t addr = 0;
+	uint32_t val = 0;
+        char spi_node_path[32];
+	int spi_cs_node = 0, spi_cs_gpio_node = 0;
 
-	val &= ~(GPIO_OUT);
+	snprintf(spi_node_path, sizeof(spi_node_path),
+			"/spi/spi%d/cs%d", port_num, cs_num);
+
+        spi_cs_node = fdt_path_offset(gd->fdt_blob, spi_node_path);
+	spi_cs_gpio_node = fdt_first_subnode(gd->fdt_blob, spi_cs_node);
+
+	cs_gpio = fdtdec_get_uint(gd->fdt_blob, spi_cs_gpio_node, "gpio", 0);
+
+	addr = GPIO_IN_OUT_ADDR(cs_gpio);
+	val = readl(addr);
+
+	val &= (~(GPIO_OUT));
 	if (!enable)
-		val |= GPIO_OUT;
+		val |= (GPIO_OUT);
 	writel(val, addr);
 }
 
-static void blsp_pin_config(unsigned int port_num, int cs_num)
+/*
+ * BLSP TLMM configuration
+ */
+int blsp_pin_config(unsigned int port_num, int cs_num)
 {
-        unsigned int gpio;
-	gpio = cs_gpio_array[port_num][cs_num];
-	/* configure CS */
-	gpio_tlmm_config(gpio, FUNC_SEL_GPIO, GPIO_OUTPUT, GPIO_PULL_UP,
-			GPIO_DRV_STR_10MA, GPIO_FUNC_ENABLE, 0, 0, 0);
+	char spi_node_path[32];
+	int spi_node = 0;
+
+	snprintf(spi_node_path, sizeof(spi_node_path),
+			"/spi/spi%d/cs%d", port_num, cs_num);
+
+        spi_node = fdt_path_offset(gd->fdt_blob, spi_node_path);
+	if (spi_node >= 0) {
+	        qca_gpio_init(spi_node);
+	} else {
+		printf("SPI : Node not found, skipping initialization\n");
+		return -1;
+	}
+
+	return 0;
+}
+
+int cs_is_valid(unsigned int port_num, int cs_num)
+{
+	char spi_node_path[32];
+	int spi_node = 0;
+
+	snprintf(spi_node_path, sizeof(spi_node_path),
+			"/spi/spi%d/cs%d", port_num, cs_num);
+
+        spi_node = fdt_path_offset(gd->fdt_blob, spi_node_path);
+	if (spi_node >= 0)
+	        return 1;
+	else
+		return 0;
 }
 
 int qup_bam_init(struct ipq_spi_slave *ds)
 {
-	unsigned int read_pipe = QUP0_DATA_PRODUCER_PIPE;
-	unsigned int write_pipe = QUP0_DATA_CONSUMER_PIPE;
 	uint8_t read_pipe_grp = QUP0_DATA_PRODUCER_PIPE_GRP;
 	uint8_t write_pipe_grp = QUP0_DATA_CONSUMER_PIPE_GRP;
 	int bam_ret;
 
+	if (!qup_pipe_initialized)
+		qup_pipe_init();
+
 	/* Pipe numbers based on the QUP index */
 	if (ds->slave.bus == BLSP0_SPI) {
-		read_pipe = QUP0_DATA_PRODUCER_PIPE;
-		write_pipe = QUP0_DATA_CONSUMER_PIPE;
 		read_pipe_grp = QUP0_DATA_PRODUCER_PIPE_GRP;
 		write_pipe_grp = QUP0_DATA_CONSUMER_PIPE_GRP;
 	} else if (ds->slave.bus == BLSP1_SPI) {
-		read_pipe = QUP1_DATA_PRODUCER_PIPE;
-		write_pipe = QUP1_DATA_CONSUMER_PIPE;
 		read_pipe_grp = QUP1_DATA_PRODUCER_PIPE_GRP;
 		write_pipe_grp = QUP1_DATA_CONSUMER_PIPE_GRP;
 	}
 
 	bam.base = BLSP0_BAM_BASE;
 	/* Set Read Pipe Params */
-	bam.pipe[DATA_PRODUCER_PIPE_INDEX].pipe_num = read_pipe;
+	bam.pipe[DATA_PRODUCER_PIPE_INDEX].pipe_num = read_pipe[ds->slave.bus];
 	bam.pipe[DATA_PRODUCER_PIPE_INDEX].trans_type = BAM2SYS;
 	bam.pipe[DATA_PRODUCER_PIPE_INDEX].fifo.size = QUP_BAM_DATA_FIFO_SIZE;
 	bam.pipe[DATA_PRODUCER_PIPE_INDEX].fifo.head = qup_spi_data_desc_fifo;
 	bam.pipe[DATA_PRODUCER_PIPE_INDEX].lock_grp = read_pipe_grp;
 
 	/* Set Write pipe params. */
-	bam.pipe[DATA_CONSUMER_PIPE_INDEX].pipe_num = write_pipe;
+	bam.pipe[DATA_CONSUMER_PIPE_INDEX].pipe_num = write_pipe[ds->slave.bus];
 	bam.pipe[DATA_CONSUMER_PIPE_INDEX].trans_type = SYS2BAM;
 	bam.pipe[DATA_CONSUMER_PIPE_INDEX].fifo.size = QUP_BAM_DATA_FIFO_SIZE;
 	bam.pipe[DATA_CONSUMER_PIPE_INDEX].fifo.head = qup_spi_data_desc_fifo;
@@ -291,12 +338,18 @@ struct spi_slave *spi_setup_slave(unsigned int bus, unsigned int cs,
 {
 	struct ipq_spi_slave *ds;
 
+	/*
+	 * spi gpios are not initialised for DK07-C2. If probed, the
+	 * controller will indefinitely wait for response from slave.
+	 * Hence, return NULL.
+	 */
 	ds = malloc(sizeof(struct ipq_spi_slave));
 	if (!ds) {
 		printf("SPI error: malloc of SPI structure failed\n");
 		return NULL;
 	}
 
+	memset(ds, 0, sizeof(struct ipq_spi_slave));
 	/*
 	 * QCA BLSP supports SPI Flash
 	 * on different BLSP0 and BLSP1
@@ -331,14 +384,16 @@ struct spi_slave *spi_setup_slave(unsigned int bus, unsigned int cs,
 	/* DMA mode */
 	ds->use_dma = CONFIG_QUP_SPI_USE_DMA;
 
-	if (ds->slave.cs == CONFIG_SF_SPI_NAND_CS) {
-		/* GPIO Configuration for SPI port */
-		if (gd->bd->bi_arch_number == MACH_TYPE_IPQ40XX_AP_DK04_1_C5)
-			cs_gpio_array = cs_gpio_array_dk04;
+	if (ds->slave.cs == 1 &&
+		cs_is_valid(ds->slave.bus, ds->slave.cs)) {
+		/* GPIO Configuration for SPI NAND */
 		blsp_pin_config(ds->slave.bus, ds->slave.cs);
 		CS_change(ds->slave.bus, ds->slave.cs, CS_DEASSERT);
 	}
-
+#if !defined(CONFIG_SYS_DCACHE_OFF)
+	flush_cache((unsigned long)ds,
+		    (unsigned long)sizeof(struct ipq_spi_slave));
+#endif
 	return &ds->slave;
 err:
 	free(ds);
@@ -597,6 +652,9 @@ static int blsp_spi_bam_begin_xfer(struct ipq_spi_slave *ds, const u8 *buffer,
 
 	rem_bytes = bytes;
 
+#if !defined(CONFIG_SYS_DCACHE_OFF)
+	flush_cache((unsigned long)buffer, (unsigned long)bytes);
+#endif
 	while (rem_bytes) {
 		tx_bytes_to_send = min_t(u32, bytes,
 			SPI_MAX_TRFR_BTWN_RESETS);
@@ -657,6 +715,10 @@ static int blsp_spi_bam_begin_xfer(struct ipq_spi_slave *ds, const u8 *buffer,
 				bam_sys_gen_event(&bam, DATA_PRODUCER_PIPE_INDEX,
 						  num_desc);
 				blsp_spi_wait_for_data(DATA_PRODUCER_PIPE_INDEX);
+#if !defined(CONFIG_SYS_DCACHE_OFF)
+				flush_cache((unsigned long)buffer,
+					    (unsigned long)bytes);
+#endif
 				num_desc = 0;
 				rx_bytes_rcvd += data_xfer_size;
 				buffer = buffer + data_xfer_size;
@@ -932,7 +994,9 @@ int spi_xfer(struct spi_slave *slave, unsigned int bitlen,
 				return ret;
 		}
 
-		if (ds->slave.cs == CONFIG_SF_SPI_NAND_CS) {
+		if (ds->slave.cs == 1 &&
+			cs_is_valid(ds->slave.bus, ds->slave.cs)) {
+			/* SPI NAND CS Settings */
 			setbits_le32(ds->regs->io_control, CS_POLARITY_MASK);
 			CS_change(ds->slave.bus, ds->slave.cs, CS_ASSERT);
 		} else {
@@ -953,8 +1017,9 @@ int spi_xfer(struct spi_slave *slave, unsigned int bitlen,
 	}
 
 	if (flags & SPI_XFER_END) {
-		/* To handle only when chip select change is needed */
-		if (ds->slave.cs == CONFIG_SF_SPI_NAND_CS) {
+		if (ds->slave.cs == 1 &&
+			cs_is_valid(ds->slave.bus, ds->slave.cs)) {
+			/* SPI NAND CS Settings */
 			clrbits_le32(ds->regs->io_control, CS_POLARITY_MASK);
 			CS_change(ds->slave.bus, ds->slave.cs, CS_DEASSERT);
 		} else {

@@ -6,6 +6,7 @@
  *	Copyright 2000 Roland Borde
  *	Copyright 2000 Paolo Scaffardi
  *	Copyright 2000-2002 Wolfgang Denk, wd@denx.de
+ *	SPDX-License-Identifier:	GPL-2.0
  */
 
 /*
@@ -82,7 +83,11 @@
 
 #include <common.h>
 #include <command.h>
+#include <console.h>
+#include <environment.h>
+#include <errno.h>
 #include <net.h>
+#include <net/tftp.h>
 #if defined(CONFIG_STATUS_LED)
 #include <miiphy.h>
 #include <status_led.h>
@@ -97,109 +102,102 @@
 #endif
 #include "link_local.h"
 #include "nfs.h"
-#include "nmrp.h"
 #include "ping.h"
 #include "rarp.h"
 #if defined(CONFIG_CMD_SNTP)
 #include "sntp.h"
 #endif
-#include "tftp.h"
-#include <errno.h>
+
+#if defined(CONFIG_UIP_HTTPD)
+
+#include <../lib/uip/uip.h>
+#include <../lib/uip/uip_arp.h>
+#include <../lib/uip/timer.h>
+
+#define BUF		((struct uip_eth_hdr *)&uip_buf[0])
+
+int g_web_start = 0;
+static struct timer periodic_timer, arp_timer;
+
+void NetSendHttpd(void);
+void NetReceiveHttpd(volatile uchar *inpkt, int len);
+int NetLoopHttpd(void);
+
+#endif /* CONFIG_UIP_HTTPD */
 
 DECLARE_GLOBAL_DATA_PTR;
 
 /** BOOTP EXTENTIONS **/
 
 /* Our subnet mask (0=unknown) */
-IPaddr_t	NetOurSubnetMask;
+struct in_addr net_netmask;
 /* Our gateways IP address */
-IPaddr_t	NetOurGatewayIP;
+struct in_addr net_gateway;
 /* Our DNS IP address */
-IPaddr_t	NetOurDNSIP;
+struct in_addr net_dns_server;
 #if defined(CONFIG_BOOTP_DNS2)
 /* Our 2nd DNS IP address */
-IPaddr_t	NetOurDNS2IP;
+struct in_addr net_dns_server2;
 #endif
-/* Our NIS domain */
-char		NetOurNISDomain[32] = {0,};
-/* Our hostname */
-char		NetOurHostName[32] = {0,};
-/* Our bootpath */
-char		NetOurRootPath[64] = {0,};
-/* Our bootfile size in blocks */
-ushort		NetBootFileSize;
 
 #ifdef CONFIG_MCAST_TFTP	/* Multicast TFTP */
-IPaddr_t Mcast_addr;
+struct in_addr net_mcast_addr;
 #endif
 
 /** END OF BOOTP EXTENTIONS **/
 
-/* The actual transferred size of the bootfile (in bytes) */
-ulong		NetBootFileXferSize;
 /* Our ethernet address */
-uchar		NetOurEther[6];
+u8 net_ethaddr[6];
 /* Boot server enet address */
-uchar		NetServerEther[6];
+u8 net_server_ethaddr[6];
 /* Our IP addr (0 = unknown) */
-IPaddr_t	NetOurIP;
+struct in_addr	net_ip;
 /* Server IP addr (0 = unknown) */
-IPaddr_t	NetServerIP;
+struct in_addr	net_server_ip;
 /* Current receive packet */
-uchar *NetRxPacket;
+uchar *net_rx_packet;
 /* Current rx packet length */
-int		NetRxPacketLen;
+int		net_rx_packet_len;
 /* IP packet ID */
-unsigned	NetIPID;
+static unsigned	net_ip_id;
 /* Ethernet bcast address */
-uchar		NetBcastAddr[6] = { 0xff, 0xff, 0xff, 0xff, 0xff, 0xff };
-uchar		NetEtherNullAddr[6];
+const u8 net_bcast_ethaddr[6] = { 0xff, 0xff, 0xff, 0xff, 0xff, 0xff };
+const u8 net_null_ethaddr[6];
 #ifdef CONFIG_API
-void		(*push_packet)(void *, int len) = 0;
+void (*push_packet)(void *, int len) = 0;
 #endif
 /* Network loop state */
 enum net_loop_state net_state;
 /* Tried all network devices */
-int		NetRestartWrap;
+int		net_restart_wrap;
 /* Network loop restarted */
-static int	NetRestarted;
+static int	net_restarted;
 /* At least one device configured */
-static int	NetDevExists;
+static int	net_dev_exists;
 
 /* XXX in both little & big endian machines 0xFFFF == ntohs(-1) */
 /* default is without VLAN */
-ushort		NetOurVLAN = 0xFFFF;
+ushort		net_our_vlan = 0xFFFF;
 /* ditto */
-ushort		NetOurNativeVLAN = 0xFFFF;
-
-uchar NetOurTftpIP[4] = { 192, 168, 1, 1 };
-int NetRunTftpServer = 0;
-uchar TftpClientEther[6] = { 0, 0, 0, 0, 0, 0};
-IPaddr_t TftpClientIP = 0;
-#ifdef DNI_NAND
-#include <nand.h>
-#else
-#ifndef CONFIG_SYS_NO_FLASH
-extern flash_info_t flash_info[];
-#endif
-#endif
-#include <dni_common.h>
+ushort		net_native_vlan = 0xFFFF;
 
 /* Boot File name */
-char		BootFile[128];
+char net_boot_file_name[1024];
+/* The actual transferred size of the bootfile (in bytes) */
+u32 net_boot_file_size;
+/* Boot file size in blocks as reported by the DHCP server */
+u32 net_boot_file_expected_size_in_blocks;
 
 #if defined(CONFIG_CMD_SNTP)
 /* NTP server IP address */
-IPaddr_t	NetNtpServerIP;
+struct in_addr	net_ntp_server;
 /* offset time from UTC */
-int		NetTimeOffset;
+int		net_ntp_time_offset;
 #endif
 
-uchar PktBuf[(PKTBUFSRX+1) * PKTSIZE_ALIGN + PKTALIGN];
-
-/* Receive packet */
-uchar *NetRxPackets[PKTBUFSRX];
-
+static uchar net_pkt_buf[(PKTBUFSRX+1) * PKTSIZE_ALIGN + PKTALIGN];
+/* Receive packets */
+uchar *net_rx_packets[PKTBUFSRX];
 /* Current UDP RX packet handler */
 static rxhand_f *udp_packet_handler;
 /* Current ARP RX packet handler */
@@ -209,19 +207,127 @@ static rxhand_f *arp_packet_handler;
 static rxhand_icmp_f *packet_icmp_handler;
 #endif
 /* Current timeout handler */
-thand_f *timeHandler;
+static thand_f *time_handler;
 /* Time base value */
-ulong	timeStart;
+static ulong	time_start;
 /* Current timeout value */
-ulong	timeDelta;
+static ulong	time_delta;
 /* THE transmit packet */
-uchar *NetTxPacket;
+uchar *net_tx_packet;
 
 static int net_check_prereq(enum proto_t protocol);
 
-static int NetTryCount;
+static int net_try_count;
+
+int __maybe_unused net_busy_flag;
 
 /**********************************************************************/
+
+static int on_bootfile(const char *name, const char *value, enum env_op op,
+	int flags)
+{
+	if (flags & H_PROGRAMMATIC)
+		return 0;
+
+	switch (op) {
+	case env_op_create:
+	case env_op_overwrite:
+		copy_filename(net_boot_file_name, value,
+			      sizeof(net_boot_file_name));
+		break;
+	default:
+		break;
+	}
+
+	return 0;
+}
+U_BOOT_ENV_CALLBACK(bootfile, on_bootfile);
+
+static int on_ipaddr(const char *name, const char *value, enum env_op op,
+	int flags)
+{
+	if (flags & H_PROGRAMMATIC)
+		return 0;
+
+	net_ip = string_to_ip(value);
+
+	return 0;
+}
+U_BOOT_ENV_CALLBACK(ipaddr, on_ipaddr);
+
+static int on_gatewayip(const char *name, const char *value, enum env_op op,
+	int flags)
+{
+	if (flags & H_PROGRAMMATIC)
+		return 0;
+
+	net_gateway = string_to_ip(value);
+
+	return 0;
+}
+U_BOOT_ENV_CALLBACK(gatewayip, on_gatewayip);
+
+static int on_netmask(const char *name, const char *value, enum env_op op,
+	int flags)
+{
+	if (flags & H_PROGRAMMATIC)
+		return 0;
+
+	net_netmask = string_to_ip(value);
+
+	return 0;
+}
+U_BOOT_ENV_CALLBACK(netmask, on_netmask);
+
+static int on_serverip(const char *name, const char *value, enum env_op op,
+	int flags)
+{
+	if (flags & H_PROGRAMMATIC)
+		return 0;
+
+	net_server_ip = string_to_ip(value);
+
+	return 0;
+}
+U_BOOT_ENV_CALLBACK(serverip, on_serverip);
+
+static int on_nvlan(const char *name, const char *value, enum env_op op,
+	int flags)
+{
+	if (flags & H_PROGRAMMATIC)
+		return 0;
+
+	net_native_vlan = string_to_vlan(value);
+
+	return 0;
+}
+U_BOOT_ENV_CALLBACK(nvlan, on_nvlan);
+
+static int on_vlan(const char *name, const char *value, enum env_op op,
+	int flags)
+{
+	if (flags & H_PROGRAMMATIC)
+		return 0;
+
+	net_our_vlan = string_to_vlan(value);
+
+	return 0;
+}
+U_BOOT_ENV_CALLBACK(vlan, on_vlan);
+
+#if defined(CONFIG_CMD_DNS)
+static int on_dnsip(const char *name, const char *value, enum env_op op,
+	int flags)
+{
+	if (flags & H_PROGRAMMATIC)
+		return 0;
+
+	net_dns_server = string_to_ip(value);
+
+	return 0;
+}
+U_BOOT_ENV_CALLBACK(dnsip, on_dnsip);
+#endif
 
 /*
  * Check if autoload is enabled. If so, use either NFS or TFTP to download
@@ -229,49 +335,32 @@ static int NetTryCount;
  */
 void net_auto_load(void)
 {
+#if defined(CONFIG_CMD_NFS)
 	const char *s = getenv("autoload");
 
-	if (s != NULL) {
-		if (*s == 'n') {
-			/*
-			 * Just use BOOTP/RARP to configure system;
-			 * Do not use TFTP to load the bootfile.
-			 */
-			net_set_state(NETLOOP_SUCCESS);
-			return;
-		}
-#if defined(CONFIG_CMD_NFS)
-		if (strcmp(s, "NFS") == 0) {
-			/*
-			 * Use NFS to load the bootfile.
-			 */
-			NfsStart();
-			return;
-		}
-#endif
+	if (s != NULL && strcmp(s, "NFS") == 0) {
+		/*
+		 * Use NFS to load the bootfile.
+		 */
+		nfs_start();
+		return;
 	}
-	TftpStart(TFTPGET);
+#endif
+	if (getenv_yesno("autoload") == 0) {
+		/*
+		 * Just use BOOTP/RARP to configure system;
+		 * Do not use TFTP to load the bootfile.
+		 */
+		net_set_state(NETLOOP_SUCCESS);
+		return;
+	}
+	tftp_start(TFTPGET);
 }
 
-static void NetInitLoop(void)
+static void net_init_loop(void)
 {
-	static int env_changed_id;
-	int env_id = get_env_id();
-
-	/* update only when the environment has changed */
-	if (env_changed_id != env_id) {
-		NetOurIP = getenv_IPaddr("ipaddr");
-		NetOurGatewayIP = getenv_IPaddr("gatewayip");
-		NetOurSubnetMask = getenv_IPaddr("netmask");
-		NetServerIP = getenv_IPaddr("serverip");
-		NetOurNativeVLAN = getenv_VLAN("nvlan");
-		NetOurVLAN = getenv_VLAN("vlan");
-#if defined(CONFIG_CMD_DNS)
-		NetOurDNSIP = getenv_IPaddr("dnsip");
-#endif
-		env_changed_id = env_id;
-	}
-	memcpy(NetOurEther, eth_get_dev()->enetaddr, 6);
+	if (eth_get_dev())
+		memcpy(net_ethaddr, eth_get_ethaddr(), 6);
 
 	return;
 }
@@ -280,7 +369,7 @@ static void net_clear_handlers(void)
 {
 	net_set_udp_handler(NULL);
 	net_set_arp_handler(NULL);
-	NetSetTimeout(0, NULL);
+	net_set_timeout_handler(0, NULL);
 }
 
 static void net_cleanup_loop(void)
@@ -298,19 +387,20 @@ void net_init(void)
 		 */
 		int i;
 
-		NetTxPacket = &PktBuf[0] + (PKTALIGN - 1);
-		NetTxPacket -= (ulong)NetTxPacket % PKTALIGN;
-		for (i = 0; i < PKTBUFSRX; i++)
-			NetRxPackets[i] = NetTxPacket + (i + 1) * PKTSIZE_ALIGN;
-
-		ArpInit();
+		net_tx_packet = &net_pkt_buf[0] + (PKTALIGN - 1);
+		net_tx_packet -= (ulong)net_tx_packet % PKTALIGN;
+		for (i = 0; i < PKTBUFSRX; i++) {
+			net_rx_packets[i] = net_tx_packet +
+				(i + 1) * PKTSIZE_ALIGN;
+		}
+		arp_init();
 		net_clear_handlers();
 
 		/* Only need to setup buffer pointers once. */
 		first_call = 0;
 	}
 
-	NetInitLoop();
+	net_init_loop();
 }
 
 /**********************************************************************/
@@ -318,35 +408,32 @@ void net_init(void)
  *	Main network processing loop.
  */
 
-int NetLoop(enum proto_t protocol)
+int net_loop(enum proto_t protocol)
 {
-	bd_t *bd = gd->bd;
-	int ret = -1;
+	int ret = -EINVAL;
 
-	NetRestarted = 0;
-	NetDevExists = 0;
-	NetTryCount = 1;
-	debug_cond(DEBUG_INT_STATE, "--- NetLoop Entry\n");
+	net_restarted = 0;
+	net_dev_exists = 0;
+	net_try_count = 1;
+	debug_cond(DEBUG_INT_STATE, "--- net_loop Entry\n");
 
 	bootstage_mark_name(BOOTSTAGE_ID_ETH_START, "eth_start");
 	net_init();
-	eth_halt();
-#if defined(CONFIG_HW29764958P0P128P512P3X3P4X4) || \
-    defined(CONFIG_HW29764958P0P128P512P4X4P4X4PCASCADE) || \
-    defined(CONFIG_HW29765257P0P128P256P3X3P4X4) || \
-    defined(CONFIG_HW29764958P0P128P512P4X4P4X4PXDSL)
-        setenv("ethact", "eth1");
-#else
-	/* Set eth0 as primary ethernet interface to LAN interface*/
-        setenv("ethact", "eth0");
-#endif
-	eth_set_current();
-	if (eth_init(bd) < 0) {
+	if (eth_is_on_demand_init() || protocol != NETCONS) {
 		eth_halt();
-		return -1;
+		eth_set_current();
+		ret = eth_init();
+		if (ret < 0) {
+			eth_halt();
+			return ret;
+		}
+	} else {
+		eth_init_state_only();
 	}
-
 restart:
+#ifdef CONFIG_USB_KEYBOARD
+	net_busy_flag = 0;
+#endif
 	net_set_state(NETLOOP_CONTINUE);
 
 	/*
@@ -354,68 +441,54 @@ restart:
 	 *	here on, this code is a state machine driven by received
 	 *	packets and timer events.
 	 */
-	debug_cond(DEBUG_INT_STATE, "--- NetLoop Init\n");
-	NetInitLoop();
+	debug_cond(DEBUG_INT_STATE, "--- net_loop Init\n");
+	net_init_loop();
 
 	switch (net_check_prereq(protocol)) {
 	case 1:
 		/* network not configured */
 		eth_halt();
-		return -1;
+		return -ENODEV;
 
 	case 2:
 		/* network device not configured */
 		break;
 
 	case 0:
-		NetDevExists = 1;
-		NetBootFileXferSize = 0;
+		net_dev_exists = 1;
+		net_boot_file_size = 0;
 		switch (protocol) {
 		case TFTPGET:
 #ifdef CONFIG_CMD_TFTPPUT
 		case TFTPPUT:
 #endif
 			/* always use ARP to get server ethernet address */
-			if(NetRunTftpServer)
-			{
-				if (NmrpState != 0) {
-					NetServerIP = 1;
-					NetCopyIP(&NetOurIP, NetOurTftpIP);
-					NetOurGatewayIP = 0;
-				}
-				TftpServerStart();
-			}
-			else
-			TftpStart(protocol);
+			tftp_start(protocol);
 			break;
-		case NMRP:
-			NmrpStart();
-			break;
-
 #ifdef CONFIG_CMD_TFTPSRV
 		case TFTPSRV:
-			TftpStartServer();
+			tftp_start_server();
 			break;
 #endif
 #if defined(CONFIG_CMD_DHCP)
 		case DHCP:
-			BootpTry = 0;
-			NetOurIP = 0;
-			DhcpRequest();		/* Basically same as BOOTP */
+			bootp_reset();
+			net_ip.s_addr = 0;
+			dhcp_request();		/* Basically same as BOOTP */
 			break;
 #endif
 
 		case BOOTP:
-			BootpTry = 0;
-			NetOurIP = 0;
-			BootpRequest();
+			bootp_reset();
+			net_ip.s_addr = 0;
+			bootp_request();
 			break;
 
 #if defined(CONFIG_CMD_RARP)
 		case RARP:
-			RarpTry = 0;
-			NetOurIP = 0;
-			RarpRequest();
+			rarp_try = 0;
+			net_ip.s_addr = 0;
+			rarp_request();
 			break;
 #endif
 #if defined(CONFIG_CMD_PING)
@@ -425,27 +498,27 @@ restart:
 #endif
 #if defined(CONFIG_CMD_NFS)
 		case NFS:
-			NfsStart();
+			nfs_start();
 			break;
 #endif
 #if defined(CONFIG_CMD_CDP)
 		case CDP:
-			CDPStart();
+			cdp_start();
 			break;
 #endif
-#ifdef CONFIG_NETCONSOLE
+#if defined(CONFIG_NETCONSOLE) && !(CONFIG_SPL_BUILD)
 		case NETCONS:
-			NcStart();
+			nc_start();
 			break;
 #endif
 #if defined(CONFIG_CMD_SNTP)
 		case SNTP:
-			SntpStart();
+			sntp_start();
 			break;
 #endif
 #if defined(CONFIG_CMD_DNS)
 		case DNS:
-			DnsStart();
+			dns_start();
 			break;
 #endif
 #if defined(CONFIG_CMD_LINK_LOCAL)
@@ -473,20 +546,27 @@ restart:
 		status_led_set(STATUS_LED_RED, STATUS_LED_ON);
 #endif /* CONFIG_SYS_FAULT_ECHO_LINK_DOWN, ... */
 #endif /* CONFIG_MII, ... */
+#ifdef CONFIG_USB_KEYBOARD
+	net_busy_flag = 1;
+#endif
 
 	/*
 	 *	Main packet reception loop.  Loop receiving packets until
 	 *	someone sets `net_state' to a state that terminates.
 	 */
-skip_netloop:
 	for (;;) {
 		WATCHDOG_RESET();
 #ifdef CONFIG_SHOW_ACTIVITY
 		show_activity(1);
 #endif
+		if (arp_timeout_check() > 0)
+			time_start = get_timer(0);
+
 		/*
 		 *	Check the ethernet for a new packet.  The ethernet
 		 *	receive routine will process it.
+		 *	Most drivers return the most recent packet size, but not
+		 *	errors that may have happened.
 		 */
 		eth_rx();
 
@@ -495,24 +575,27 @@ skip_netloop:
 		 */
 		if (ctrlc()) {
 			/* cancel any ARP that may not have completed */
-			NetArpWaitPacketIP = 0;
+			net_arp_wait_packet_ip.s_addr = 0;
 
 			net_cleanup_loop();
 			eth_halt();
+			/* Invalidate the last protocol */
+			eth_set_last_protocol(BOOTP);
+
 			puts("\nAbort\n");
 			/* include a debug print as well incase the debug
 			   messages are directed to stderr */
-			debug_cond(DEBUG_INT_STATE, "--- NetLoop Abort!\n");
+			debug_cond(DEBUG_INT_STATE, "--- net_loop Abort!\n");
+			ret = -EINTR;
 			goto done;
 		}
-
-		ArpTimeoutCheck();
 
 		/*
 		 *	Check for a timeout, and run the timeout handler
 		 *	if we have one.
 		 */
-		if (timeHandler && ((get_timer(0) - timeStart) > timeDelta)) {
+		if (time_handler &&
+		    ((get_timer(0) - time_start) > time_delta)) {
 			thand_f *x;
 
 #if defined(CONFIG_MII) || defined(CONFIG_CMD_MII)
@@ -523,54 +606,50 @@ skip_netloop:
 			 * Echo the inverted link state to the fault LED.
 			 */
 			if (miiphy_link(eth_get_dev()->name,
-				       CONFIG_SYS_FAULT_MII_ADDR)) {
+					CONFIG_SYS_FAULT_MII_ADDR))
 				status_led_set(STATUS_LED_RED, STATUS_LED_OFF);
-			} else {
+			else
 				status_led_set(STATUS_LED_RED, STATUS_LED_ON);
-			}
 #endif /* CONFIG_SYS_FAULT_ECHO_LINK_DOWN, ... */
 #endif /* CONFIG_MII, ... */
-			debug_cond(DEBUG_INT_STATE, "--- NetLoop timeout\n");
-			x = timeHandler;
-			timeHandler = (thand_f *)0;
+			debug_cond(DEBUG_INT_STATE, "--- net_loop timeout\n");
+			x = time_handler;
+			time_handler = (thand_f *)0;
 			(*x)();
 		}
 
+		if (net_state == NETLOOP_FAIL)
+			ret = net_start_again();
 
 		switch (net_state) {
-
 		case NETLOOP_RESTART:
-			NetRestarted = 1;
+			net_restarted = 1;
 			goto restart;
 
 		case NETLOOP_SUCCESS:
-			if (NmrpState == STATE_CLOSING)
-				goto skip_netloop;
 			net_cleanup_loop();
-			if (NetBootFileXferSize > 0) {
-				char buf[20];
-				printf("Bytes transferred = %ld (%lx hex)\n",
-					NetBootFileXferSize,
-					NetBootFileXferSize);
-				sprintf(buf, "%lX", NetBootFileXferSize);
-				setenv("filesize", buf);
-
-				sprintf(buf, "%lX", (unsigned long)load_addr);
-				setenv("fileaddr", buf);
+			if (net_boot_file_size > 0) {
+				printf("Bytes transferred = %d (%x hex)\n",
+				       net_boot_file_size, net_boot_file_size);
+				setenv_hex("filesize", net_boot_file_size);
+				setenv_hex("fileaddr", load_addr);
 			}
-#if !defined(CONFIG_HW29764958P0P128P512P3X3P4X4) && \
-    !defined(CONFIG_HW29764958P0P128P512P4X4P4X4PCASCADE) && \
-    !defined(CONFIG_HW29765257P0P128P256P3X3P4X4) && \
-    !defined(CONFIG_HW29764958P0P128P512P4X4P4X4PXDSL)
-			eth_halt();
-#endif
-			ret = NetBootFileXferSize;
-			debug_cond(DEBUG_INT_STATE, "--- NetLoop Success!\n");
+			if (protocol != NETCONS)
+				eth_halt();
+			else
+				eth_halt_state_only();
+
+			eth_set_last_protocol(protocol);
+
+			ret = net_boot_file_size;
+			debug_cond(DEBUG_INT_STATE, "--- net_loop Success!\n");
 			goto done;
 
 		case NETLOOP_FAIL:
 			net_cleanup_loop();
-			debug_cond(DEBUG_INT_STATE, "--- NetLoop Fail!\n");
+			/* Invalidate the last protocol */
+			eth_set_last_protocol(BOOTP);
+			debug_cond(DEBUG_INT_STATE, "--- net_loop Fail!\n");
 			goto done;
 
 		case NETLOOP_CONTINUE:
@@ -579,6 +658,9 @@ skip_netloop:
 	}
 
 done:
+#ifdef CONFIG_USB_KEYBOARD
+	net_busy_flag = 0;
+#endif
 #ifdef CONFIG_CMD_TFTPPUT
 	/* Clear out the handlers */
 	net_set_udp_handler(NULL);
@@ -589,17 +671,17 @@ done:
 
 /**********************************************************************/
 
-static void
-startAgainTimeout(void)
+static void start_again_timeout_handler(void)
 {
 	net_set_state(NETLOOP_RESTART);
 }
 
-void NetStartAgain(void)
+int net_start_again(void)
 {
 	char *nretry;
 	int retry_forever = 0;
 	unsigned long retrycnt = 0;
+	int ret;
 
 	nretry = getenv("netretry");
 	if (nretry) {
@@ -611,26 +693,33 @@ void NetStartAgain(void)
 			retrycnt = 1;
 		else
 			retrycnt = simple_strtoul(nretry, NULL, 0);
-	} else
-		retry_forever = 1;
-
-	if ((!retry_forever) && (NetTryCount >= retrycnt)) {
-		eth_halt();
-		net_set_state(NETLOOP_FAIL);
-		return;
+	} else {
+		retrycnt = 0;
+		retry_forever = 0;
 	}
 
-	NetTryCount++;
+	if ((!retry_forever) && (net_try_count >= retrycnt)) {
+		eth_halt();
+		net_set_state(NETLOOP_FAIL);
+		/*
+		 * We don't provide a way for the protocol to return an error,
+		 * but this is almost always the reason.
+		 */
+		return -ETIMEDOUT;
+	}
+
+	net_try_count++;
 
 	eth_halt();
 #if !defined(CONFIG_NET_DO_NOT_TRY_ANOTHER)
-	eth_try_another(!NetRestarted);
+	eth_try_another(!net_restarted);
 #endif
-	eth_init(gd->bd);
-	if (NetRestartWrap) {
-		NetRestartWrap = 0;
-		if (NetDevExists) {
-			NetSetTimeout(10000UL, startAgainTimeout);
+	ret = eth_init();
+	if (net_restart_wrap) {
+		net_restart_wrap = 0;
+		if (net_dev_exists) {
+			net_set_timeout_handler(10000UL,
+						start_again_timeout_handler);
 			net_set_udp_handler(NULL);
 		} else {
 			net_set_state(NETLOOP_FAIL);
@@ -638,6 +727,7 @@ void NetStartAgain(void)
 	} else {
 		net_set_state(NETLOOP_RESTART);
 	}
+	return ret;
 }
 
 /**********************************************************************/
@@ -646,7 +736,7 @@ void NetStartAgain(void)
  */
 
 static void dummy_handler(uchar *pkt, unsigned dport,
-			IPaddr_t sip, unsigned sport,
+			struct in_addr sip, unsigned sport,
 			unsigned len)
 {
 }
@@ -658,7 +748,7 @@ rxhand_f *net_get_udp_handler(void)
 
 void net_set_udp_handler(rxhand_f *f)
 {
-	debug_cond(DEBUG_INT_STATE, "--- NetLoop UDP handler set (%p)\n", f);
+	debug_cond(DEBUG_INT_STATE, "--- net_loop UDP handler set (%p)\n", f);
 	if (f == NULL)
 		udp_packet_handler = dummy_handler;
 	else
@@ -672,7 +762,7 @@ rxhand_f *net_get_arp_handler(void)
 
 void net_set_arp_handler(rxhand_f *f)
 {
-	debug_cond(DEBUG_INT_STATE, "--- NetLoop ARP handler set (%p)\n", f);
+	debug_cond(DEBUG_INT_STATE, "--- net_loop ARP handler set (%p)\n", f);
 	if (f == NULL)
 		arp_packet_handler = dummy_handler;
 	else
@@ -686,69 +776,68 @@ void net_set_icmp_handler(rxhand_icmp_f *f)
 }
 #endif
 
-void
-NetSetTimeout(ulong iv, thand_f *f)
+void net_set_timeout_handler(ulong iv, thand_f *f)
 {
 	if (iv == 0) {
 		debug_cond(DEBUG_INT_STATE,
-			"--- NetLoop timeout handler cancelled\n");
-		timeHandler = (thand_f *)0;
+			   "--- net_loop timeout handler cancelled\n");
+		time_handler = (thand_f *)0;
 	} else {
 		debug_cond(DEBUG_INT_STATE,
-			"--- NetLoop timeout handler set (%p)\n", f);
-		timeHandler = f;
-		timeStart = get_timer(0);
-		timeDelta = iv;
+			   "--- net_loop timeout handler set (%p)\n", f);
+		time_handler = f;
+		time_start = get_timer(0);
+		time_delta = iv * CONFIG_SYS_HZ / 1000;
 	}
 }
 
-int NetSendUDPPacket(uchar *ether, IPaddr_t dest, int dport, int sport,
+int net_send_udp_packet(uchar *ether, struct in_addr dest, int dport, int sport,
 		int payload_len)
 {
 	uchar *pkt;
 	int eth_hdr_size;
 	int pkt_hdr_size;
 
-	/* make sure the NetTxPacket is initialized (NetInit() was called) */
-	assert(NetTxPacket != NULL);
-	if (NetTxPacket == NULL)
+	/* make sure the net_tx_packet is initialized (net_init() was called) */
+	assert(net_tx_packet != NULL);
+	if (net_tx_packet == NULL)
 		return -1;
 
 	/* convert to new style broadcast */
-	if (dest == 0)
-		dest = 0xFFFFFFFF;
+	if (dest.s_addr == 0)
+		dest.s_addr = 0xFFFFFFFF;
 
 	/* if broadcast, make the ether address a broadcast and don't do ARP */
-	if (dest == 0xFFFFFFFF)
-		ether = NetBcastAddr;
+	if (dest.s_addr == 0xFFFFFFFF)
+		ether = (uchar *)net_bcast_ethaddr;
 
-	pkt = (uchar *)NetTxPacket;
+	pkt = (uchar *)net_tx_packet;
 
-	eth_hdr_size = NetSetEther(pkt, ether, PROT_IP);
+	eth_hdr_size = net_set_ether(pkt, ether, PROT_IP);
 	pkt += eth_hdr_size;
 	net_set_udp_header(pkt, dest, dport, sport, payload_len);
 	pkt_hdr_size = eth_hdr_size + IP_UDP_HDR_SIZE;
 
 	/* if MAC address was not discovered yet, do an ARP request */
-	if (memcmp(ether, NetEtherNullAddr, 6) == 0) {
+	if (memcmp(ether, net_null_ethaddr, 6) == 0) {
 		debug_cond(DEBUG_DEV_PKT, "sending ARP for %pI4\n", &dest);
 
 		/* save the ip and eth addr for the packet to send after arp */
-		NetArpWaitPacketIP = dest;
-		NetArpWaitPacketMAC = ether;
+		net_arp_wait_packet_ip = dest;
+		arp_wait_packet_ethaddr = ether;
 
 		/* size of the waiting packet */
-		NetArpWaitTxPacketSize = pkt_hdr_size + payload_len;
+		arp_wait_tx_packet_size = pkt_hdr_size + payload_len;
 
 		/* and do the ARP request */
-		NetArpWaitTry = 1;
-		NetArpWaitTimerStart = get_timer(0);
-		ArpRequest();
+		arp_wait_try = 1;
+		arp_wait_timer_start = get_timer(0);
+		arp_request();
 		return 1;	/* waiting */
 	} else {
 		debug_cond(DEBUG_DEV_PKT, "sending UDP to %pI4/%pM\n",
-			&dest, ether);
-		NetSendPacket(NetTxPacket, pkt_hdr_size + payload_len);
+			   &dest, ether);
+		net_send_packet(net_tx_packet, pkt_hdr_size + payload_len);
 		return 0;	/* transmitted */
 	}
 }
@@ -786,7 +875,7 @@ struct hole {
 	u16 unused;
 };
 
-static struct ip_udp_hdr *__NetDefragment(struct ip_udp_hdr *ip, int *lenp)
+static struct ip_udp_hdr *__net_defragment(struct ip_udp_hdr *ip, int *lenp)
 {
 	static uchar pkt_buff[IP_PKTSIZE] __aligned(PKTALIGN);
 	static u16 first_hole, total_len;
@@ -906,17 +995,19 @@ static struct ip_udp_hdr *__NetDefragment(struct ip_udp_hdr *ip, int *lenp)
 	return localip;
 }
 
-static inline struct ip_udp_hdr *NetDefragment(struct ip_udp_hdr *ip, int *lenp)
+static inline struct ip_udp_hdr *net_defragment(struct ip_udp_hdr *ip,
+	int *lenp)
 {
 	u16 ip_off = ntohs(ip->ip_off);
 	if (!(ip_off & (IP_OFFS | IP_FLAGS_MFRAG)))
 		return ip; /* not a fragment */
-	return __NetDefragment(ip, lenp);
+	return __net_defragment(ip, lenp);
 }
 
 #else /* !CONFIG_IP_DEFRAG */
 
-static inline struct ip_udp_hdr *NetDefragment(struct ip_udp_hdr *ip, int *lenp)
+static inline struct ip_udp_hdr *net_defragment(struct ip_udp_hdr *ip,
+	int *lenp)
 {
 	u16 ip_off = ntohs(ip->ip_off);
 	if (!(ip_off & (IP_OFFS | IP_FLAGS_MFRAG)))
@@ -932,7 +1023,7 @@ static inline struct ip_udp_hdr *NetDefragment(struct ip_udp_hdr *ip, int *lenp)
  * @parma ip	IP packet containing the ICMP
  */
 static void receive_icmp(struct ip_udp_hdr *ip, int len,
-			IPaddr_t src_ip, struct ethernet_hdr *et)
+			struct in_addr src_ip, struct ethernet_hdr *et)
 {
 	struct icmp_hdr *icmph = (struct icmp_hdr *)&ip->udp_src;
 
@@ -941,7 +1032,7 @@ static void receive_icmp(struct ip_udp_hdr *ip, int len,
 		if (icmph->code != ICMP_REDIR_HOST)
 			return;
 		printf(" ICMP Host Redirect to %pI4 ",
-			&icmph->un.gateway);
+		       &icmph->un.gateway);
 		break;
 	default:
 #if defined(CONFIG_CMD_PING)
@@ -950,20 +1041,20 @@ static void receive_icmp(struct ip_udp_hdr *ip, int len,
 #ifdef CONFIG_CMD_TFTPPUT
 		if (packet_icmp_handler)
 			packet_icmp_handler(icmph->type, icmph->code,
-				ntohs(ip->udp_dst), src_ip, ntohs(ip->udp_src),
-				icmph->un.data, ntohs(ip->udp_len));
+					    ntohs(ip->udp_dst), src_ip,
+					    ntohs(ip->udp_src), icmph->un.data,
+					    ntohs(ip->udp_len));
 #endif
 		break;
 	}
 }
 
-void
-NetReceive(uchar *inpkt, int len)
+void net_process_received_packet(uchar *in_packet, int len)
 {
 	struct ethernet_hdr *et;
 	struct ip_udp_hdr *ip;
-	IPaddr_t dst_ip;
-	IPaddr_t src_ip;
+	struct in_addr dst_ip;
+	struct in_addr src_ip;
 	int eth_proto;
 #if defined(CONFIG_CMD_CDP)
 	int iscdp;
@@ -972,9 +1063,16 @@ NetReceive(uchar *inpkt, int len)
 
 	debug_cond(DEBUG_NET_PKT, "packet received\n");
 
-	NetRxPacket = inpkt;
-	NetRxPacketLen = len;
-	et = (struct ethernet_hdr *)inpkt;
+#if defined(CONFIG_UIP_HTTPD)
+		if (g_web_start) {
+			NetReceiveHttpd(in_packet, len);
+			return;
+		}
+#endif /* CONFIG_UIP_HTTPD */
+
+	net_rx_packet = in_packet;
+	net_rx_packet_len = len;
+	et = (struct ethernet_hdr *)in_packet;
 
 	/* too small packet? */
 	if (len < ETHER_HDR_SIZE)
@@ -982,7 +1080,7 @@ NetReceive(uchar *inpkt, int len)
 
 #ifdef CONFIG_API
 	if (push_packet) {
-		(*push_packet)(inpkt, len);
+		(*push_packet)(in_packet, len);
 		return;
 	}
 #endif
@@ -992,10 +1090,10 @@ NetReceive(uchar *inpkt, int len)
 	iscdp = is_cdp_packet(et->et_dest);
 #endif
 
-	myvlanid = ntohs(NetOurVLAN);
+	myvlanid = ntohs(net_our_vlan);
 	if (myvlanid == (ushort)-1)
 		myvlanid = VLAN_NONE;
-	mynvlanid = ntohs(NetOurNativeVLAN);
+	mynvlanid = ntohs(net_native_vlan);
 	if (mynvlanid == (ushort)-1)
 		mynvlanid = VLAN_NONE;
 
@@ -1009,11 +1107,11 @@ NetReceive(uchar *inpkt, int len)
 		 */
 		eth_proto = ntohs(et802->et_prot);
 
-		ip = (struct ip_udp_hdr *)(inpkt + E802_HDR_SIZE);
+		ip = (struct ip_udp_hdr *)(in_packet + E802_HDR_SIZE);
 		len -= E802_HDR_SIZE;
 
 	} else if (eth_proto != PROT_VLAN) {	/* normal packet */
-		ip = (struct ip_udp_hdr *)(inpkt + ETHER_HDR_SIZE);
+		ip = (struct ip_udp_hdr *)(in_packet + ETHER_HDR_SIZE);
 		len -= ETHER_HDR_SIZE;
 
 	} else {			/* VLAN packet */
@@ -1027,7 +1125,7 @@ NetReceive(uchar *inpkt, int len)
 			return;
 
 		/* if no VLAN active */
-		if ((ntohs(NetOurVLAN) & VLAN_IDMASK) == VLAN_NONE
+		if ((ntohs(net_our_vlan) & VLAN_IDMASK) == VLAN_NONE
 #if defined(CONFIG_CMD_CDP)
 				&& iscdp == 0
 #endif
@@ -1038,7 +1136,7 @@ NetReceive(uchar *inpkt, int len)
 		vlanid = cti & VLAN_IDMASK;
 		eth_proto = ntohs(vet->vet_type);
 
-		ip = (struct ip_udp_hdr *)(inpkt + VLAN_ETHER_HDR_SIZE);
+		ip = (struct ip_udp_hdr *)(in_packet + VLAN_ETHER_HDR_SIZE);
 		len -= VLAN_ETHER_HDR_SIZE;
 	}
 
@@ -1060,27 +1158,12 @@ NetReceive(uchar *inpkt, int len)
 	}
 
 	switch (eth_proto) {
-
-		case PROT_NMRP:
-			if(len <= MIN_ETHER_NMRP_LEN){
-				printf("bad packet len@!\n");
-				return;
-			}
-			memcpy(NmrpServerEther,et->et_src,6);
-			(*udp_packet_handler)((uchar *)ip, 0, 0, 0, PROT_NMRP);
-			break;
 	case PROT_ARP:
-		ArpReceive(et, ip, len);
+		arp_receive(et, ip, len);
 		break;
 
 #ifdef CONFIG_CMD_RARP
 	case PROT_RARP:
-
-		if(NetRunTftpServer == 1 )
-		{
-			debug("Got RARP\n");
-			return;
-		}
 		rarp_receive(ip, len);
 		break;
 #endif
@@ -1089,7 +1172,7 @@ NetReceive(uchar *inpkt, int len)
 		/* Before we start poking the header, make sure it is there */
 		if (len < IP_UDP_HDR_SIZE) {
 			debug("len bad %d < %lu\n", len,
-				(ulong)IP_UDP_HDR_SIZE);
+			      (ulong)IP_UDP_HDR_SIZE);
 			return;
 		}
 		/* Check the packet length */
@@ -1099,7 +1182,7 @@ NetReceive(uchar *inpkt, int len)
 		}
 		len = ntohs(ip->ip_len);
 		debug_cond(DEBUG_NET_PKT, "len=%d, v=%02x\n",
-			len, ip->ip_hl_v & 0xff);
+			   len, ip->ip_hl_v & 0xff);
 
 		/* Can't deal with anything except IPv4 */
 		if ((ip->ip_hl_v & 0xf0) != 0x40)
@@ -1108,26 +1191,27 @@ NetReceive(uchar *inpkt, int len)
 		if ((ip->ip_hl_v & 0x0f) > 0x05)
 			return;
 		/* Check the Checksum of the header */
-		if (!NetCksumOk((uchar *)ip, IP_HDR_SIZE / 2)) {
+		if (!ip_checksum_ok((uchar *)ip, IP_HDR_SIZE)) {
 			debug("checksum bad\n");
 			return;
 		}
 		/* If it is not for us, ignore it */
-		dst_ip = NetReadIP(&ip->ip_dst);
-		if (NetOurIP && dst_ip != NetOurIP && dst_ip != 0xFFFFFFFF) {
+		dst_ip = net_read_ip(&ip->ip_dst);
+		if (net_ip.s_addr && dst_ip.s_addr != net_ip.s_addr &&
+		    dst_ip.s_addr != 0xFFFFFFFF) {
 #ifdef CONFIG_MCAST_TFTP
-			if (Mcast_addr != dst_ip)
+			if (net_mcast_addr != dst_ip)
 #endif
 				return;
 		}
 		/* Read source IP address for later use */
-		src_ip = NetReadIP(&ip->ip_src);
+		src_ip = net_read_ip(&ip->ip_src);
 		/*
 		 * The function returns the unchanged packet if it's not
 		 * a fragment, and either the complete packet or NULL if
 		 * it is a fragment (if !CONFIG_IP_DEFRAG, it returns NULL)
 		 */
-		ip = NetDefragment(ip, &len);
+		ip = net_defragment(ip, &len);
 		if (!ip)
 			return;
 		/*
@@ -1157,12 +1241,10 @@ NetReceive(uchar *inpkt, int len)
 		} else if (ip->ip_p != IPPROTO_UDP) {	/* Only UDP packets */
 			return;
 		}
-		/* Saved the Client IP address anyway for future use */
-		TftpClientIP = NetReadIP(&ip->ip_src);
 
 		debug_cond(DEBUG_DEV_PKT,
-			"received UDP (to=%pI4, from=%pI4, len=%d)\n",
-			&dst_ip, &src_ip, len);
+			   "received UDP (to=%pI4, from=%pI4, len=%d)\n",
+			   &dst_ip, &src_ip, len);
 
 #ifdef CONFIG_UDP_CHECKSUM
 		if (ip->udp_xsum != 0) {
@@ -1172,13 +1254,13 @@ NetReceive(uchar *inpkt, int len)
 
 			xsum  = ip->ip_p;
 			xsum += (ntohs(ip->udp_len));
-			xsum += (ntohl(ip->ip_src) >> 16) & 0x0000ffff;
-			xsum += (ntohl(ip->ip_src) >>  0) & 0x0000ffff;
-			xsum += (ntohl(ip->ip_dst) >> 16) & 0x0000ffff;
-			xsum += (ntohl(ip->ip_dst) >>  0) & 0x0000ffff;
+			xsum += (ntohl(ip->ip_src.s_addr) >> 16) & 0x0000ffff;
+			xsum += (ntohl(ip->ip_src.s_addr) >>  0) & 0x0000ffff;
+			xsum += (ntohl(ip->ip_dst.s_addr) >> 16) & 0x0000ffff;
+			xsum += (ntohl(ip->ip_dst.s_addr) >>  0) & 0x0000ffff;
 
 			sumlen = ntohs(ip->udp_len);
-			sumptr = (ushort *) &(ip->udp_src);
+			sumptr = (ushort *)&(ip->udp_src);
 
 			while (sumlen > 1) {
 				ushort sumdata;
@@ -1190,7 +1272,7 @@ NetReceive(uchar *inpkt, int len)
 			if (sumlen > 0) {
 				ushort sumdata;
 
-				sumdata = *(unsigned char *) sumptr;
+				sumdata = *(unsigned char *)sumptr;
 				sumdata = (sumdata << 8) & 0xff00;
 				xsum += sumdata;
 			}
@@ -1200,31 +1282,30 @@ NetReceive(uchar *inpkt, int len)
 			}
 			if ((xsum != 0x00000000) && (xsum != 0x0000ffff)) {
 				printf(" UDP wrong checksum %08lx %08x\n",
-					xsum, ntohs(ip->udp_xsum));
+				       xsum, ntohs(ip->udp_xsum));
 				return;
 			}
 		}
 #endif
 
-
-#ifdef CONFIG_NETCONSOLE
+#if defined(CONFIG_NETCONSOLE) && !(CONFIG_SPL_BUILD)
 		nc_input_packet((uchar *)ip + IP_UDP_HDR_SIZE,
-					ntohs(ip->udp_dst),
-					ntohs(ip->udp_src),
-					ntohs(ip->udp_len) - UDP_HDR_SIZE);
-#endif
-		/*
-		 *	IP header OK.  Pass the packet to the current handler.
-		 */
-		(*udp_packet_handler)((uchar *)ip + IP_UDP_HDR_SIZE,
-				ntohs(ip->udp_dst),
 				src_ip,
+				ntohs(ip->udp_dst),
 				ntohs(ip->udp_src),
 				ntohs(ip->udp_len) - UDP_HDR_SIZE);
+#endif
+		/*
+		 * IP header OK.  Pass the packet to the current handler.
+		 */
+		(*udp_packet_handler)((uchar *)ip + IP_UDP_HDR_SIZE,
+				      ntohs(ip->udp_dst),
+				      src_ip,
+				      ntohs(ip->udp_src),
+				      ntohs(ip->udp_len) - UDP_HDR_SIZE);
 		break;
 	}
 }
-
 
 /**********************************************************************/
 
@@ -1234,7 +1315,7 @@ static int net_check_prereq(enum proto_t protocol)
 		/* Fall through */
 #if defined(CONFIG_CMD_PING)
 	case PING:
-		if (NetPingIP == 0) {
+		if (net_ping_ip.s_addr == 0) {
 			puts("*** ERROR: ping address not given\n");
 			return 1;
 		}
@@ -1242,7 +1323,7 @@ static int net_check_prereq(enum proto_t protocol)
 #endif
 #if defined(CONFIG_CMD_SNTP)
 	case SNTP:
-		if (NetNtpServerIP == 0) {
+		if (net_ntp_server.s_addr == 0) {
 			puts("*** ERROR: NTP server address not given\n");
 			return 1;
 		}
@@ -1250,7 +1331,7 @@ static int net_check_prereq(enum proto_t protocol)
 #endif
 #if defined(CONFIG_CMD_DNS)
 	case DNS:
-		if (NetOurDNSIP == 0) {
+		if (net_dns_server.s_addr == 0) {
 			puts("*** ERROR: DNS server address not given\n");
 			return 1;
 		}
@@ -1259,9 +1340,10 @@ static int net_check_prereq(enum proto_t protocol)
 #if defined(CONFIG_CMD_NFS)
 	case NFS:
 #endif
+		/* Fall through */
 	case TFTPGET:
 	case TFTPPUT:
-		if (NetServerIP == 0) {
+		if (net_server_ip.s_addr == 0) {
 			puts("*** ERROR: `serverip' not set\n");
 			return 1;
 		}
@@ -1273,7 +1355,7 @@ common:
 
 	case NETCONS:
 	case TFTPSRV:
-		if (NetOurIP == 0) {
+		if (net_ip.s_addr == 0) {
 			puts("*** ERROR: `ipaddr' not set\n");
 			return 1;
 		}
@@ -1286,7 +1368,7 @@ common:
 	case CDP:
 	case DHCP:
 	case LINKLOCAL:
-		if (memcmp(NetOurEther, "\0\0\0\0\0\0", 6) == 0) {
+		if (memcmp(net_ethaddr, "\0\0\0\0\0\0", 6) == 0) {
 			int num = eth_get_dev_index();
 
 			switch (num) {
@@ -1298,11 +1380,11 @@ common:
 				break;
 			default:
 				printf("*** ERROR: `eth%daddr' not set\n",
-					num);
+				       num);
 				break;
 			}
 
-			NetStartAgain();
+			net_start_again();
 			return 2;
 		}
 		/* Fall through */
@@ -1314,32 +1396,11 @@ common:
 /**********************************************************************/
 
 int
-NetCksumOk(uchar *ptr, int len)
-{
-	return !((NetCksum(ptr, len) + 1) & 0xfffe);
-}
-
-
-unsigned
-NetCksum(uchar *ptr, int len)
-{
-	ulong	xsum;
-	ushort *p = (ushort *)ptr;
-
-	xsum = 0;
-	while (len-- > 0)
-		xsum += *p++;
-	xsum = (xsum & 0xffff) + (xsum >> 16);
-	xsum = (xsum & 0xffff) + (xsum >> 16);
-	return xsum & 0xffff;
-}
-
-int
-NetEthHdrSize(void)
+net_eth_hdr_size(void)
 {
 	ushort myvlanid;
 
-	myvlanid = ntohs(NetOurVLAN);
+	myvlanid = ntohs(net_our_vlan);
 	if (myvlanid == (ushort)-1)
 		myvlanid = VLAN_NONE;
 
@@ -1347,18 +1408,17 @@ NetEthHdrSize(void)
 		VLAN_ETHER_HDR_SIZE;
 }
 
-int
-NetSetEther(uchar *xet, uchar * addr, uint prot)
+int net_set_ether(uchar *xet, const uchar *dest_ethaddr, uint prot)
 {
 	struct ethernet_hdr *et = (struct ethernet_hdr *)xet;
 	ushort myvlanid;
 
-	myvlanid = ntohs(NetOurVLAN);
+	myvlanid = ntohs(net_our_vlan);
 	if (myvlanid == (ushort)-1)
 		myvlanid = VLAN_NONE;
 
-	memcpy(et->et_dest, addr, 6);
-	memcpy(et->et_src, NetOurEther, 6);
+	memcpy(et->et_dest, dest_ethaddr, 6);
+	memcpy(et->et_src, net_ethaddr, 6);
 	if ((myvlanid & VLAN_IDMASK) == VLAN_NONE) {
 		et->et_protlen = htons(prot);
 		return ETHER_HDR_SIZE;
@@ -1378,7 +1438,7 @@ int net_update_ether(struct ethernet_hdr *et, uchar *addr, uint prot)
 	ushort protlen;
 
 	memcpy(et->et_dest, addr, 6);
-	memcpy(et->et_src, NetOurEther, 6);
+	memcpy(et->et_src, net_ethaddr, 6);
 	protlen = ntohs(et->et_protlen);
 	if (protlen == PROT_VLAN) {
 		struct vlan_ethernet_hdr *vet =
@@ -1396,7 +1456,7 @@ int net_update_ether(struct ethernet_hdr *et, uchar *addr, uint prot)
 	}
 }
 
-void net_set_ip_header(uchar *pkt, IPaddr_t dest, IPaddr_t source)
+void net_set_ip_header(uchar *pkt, struct in_addr dest, struct in_addr source)
 {
 	struct ip_udp_hdr *ip = (struct ip_udp_hdr *)pkt;
 
@@ -1407,17 +1467,17 @@ void net_set_ip_header(uchar *pkt, IPaddr_t dest, IPaddr_t source)
 	ip->ip_hl_v  = 0x45;
 	ip->ip_tos   = 0;
 	ip->ip_len   = htons(IP_HDR_SIZE);
-	ip->ip_id    = htons(NetIPID++);
+	ip->ip_id    = htons(net_ip_id++);
 	ip->ip_off   = htons(IP_FLAGS_DFRAG);	/* Don't fragment */
 	ip->ip_ttl   = 255;
 	ip->ip_sum   = 0;
 	/* already in network byte order */
-	NetCopyIP((void *)&ip->ip_src, &source);
+	net_copy_ip((void *)&ip->ip_src, &source);
 	/* already in network byte order */
-	NetCopyIP((void *)&ip->ip_dst, &dest);
+	net_copy_ip((void *)&ip->ip_dst, &dest);
 }
 
-void net_set_udp_header(uchar *pkt, IPaddr_t dest, int dport, int sport,
+void net_set_udp_header(uchar *pkt, struct in_addr dest, int dport, int sport,
 			int len)
 {
 	struct ip_udp_hdr *ip = (struct ip_udp_hdr *)pkt;
@@ -1430,10 +1490,10 @@ void net_set_udp_header(uchar *pkt, IPaddr_t dest, int dport, int sport,
 	if (len & 1)
 		pkt[IP_UDP_HDR_SIZE + len] = 0;
 
-	net_set_ip_header(pkt, dest, NetOurIP);
+	net_set_ip_header(pkt, dest, net_ip);
 	ip->ip_len   = htons(IP_UDP_HDR_SIZE + len);
 	ip->ip_p     = IPPROTO_UDP;
-	ip->ip_sum   = ~NetCksum((uchar *)ip, IP_HDR_SIZE >> 1);
+	ip->ip_sum   = compute_ip_checksum(ip, IP_HDR_SIZE);
 
 	ip->udp_src  = htons(sport);
 	ip->udp_dst  = htons(dport);
@@ -1467,17 +1527,18 @@ unsigned int random_port(void)
 }
 #endif
 
-void ip_to_string(IPaddr_t x, char *s)
+void ip_to_string(struct in_addr x, char *s)
 {
-	x = ntohl(x);
+	x.s_addr = ntohl(x.s_addr);
 	sprintf(s, "%d.%d.%d.%d",
-		(int) ((x >> 24) & 0xff),
-		(int) ((x >> 16) & 0xff),
-		(int) ((x >> 8) & 0xff), (int) ((x >> 0) & 0xff)
+		(int) ((x.s_addr >> 24) & 0xff),
+		(int) ((x.s_addr >> 16) & 0xff),
+		(int) ((x.s_addr >> 8) & 0xff),
+		(int) ((x.s_addr >> 0) & 0xff)
 	);
 }
 
-void VLAN_to_string(ushort x, char *s)
+void vlan_to_string(ushort x, char *s)
 {
 	x = ntohs(x);
 
@@ -1490,7 +1551,7 @@ void VLAN_to_string(ushort x, char *s)
 		sprintf(s, "%d", x & VLAN_IDMASK);
 }
 
-ushort string_to_VLAN(const char *s)
+ushort string_to_vlan(const char *s)
 {
 	ushort id;
 
@@ -1505,643 +1566,146 @@ ushort string_to_VLAN(const char *s)
 	return htons(id);
 }
 
-ushort getenv_VLAN(char *var)
+ushort getenv_vlan(char *var)
 {
-	return string_to_VLAN(getenv(var));
+	return string_to_vlan(getenv(var));
 }
 
-extern int flash_sect_erase (ulong, ulong);
-
-/* Check if Alive-timer expires? */
-void CheckNmrpAliveTimerExpire(int send_nmrp_alive)
+#if defined(CONFIG_UIP_HTTPD)
+void NetSendHttpd(void)
 {
-	ulong passed;
+	volatile uchar *tmpbuf = net_tx_packet;
+	int i;
 
-	passed = get_timer(NmrpAliveTimerStart);
-	if ((passed / CONFIG_SYS_HZ) + NmrpAliveTimerBase > NMRP_TIMEOUT_ACTIVE) {
-		printf("Active-timer expires\n");
-		if (send_nmrp_alive) NmrpSend();
-		NmrpAliveTimerBase = NMRP_TIMEOUT_ACTIVE / 4;
-		NmrpAliveTimerStart = get_timer(0);
-	} else {
-		printf("Alive-timer %u\n", (passed / CONFIG_SYS_HZ) + NmrpAliveTimerBase);
-		/* If passed 1/4 NMRP_TIMEOUT_ACTIVE,
-		 * add 1/4 NMRP_TIMEOUT_ACTIVE to NmrpAliveTimerBase.
-		 * This is for avoiding "passed" overflow.
-		 */
-		if ((passed / CONFIG_SYS_HZ) >= (NMRP_TIMEOUT_ACTIVE / 4)) {
-			NmrpAliveTimerBase += NMRP_TIMEOUT_ACTIVE / 4;
-			NmrpAliveTimerStart = get_timer(0);
-			printf("NmrpAliveTimerBase %u\n", NmrpAliveTimerBase);
+	for (i = 0; i < uip_len; i++)
+	{
+		tmpbuf[i] = uip_buf[i];
+	}
+
+	eth_send(net_tx_packet, uip_len);
+}
+
+void NetReceiveHttpd(volatile uchar *inpkt, int len)
+{
+	memcpy(uip_buf, (const void *)inpkt, len);
+	uip_len = len;
+	int i = 0;
+
+	if (uip_len > 0)
+	{
+		if (BUF->type == htons(UIP_ETHTYPE_IP))
+		{
+			uip_arp_ipin();
+			uip_input();
+
+			if (uip_len > 0)
+			{
+				uip_arp_out();
+				NetSendHttpd();
+			}
+		}
+		else if (BUF->type == htons(UIP_ETHTYPE_ARP))
+		{
+			uip_arp_arpin();
+
+			if (uip_len > 0)
+			{
+				NetSendHttpd();
+			}
+		}
+	}
+	else if (timer_expired(&periodic_timer))
+	{
+		printf("In periodic_timer.\n");
+		timer_reset(&periodic_timer);
+
+		for (i = 0; i < UIP_CONNS; i++)
+		{
+			uip_periodic(i);
+			if (uip_len > 0)
+			{
+				uip_arp_out();
+				NetSendHttpd();
+			}
+		}
+
+		if (timer_expired(&arp_timer))
+		{
+			timer_reset(&arp_timer);
+			uip_arp_timer();
 		}
 	}
 }
 
-#ifdef DNI_NAND
-/**
- * handle_nand_modify_error:
- *
- * Handle erase or write error occured in a NAND erase block.
- *
- * For now, following method is adopted:
- *
- *     * Read the block again. If error, mark the block as bad and reset
- *       board.
- *
- *     * Optionally, if original data which is supposed to be written into the
- *       block is provided, compare read data with it. If 2 data are
- *       different, mark the block as bad and reset board.
- *
- *     * "mark the block as bad and reset board" above takes effect only when
- *       markbad function is implemented in NAND flash driver. If markbad is
- *       not implemented, nothing happens so that behaviors in old version of
- *       code are preserved.
- *
- * @param nand       NAND device
- * @param offset     offset in flash
- * @param orig_data  buffer containing data before being written.
- *                   pass NULL if you do not want to verify written data.
- * @return           never return if block is being tried to be marked as bad
- */
-static void handle_nand_modify_error(nand_info_t *nand, ulong offset,
-                                     uchar *orig_data)
+int NetLoopHttpd(void)
 {
-	int rval;
-	size_t read_length = CONFIG_SYS_FLASH_SECTOR_SIZE;
-	uchar buffer[CONFIG_SYS_FLASH_SECTOR_SIZE];
+	bd_t *bd = gd->bd;
+	int ret = -1;
+	int try = 0;
 
-	printf("Try to read block 0x%lx ... ", offset);
-	rval = nand_read(nand, offset, &read_length, buffer);
+	uip_ipaddr_t ipaddr;
+	struct uip_eth_addr eaddr;
 
-	/* ECC-correctable block */
-	if (rval == -EUCLEAN) {
-		rval = 0;
-	}
-	printf("%s\n", rval ? "ERROR" : "OK");
+	timer_set(&periodic_timer, CLOCK_SECOND / 2);
+	timer_set(&arp_timer, CLOCK_SECOND * 10);
 
-	if (rval == 0 && orig_data != NULL) {
-		puts("Compare written data with original data ... ");
-		rval = memcmp(orig_data, buffer,
-		              CONFIG_SYS_FLASH_SECTOR_SIZE);
-		printf("%s\n", rval ? "DIFFERENT" : "SAME");
-	}
+	bootstage_mark_name(BOOTSTAGE_ID_ETH_START, "eth_start");
 
-	if (rval && nand->block_markbad != NULL) {
-		printf("Marking block 0x%lx as bad block ... ", offset);
-		rval = nand->block_markbad(nand, offset);
-		printf("%s\n", rval ? "FAILED" : "SUCCESS");
+	net_init();
 
-		do_reset(NULL, 0, 0, NULL);
-	}
-}
-
-void update_data(ulong addr, int data_size, ulong target_addr_begin, size_t target_addr_len, int send_nmrp_alive, int mark_bad_reset)
-{
-	int offset_num;
-	uchar *src_addr;
-	ulong target_addr;
-
-	if (data_size <= 1) {
-		printf("Incorrect data size\n");
-		return;
-	}
-
-	target_addr = target_addr_begin;
-	for (offset_num = 0;
-	     offset_num < (((data_size - 1) / CONFIG_SYS_FLASH_SECTOR_SIZE) + 1);
-	     offset_num++) {
-		nand_erase_options_t nand_erase_options;
-		size_t write_size;
-		int ret = 0;
-
-		/* erase 64K */
-		while (nand_block_isbad(&nand_info[0], target_addr)) {
-			printf("Skipping erasing bad block at 0x%08lx\n", target_addr);
-			target_addr += CONFIG_SYS_FLASH_SECTOR_SIZE;
-		}
-		if (target_addr >= target_addr_begin + target_addr_len)
-			goto bad_nand;
-
-		printf("Erasing: off %x, size %x\n", target_addr, CONFIG_SYS_FLASH_SECTOR_SIZE);
-		memset(&nand_erase_options, 0, sizeof(nand_erase_options));
-		nand_erase_options.length = CONFIG_SYS_FLASH_SECTOR_SIZE;
-		nand_erase_options.quiet = 0;
-		nand_erase_options.jffs2 = 1;
-		nand_erase_options.scrub = 0;
-		nand_erase_options.offset = target_addr;
-		ret = nand_erase_opts(&nand_info[0], &nand_erase_options);
-		printf("%s\n", ret ? "ERROR" : "OK");
-
-		if (mark_bad_reset && ret) {
-			handle_nand_modify_error(
-				&nand_info[0], target_addr, NULL);
+	eth_halt();
+	eth_set_current();
+#define ETH_INIT_MAX_TRY 5
+	for (try = 0; try < ETH_INIT_MAX_TRY; try ++)
+	{
+		if (eth_init() < 0) {
+			printf("wait 1s...\n");
+			mdelay(1000);
+			continue;
 		}
 
-		src_addr = addr + offset_num * CONFIG_SYS_FLASH_SECTOR_SIZE;
+		break;
+	}
 
-		printf("Writing: from RAM addr %x, to NAND off %x, size %x\n", src_addr, target_addr, CONFIG_SYS_FLASH_SECTOR_SIZE);
-		write_size = CONFIG_SYS_FLASH_SECTOR_SIZE;
-		ret = nand_write_skip_bad(&nand_info[0], target_addr, &write_size, (u_char *)src_addr, 0);
-		printf(" %zu bytes written: %s\n", write_size,
-		       ret ? "ERROR" : "OK");
+	if ( try >= ETH_INIT_MAX_TRY )
+	{
+		eth_halt();
+		return -1;
+	}
 
-		if (mark_bad_reset && ret) {
-			handle_nand_modify_error(
-				&nand_info[0], target_addr, src_addr);
+	uip_init();
+
+	memcpy( net_ethaddr, eth_get_dev()->enetaddr, 6 );
+	eaddr.addr[0] = net_ethaddr[0];
+	eaddr.addr[1] = net_ethaddr[1];
+	eaddr.addr[2] = net_ethaddr[2];
+	eaddr.addr[3] = net_ethaddr[3];
+	eaddr.addr[4] = net_ethaddr[4];
+	eaddr.addr[5] = net_ethaddr[5];
+	uip_setethaddr( eaddr );
+
+	uip_ipaddr(ipaddr, 192,168,0,1);
+	uip_sethostaddr(ipaddr);
+
+	httpd_init();
+#if defined(CONFIG_DHCPD_DNS)
+	dhcpd_init();
+	dns_init();
+#endif
+
+	while(1)
+	{
+		eth_rx();
+
+		if (ctrlc()) {
+			eth_halt();
+			g_web_start = 0;
+			puts("\nAbort\n");
+			break;
 		}
-
-		CheckNmrpAliveTimerExpire(send_nmrp_alive);
-		target_addr += CONFIG_SYS_FLASH_SECTOR_SIZE;
 	}
-	return;
-bad_nand:
-	printf("** FAIL !! too many bad blocks, no enough space for data.\n");
+
+	return ret;
 }
 
-void update_firmware(ulong addr, int firmware_size)
-{
-	if (get_len_incl_bad(&nand_info[0], (loff_t)CONFIG_SYS_IMAGE_ADDR_BEGIN,
-	    (size_t)firmware_size) > ((size_t)CONFIG_SYS_IMAGE_LEN +
-	                              (size_t)board_image_reserved_length()))
-	{
-		printf("** FAIL !! too many bad blocks, no enough space for firmware image.\n");
-		return;
-	}
-
-#if defined(CONFIG_HW29764958P0P128P512P3X3P4X4) || \
-    defined(CONFIG_HW29764958P0P128P512P4X4P4X4PCASCADE) || \
-    defined(CONFIG_HW29765257P0P128P256P3X3P4X4) || \
-    defined(CONFIG_HW29764958P0P128P512P4X4P4X4PXDSL)
-	run_command("ipq_nand linux", 0);
-#endif
-	update_data(addr, firmware_size, CONFIG_SYS_IMAGE_ADDR_BEGIN,
-	            CONFIG_SYS_IMAGE_LEN +
-		    (size_t)board_image_reserved_length(), 1, 1);
-
-	if(NmrpState != 0)
-		return;
-	printf ("Done\nRebooting...\n");
-
-	do_reset(NULL,0,0,NULL);
-}
-#endif
-
-#ifdef CONFIG_FUNC_MMC
-void update_firmware(ulong addr, int firmware_size)
-{
-	if (firmware_size <= 0) {
-		printf("Incorrect firmware size\n");
-		return;
-	}
-	uchar *src_addr;
-	ulong target_addr;
-	ulong target_cnt;
-
-	target_addr = IMAGE_BASE_BLOCK;
-	target_cnt = firmware_size/0x200 + 1;
-
-	char runcmd[256];
-
-	printf ("mmc erase 0x%lx 0x%lx\n",target_addr, target_cnt);
-	snprintf(runcmd, sizeof(runcmd), "mmc erase 0x%lx 0x%lx", target_addr, target_cnt);
-	run_command(runcmd, 0);
-	CheckNmrpAliveTimerExpire(1);
-
-	printf ("Copy image to Flash... ");
-
-	printf ("mmc write 0x%lx 0x%lx 0x%lx\n", addr, target_addr, target_cnt);
-	snprintf(runcmd, sizeof(runcmd), "mmc write 0x%lx 0x%lx 0x%lx", addr, target_addr, target_cnt);
-	run_command(runcmd, 0);
-
-#if defined(CONFIG_HW29765352P32P4000P512P2X2P2X2P4X4) || \
-	defined(CONFIG_HW29765352P0P4096P512P2X2P2X2P4X4) || \
-	defined(CONFIG_HW29765515P0P4096P512P2X2P2X2P2X2)
-	printf ("boot_partition_set 1\n");
-	snprintf(runcmd, sizeof(runcmd), "boot_partition_set 1");
-	run_command(runcmd, 0);
-#endif
-	CheckNmrpAliveTimerExpire(1);
-	
-	if(NmrpState != 0)
-		return;
-	printf ("Done\nRebooting...\n");
-
-	do_reset(NULL,0,0,NULL);
-}
-#endif
-
-#ifdef CONFIG_FUNC_MMC
-void update_firmware_second(ulong addr, int firmware_size)
-{
-	if (firmware_size <= 0) {
-		printf("Incorrect firmware size\n");
-		return;
-	}
-	uchar *src_addr;
-	ulong target_addr;
-	ulong target_cnt;
-
-	target_addr = IMAGE_BASE_BLOCK_SECOND_FW;
-	target_cnt = firmware_size/0x200 + 1;
-
-	char runcmd[256];
-
-	printf ("mmc erase 0x%lx 0x%lx\n",target_addr, target_cnt);
-	snprintf(runcmd, sizeof(runcmd), "mmc erase 0x%lx 0x%lx", target_addr, target_cnt);
-	run_command(runcmd, 0);
-	CheckNmrpAliveTimerExpire(1);
-
-	printf ("Copy image to Flash... ");
-
-	printf ("mmc write 0x%lx 0x%lx 0x%lx\n", addr, target_addr, target_cnt);
-	snprintf(runcmd, sizeof(runcmd), "mmc write 0x%lx 0x%lx 0x%lx", addr, target_addr, target_cnt);
-	run_command(runcmd, 0);
-
-#if defined(CONFIG_HW29765352P32P4000P512P2X2P2X2P4X4) || \
-	defined(CONFIG_HW29765352P0P4096P512P2X2P2X2P4X4) || \
-	defined(CONFIG_HW29765515P0P4096P512P2X2P2X2P2X2)
-	printf ("boot_partition_set 2\n");
-	snprintf(runcmd, sizeof(runcmd), "boot_partition_set 2");
-	run_command(runcmd, 0);
-#endif
-	CheckNmrpAliveTimerExpire(1);
-	
-	if(NmrpState != 0)
-		return;
-	printf ("Done\nRebooting...\n");
-
-	do_reset(NULL,0,0,NULL);
-}
-#endif
-
-#ifndef DNI_NAND
-#ifndef CONFIG_FUNC_MMC
-void update_firmware(ulong addr, int firmware_size)
-{
-	if (firmware_size <= 0) {
-		printf("Incorrect firmware size\n");
-		return;
-	}
-	int offset_num;
-	uchar *src_addr;
-	ulong target_addr;
-
-	target_addr = CONFIG_SYS_IMAGE_ADDR_BEGIN;
-	for (offset_num = 0;
-	     offset_num < ((firmware_size / CONFIG_SYS_FLASH_SECTOR_SIZE) + 1);
-	     offset_num++) {
-
-		/* erase 64K */
-		flash_sect_erase(CONFIG_SYS_IMAGE_ADDR_BEGIN +
-				 offset_num * CONFIG_SYS_FLASH_SECTOR_SIZE,
-				 CONFIG_SYS_IMAGE_ADDR_BEGIN +
-				 ((offset_num + 1) * CONFIG_SYS_FLASH_SECTOR_SIZE) - 1);
-
-		CheckNmrpAliveTimerExpire(1);
-		target_addr += CONFIG_SYS_FLASH_SECTOR_SIZE;
-	}
-	printf ("Copy image to Flash... ");
-	target_addr = CONFIG_SYS_IMAGE_ADDR_BEGIN;
-	for (offset_num = 0;
-	     offset_num < ((firmware_size / CONFIG_SYS_FLASH_SECTOR_SIZE) + 1);
-	     offset_num++) {
-
-		src_addr = addr + offset_num * CONFIG_SYS_FLASH_SECTOR_SIZE;
-		flash_write(src_addr, target_addr, CONFIG_SYS_FLASH_SECTOR_SIZE);
-
-		CheckNmrpAliveTimerExpire(1);
-		target_addr += CONFIG_SYS_FLASH_SECTOR_SIZE;
-	}
-	if(NmrpState != 0)
-		return;
-	printf ("Done\nRebooting...\n");
-
-	do_reset(NULL,0,0,NULL);
-}
-#endif
-#endif
-
-void StartTftpServerToRecoveFirmware (void)
-{
-	NetRunTftpServer = 1;
-	ulong addr;
-	image_header_t *hdr;
-	int file_size;
-	char *s;
-
-	/* pre-set load_addr from CONFIG_SYS_LOAD_ADDR */
-	load_addr = CONFIG_SYS_LOAD_ADDR;
-
-	/* pre-set load_addr from $loadaddr */
-	if ((s = getenv("loadaddr")) != NULL) {
-		load_addr = simple_strtoul(s, NULL, 16);
-	}
-
-tftpstart:
-	addr = load_addr;
-	file_size = NetLoop(TFTPGET);
-	if (file_size < 1)
-	{
-		printf ("\nFirmware recovering from TFTP server is stopped or failed! :( \n");
-		NetRunTftpServer = 0;
-		return;
-	}
-
-	//  copy Image to flash
-
-	if (NmrpState == STATE_CLOSED)
-		return;
-	else if ( NmrpState !=0 )
-		NmrpState = STATE_CLOSING;
-	hdr = (image_header_t *)(addr + HEADER_LEN);
-#ifndef CONFIG_FIT
-	if (!board_model_id_match_open_source_id() &&
-	    !image_match_open_source_fw_id(addr) &&
-	    ntohl(hdr->ih_magic) != IH_MAGIC) {
-		puts ("Bad Magic Number,it is forbidden to be written to flash!!\n");
-		ResetTftpServer();
-		goto tftpstart;
-	}
-#endif
-#ifdef NETGEAR_BOARD_ID_SUPPORT
-	if (!board_match_image_hw_id(addr)) {
-		puts ("Board HW ID mismatch,it is forbidden to be written to flash!!\n");
-		ResetTftpServer();
-		goto tftpstart;
-	}
-	if (!board_model_id_match_open_source_id() &&
-	    (!board_match_image_model_id(addr) &&
-	     !image_match_open_source_fw_id(addr))) {
-		puts ("Board MODEL ID mismatch,it is forbidden to be written to flash!!\n");
-		ResetTftpServer();
-		goto tftpstart;
-	}
-	if (!board_match_image_model_id(addr)) {
-		printf("board model id mismatch with image id, updating board ID\n");
-		board_update_image_model_id(addr);
-	}
-#endif
-
-	update_firmware(addr + HEADER_LEN, file_size - HEADER_LEN);
-	if (NmrpState == STATE_CLOSING)
-	{
-		net_set_udp_handler(NmrpHandler);
-		NmrpSend();
-	}
-	/*
-	 *  It indicates that tftp server would leave running state when
-	 *  this function returns.
-	 */
-	NetRunTftpServer = 0;
-}
-
-int do_fw_recovery (cmd_tbl_t *cmdtp, int flag, int argc, char *argv[])
-{
-	StartTftpServerToRecoveFirmware();
-	return 0;
-}
-
-U_BOOT_CMD(
-	fw_recovery,	1,	0,	do_fw_recovery,
-	"start tftp server to recovery dni firmware image.",
-	"- start tftp server to recovery dni firmware image."
-);
-
-#if defined(CONFIG_HW29765352P32P4000P512P2X2P2X2P4X4) || \
-	defined(CONFIG_HW29765352P0P4096P512P2X2P2X2P4X4) || \
-	defined(CONFIG_HW29765515P0P4096P512P2X2P2X2P2X2)
-void StartTftpServerToRecoveFirmware_second (void)
-{
-	NetRunTftpServer = 1;
-	ulong addr;
-	image_header_t *hdr;
-	int file_size;
-	char *s;
-
-	/* pre-set load_addr from CONFIG_SYS_LOAD_ADDR */
-	load_addr = CONFIG_SYS_LOAD_ADDR;
-
-	/* pre-set load_addr from $loadaddr */
-	if ((s = getenv("loadaddr")) != NULL) {
-		load_addr = simple_strtoul(s, NULL, 16);
-	}
-
-tftpstart:
-	addr = load_addr;
-	file_size = NetLoop(TFTPGET);
-	if (file_size < 1)
-	{
-		printf ("\nFirmware recovering from TFTP server is stopped or failed! :( \n");
-		NetRunTftpServer = 0;
-		return;
-	}
-
-	//  copy Image to flash
-
-	if (NmrpState == STATE_CLOSED)
-		return;
-	else if ( NmrpState !=0 )
-		NmrpState = STATE_CLOSING;
-	hdr = (image_header_t *)(addr + HEADER_LEN);
-#ifndef CONFIG_FIT
-	if (!board_model_id_match_open_source_id() &&
-	    !image_match_open_source_fw_id(addr) &&
-	    ntohl(hdr->ih_magic) != IH_MAGIC) {
-		puts ("Bad Magic Number,it is forbidden to be written to flash!!\n");
-		ResetTftpServer();
-		goto tftpstart;
-	}
-#endif
-#ifdef NETGEAR_BOARD_ID_SUPPORT
-	if (!board_match_image_hw_id(addr)) {
-		puts ("Board HW ID mismatch,it is forbidden to be written to flash!!\n");
-		ResetTftpServer();
-		goto tftpstart;
-	}
-	if (!board_model_id_match_open_source_id() &&
-	    (!board_match_image_model_id(addr) &&
-	     !image_match_open_source_fw_id(addr))) {
-		puts ("Board MODEL ID mismatch,it is forbidden to be written to flash!!\n");
-		ResetTftpServer();
-		goto tftpstart;
-	}
-	if (!board_match_image_model_id(addr)) {
-		printf("board model id mismatch with image id, updating board ID\n");
-		board_update_image_model_id(addr);
-	}
-#endif
-
-	update_firmware_second(addr + HEADER_LEN, file_size - HEADER_LEN);
-	if (NmrpState == STATE_CLOSING)
-	{
-		net_set_udp_handler(NmrpHandler);
-		NmrpSend();
-	}
-	/*
-	 *  It indicates that tftp server would leave running state when
-	 *  this function returns.
-	 */
-	NetRunTftpServer = 0;
-}
-
-int do_fw_recovery_second (cmd_tbl_t *cmdtp, int flag, int argc, char *argv[])
-{
-	StartTftpServerToRecoveFirmware_second();
-	return 0;
-}
-
-U_BOOT_CMD(
-	fw_recovery_second,	1,	0,	do_fw_recovery_second,
-	"start tftp server to recovery dni firmware image.",
-	"- start tftp server to recovery dni firmware image."
-);
-#endif
-
-void UpgradeFirmwareFromNmrpServer(void)
-{
-	NetRunTftpServer = 1;
-	ulong addr;
-	image_header_t *hdr;
-	int file_size;
-	char *s;
-
-	/* pre-set load_addr from CONFIG_SYS_LOAD_ADDR */
-	load_addr = CONFIG_SYS_LOAD_ADDR;
-
-	/* pre-set load_addr from $loadaddr */
-	if ((s = getenv("loadaddr")) != NULL) {
-		load_addr = simple_strtoul(s, NULL, 16);
-	}
-
-	addr = load_addr;
-	file_size = NetLoop(TFTPGET);
-	if (file_size < 1)
-	{
-		printf ("\nFirmware recovering from TFTP server is stopped or failed! :( \n");
-		NetRunTftpServer = 0;
-		return;
-	}
-
-	NmrpState = STATE_TFTPUPLOADING;
-	net_set_udp_handler(NmrpHandler);
-	NmrpSend();
-
-	printf("Ignore Magic number checking when upgrade via NMRP,Magic number is %x!\n", IH_MAGIC);
-	//  copy Image to flash
-#ifdef NETGEAR_BOARD_ID_SUPPORT
-	if (board_match_image_hw_id(addr)) {
-		update_firmware(addr + HEADER_LEN, file_size - HEADER_LEN);
-		board_update_image_model_id(addr);
-	}
-	else {
-		puts ("Board HW ID mismatch,it is forbidden to be written to flash!!\n");
-	}
-#else
-	update_firmware(addr + HEADER_LEN, file_size - HEADER_LEN);
-#endif
-
-	/* firmware write to flash done */
-	NmrpFwUPOption = 0;
-	if (NmrpSTUPOption == 1) {
-		NmrpState = STATE_CONFIGING;
-	} else {
-		NmrpState = STATE_CLOSING;
-	}
-	net_set_udp_handler(NmrpHandler);
-	NmrpSend();
-	NetRunTftpServer = 0;
-}
-
-void UpgradeStringTableFromNmrpServer(int table_num)
-{
-	NetRunTftpServer = 1;
-	ulong addr;
-	image_header_t *hdr;
-	int file_size;
-	char *s;
-
-	/* pre-set load_addr from CONFIG_SYS_LOAD_ADDR */
-	load_addr = CONFIG_SYS_LOAD_ADDR;
-
-	/* pre-set load_addr from $loadaddr */
-	if ((s = getenv("loadaddr")) != NULL) {
-		load_addr = simple_strtoul(s, NULL, 16);
-	}
-
-	addr = load_addr;
-	memset(addr, 0, CONFIG_SYS_STRING_TABLE_LEN);
-	file_size = NetLoop(TFTPGET);
-	if (file_size < 1)
-	{
-		printf ("\nUpdating string table %d from TFTP server \
-			is stopped or failed! :( \n", table_num);
-		NetRunTftpServer = 0;
-		return;
-	}
-
-	/* TFTP Uploading done */
-	NmrpState = STATE_TFTPUPLOADING;
-	net_set_udp_handler(NmrpHandler);
-	NmrpSend();
-
-	/* Write String Table to flash */
-	board_upgrade_string_table((uchar *)addr, table_num, file_size);
-
-	/* upgrade string table done, check if more files */
-	NmrpStringTableUpdateIndex++;
-	if (NmrpStringTableUpdateIndex == NmrpStringTableUpdateCount)
-		NmrpSTUPOption = 0;
-	if (NmrpFwUPOption == 0 && NmrpSTUPOption == 0) {
-		workaround_qca8337_gmac_nmrp_hang_action();
-		workaround_ipq40xx_gmac_nmrp_hang_action();
-		printf("Upgrading all done\n");
-		NmrpState = STATE_CLOSING;
-		net_set_udp_handler(NmrpHandler);
-		NmrpSend();
-	} else {
-		printf("More files to be upgrading\n");
-		workaround_qca8337_gmac_nmrp_hang_action();
-		workaround_ipq40xx_gmac_nmrp_hang_action();
-		NmrpState = STATE_CONFIGING;
-		net_set_udp_handler(NmrpHandler);
-		NmrpSend();
-	}
-	NetRunTftpServer = 0;
-}
-
-void ResetTftpServer(void)
-{
-	timeHandler = 0;
-	if(NmrpState != 0)
-	{
-		NmrpState = STATE_CONFIGING;
-		NmrpSend();
-	}
-	else
-	net_set_state(NETLOOP_RESTART);
-}
-void StartNmrpClient(void)
-{
-        if( NetLoop(NMRP) < 1)
-        {
-                printf("\n nmrp server is stopped or failed !\n");
-                return;
-        }
-}
-void ResetBootup_usual(void)
-{
-        timeHandler = 0;
-        net_set_state(NETLOOP_SUCCESS);
-}
-
-int do_nmrp (cmd_tbl_t *cmdtp, int flag, int argc, char *argv[])
-{
-	StartNmrpClient();
-	return 0;
-}
-
-U_BOOT_CMD(
-	nmrp,	1,	0,	do_nmrp,
-	"start nmrp mechanism to upgrade firmware-image or string-table.",
-	"- start nmrp mechanism to upgrade firmware-image or string-table."
-);
+#endif /* CONFIG_UIP_HTTPD */

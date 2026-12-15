@@ -150,7 +150,6 @@ extern unsigned int __machine_arch_type;
 #define MACH_TYPE_INTELMOTE2           775
 #define MACH_TYPE_TRIZEPS4             776
 #define MACH_TYPE_PNX4008              782
-#define MACH_TYPE_CPUAT91              787
 #define MACH_TYPE_IQ81340SC            799
 #define MACH_TYPE_IQ81340MC            801
 #define MACH_TYPE_MICRO9               811
@@ -197,7 +196,6 @@ extern unsigned int __machine_arch_type;
 #define MACH_TYPE_SMDK2412             1009
 #define MACH_TYPE_SMDK2413             1022
 #define MACH_TYPE_AML_M5900            1024
-#define MACH_TYPE_BALLOON3             1029
 #define MACH_TYPE_ECBAT91              1072
 #define MACH_TYPE_ONEARM               1075
 #define MACH_TYPE_SMDK2443             1084
@@ -223,7 +221,6 @@ extern unsigned int __machine_arch_type;
 #define MACH_TYPE_MIOA701              1257
 #define MACH_TYPE_ARMADILLO5X0         1260
 #define MACH_TYPE_CC9P9360JS           1264
-#define MACH_TYPE_SMDK6400             1270
 #define MACH_TYPE_NOKIA_N800           1271
 #define MACH_TYPE_EP80219              1281
 #define MACH_TYPE_GORAMO_MLR           1292
@@ -277,6 +274,7 @@ extern unsigned int __machine_arch_type;
 #define MACH_TYPE_TRIZEPS4WL           1649
 #define MACH_TYPE_TS78XX               1652
 #define MACH_TYPE_SFFSDR               1657
+#define MACH_TYPE_SMARTWEB             1668
 #define MACH_TYPE_PCM037               1673
 #define MACH_TYPE_DB88F6281_BP         1680
 #define MACH_TYPE_RD88F6192_NAS        1681
@@ -404,7 +402,6 @@ extern unsigned int __machine_arch_type;
 #define MACH_TYPE_IGEP0020             2344
 #define MACH_TYPE_NUC932EVB            2356
 #define MACH_TYPE_OPENRD_CLIENT        2361
-#define MACH_TYPE_U8500                2368
 #define MACH_TYPE_MX51_EFIKASB         2370
 #define MACH_TYPE_MARVELL_JASPER       2382
 #define MACH_TYPE_FLINT                2383
@@ -937,7 +934,7 @@ extern unsigned int __machine_arch_type;
 #define MACH_TYPE_CWME9210             3320
 #define MACH_TYPE_CWME9210JS           3321
 #define MACH_TYPE_PGS_SITARA           3322
-#define MACH_TYPE_COLIBRI_TEGRA2       3323
+#define MACH_TYPE_COLIBRI_T20          3323
 #define MACH_TYPE_W21                  3324
 #define MACH_TYPE_POLYSAT1             3325
 #define MACH_TYPE_DATAWAY              3326
@@ -976,7 +973,6 @@ extern unsigned int __machine_arch_type;
 #define MACH_TYPE_RHINO                3360
 #define MACH_TYPE_ARMLEX4210           3361
 #define MACH_TYPE_SWARCOEXTMODEM       3362
-#define MACH_TYPE_SNOWBALL             3363
 #define MACH_TYPE_PCM049               3364
 #define MACH_TYPE_VIGOR                3365
 #define MACH_TYPE_OSLO_AMUNDSEN        3366
@@ -1104,6 +1100,13 @@ extern unsigned int __machine_arch_type;
 #define MACH_TYPE_THALES_ADC           3492
 #define MACH_TYPE_UBISYS_P9D_EVP       3493
 #define MACH_TYPE_ATDGP318             3494
+#define MACH_TYPE_OMAP5_SEVM           3777
+#define MACH_TYPE_PICOSAM9G45          3838
+#define MACH_TYPE_ARMADILLO_800EVA     3863
+#define MACH_TYPE_KZM9G                4140
+#define MACH_TYPE_COLIBRI_T30          4493
+#define MACH_TYPE_APALIS_T30           4513
+#define MACH_TYPE_OMAPL138_LCDK        2495
 #define MACH_TYPE_IPQ806X_RUMI3        3961
 #define MACH_TYPE_IPQ806X_TB726        3962
 #define MACH_TYPE_IPQ806X_AP144        3963
@@ -1120,22 +1123,37 @@ extern unsigned int __machine_arch_type;
 #define MACH_TYPE_IPQ806X_AP160_2XX    4991
 #define MACH_TYPE_IPQ806X_AP161        4972
 #define MACH_TYPE_IPQ806X_AK01_1XX     5020
-#define MACH_TYPE_OMAP5_SEVM           3777
-#define MACH_TYPE_IPQ40XX_AP_DK01_1_S1	0x8010200
-#define MACH_TYPE_IPQ40XX_AP_DK01_1_C1	0x8010000
-#define MACH_TYPE_IPQ40XX_AP_DK01_1_C2	0x8010100
-#define MACH_TYPE_IPQ40XX_AP_DK04_1_C1	0x8010001
-#define MACH_TYPE_IPQ40XX_AP_DK04_1_C4	0x8010301
-#define MACH_TYPE_IPQ40XX_AP_DK04_1_C2	0x8010101
-#define MACH_TYPE_IPQ40XX_AP_DK04_1_C3	0x8010201
-#define MACH_TYPE_IPQ40XX_AP_DK04_1_C5	0x8010401
-#define MACH_TYPE_IPQ40XX_AP_DK05_1_C1	0x8010007
-#define MACH_TYPE_IPQ40XX_AP_DK06_1_C1	0x8010005
-#define MACH_TYPE_IPQ40XX_AP_DK07_1_C1	0x8010006
-#define MACH_TYPE_IPQ40XX_AP_DK07_1_C2	0x8010106
-#define MACH_TYPE_IPQ40XX_DB_DK01_1_C1	0x1010002
-#define MACH_TYPE_IPQ40XX_DB_DK02_1_C1	0x1010003
-#define MACH_TYPE_IPQ40XX_TB832		0x1010004
+#define MACH_TYPE_IPQ40XX_AP_DK01_1_S1  0x8010200
+#define MACH_TYPE_IPQ40XX_AP_DK01_1_C1  0x8010000
+#define MACH_TYPE_IPQ40XX_AP_DK01_1_C2  0x8010100
+#define MACH_TYPE_IPQ40XX_AP_DK04_1_C1  0x8010001
+#define MACH_TYPE_IPQ40XX_AP_DK04_1_C4  0x8010301
+#define MACH_TYPE_IPQ40XX_AP_DK04_1_C2  0x8010101
+#define MACH_TYPE_IPQ40XX_AP_DK04_1_C3  0x8010201
+#define MACH_TYPE_IPQ40XX_AP_DK05_1_C1  0x8010007
+#define MACH_TYPE_IPQ40XX_AP_DK06_1_C1  0x8010005
+#define MACH_TYPE_IPQ40XX_AP_DK07_1_C1  0x8010006
+#define MACH_TYPE_IPQ40XX_AP_DK07_1_C2  0x8010106
+#define MACH_TYPE_IPQ40XX_AP_DK07_1_C3  0x8010206
+#define MACH_TYPE_IPQ40XX_AP_DK07_1_C4  0x8010306
+#define MACH_TYPE_IPQ40XX_DB_DK01_1_C1  0x1010002
+#define MACH_TYPE_IPQ40XX_DB_DK02_1_C1  0x1010003
+#define MACH_TYPE_IPQ40XX_TB832         0x1010004
+#define MACH_TYPE_IPQ40XX_AP_DK04_1_C6  0x8010501
+#define MACH_TYPE_IPQ6018_AP_CP01_C1  	0x8030000
+#define MACH_TYPE_IPQ6018_AP_CP01_C2  	0x8030001
+#define MACH_TYPE_IPQ6018_AP_CP01_C3  	0x8030002
+#define MACH_TYPE_IPQ6018_AP_CP01_C4    0x8030003
+#define MACH_TYPE_IPQ5018_AP_MP02_1	0x8040000
+#define MACH_TYPE_IPQ5018_DB_MP02_1	0X1040003
+#define MACH_TYPE_IPQ807x_AP_HK01_C1    0x8010000
+#define MACH_TYPE_IPQ807x_AP_HK01_C3    0x8010200
+#define MACH_TYPE_IPQ807x_AP_AC01	0x8010009
+#define MACH_TYPE_IPQ807x_AP_AC02	0x801000A
+#define MACH_TYPE_IPQ807x_AP_OAK03	0x801000D
+#define MACH_TYPE_IPQ807x_AP_HK01_C6    0x8010500
+#define MACH_TYPE_IPQ807x_AP_HK12_C1	0x8010013
+#define MACH_TYPE_IPQ807x_AP_HK10_C2	0x801010E
 
 #ifdef CONFIG_ARCH_EBSA110
 # ifdef machine_arch_type
@@ -2793,18 +2811,6 @@ extern unsigned int __machine_arch_type;
 # define machine_is_pnx4008()	(0)
 #endif
 
-#ifdef CONFIG_MACH_CPUAT91
-# ifdef machine_arch_type
-#  undef machine_arch_type
-#  define machine_arch_type	__machine_arch_type
-# else
-#  define machine_arch_type	MACH_TYPE_CPUAT91
-# endif
-# define machine_is_cpuat91()	(machine_arch_type == MACH_TYPE_CPUAT91)
-#else
-# define machine_is_cpuat91()	(0)
-#endif
-
 #ifdef CONFIG_MACH_IQ81340SC
 # ifdef machine_arch_type
 #  undef machine_arch_type
@@ -3357,18 +3363,6 @@ extern unsigned int __machine_arch_type;
 # define machine_is_aml_m5900()	(0)
 #endif
 
-#ifdef CONFIG_MACH_BALLOON3
-# ifdef machine_arch_type
-#  undef machine_arch_type
-#  define machine_arch_type	__machine_arch_type
-# else
-#  define machine_arch_type	MACH_TYPE_BALLOON3
-# endif
-# define machine_is_balloon3()	(machine_arch_type == MACH_TYPE_BALLOON3)
-#else
-# define machine_is_balloon3()	(0)
-#endif
-
 #ifdef CONFIG_MACH_ECBAT91
 # ifdef machine_arch_type
 #  undef machine_arch_type
@@ -3667,18 +3661,6 @@ extern unsigned int __machine_arch_type;
 # define machine_is_cc9p9360js()	(machine_arch_type == MACH_TYPE_CC9P9360JS)
 #else
 # define machine_is_cc9p9360js()	(0)
-#endif
-
-#ifdef CONFIG_MACH_SMDK6400
-# ifdef machine_arch_type
-#  undef machine_arch_type
-#  define machine_arch_type	__machine_arch_type
-# else
-#  define machine_arch_type	MACH_TYPE_SMDK6400
-# endif
-# define machine_is_smdk6400()	(machine_arch_type == MACH_TYPE_SMDK6400)
-#else
-# define machine_is_smdk6400()	(0)
 #endif
 
 #ifdef CONFIG_MACH_NOKIA_N800
@@ -5085,30 +5067,6 @@ extern unsigned int __machine_arch_type;
 # define machine_is_omap_zoom2()	(0)
 #endif
 
-#ifdef CONFIG_MACH_CPUAT9260
-# ifdef machine_arch_type
-#  undef machine_arch_type
-#  define machine_arch_type	__machine_arch_type
-# else
-#  define machine_arch_type	MACH_TYPE_CPUAT9260
-# endif
-# define machine_is_cpuat9260()	(machine_arch_type == MACH_TYPE_CPUAT9260)
-#else
-# define machine_is_cpuat9260()	(0)
-#endif
-
-#ifdef CONFIG_MACH_EUKREA_CPUIMX27
-# ifdef machine_arch_type
-#  undef machine_arch_type
-#  define machine_arch_type	__machine_arch_type
-# else
-#  define machine_arch_type	MACH_TYPE_EUKREA_CPUIMX27
-# endif
-# define machine_is_eukrea_cpuimx27()	(machine_arch_type == MACH_TYPE_EUKREA_CPUIMX27)
-#else
-# define machine_is_eukrea_cpuimx27()	(0)
-#endif
-
 #ifdef CONFIG_MACH_ACS5K
 # ifdef machine_arch_type
 #  undef machine_arch_type
@@ -5839,18 +5797,6 @@ extern unsigned int __machine_arch_type;
 # define machine_is_openrd_client()	(machine_arch_type == MACH_TYPE_OPENRD_CLIENT)
 #else
 # define machine_is_openrd_client()	(0)
-#endif
-
-#ifdef CONFIG_MACH_U8500
-# ifdef machine_arch_type
-#  undef machine_arch_type
-#  define machine_arch_type	__machine_arch_type
-# else
-#  define machine_arch_type	MACH_TYPE_U8500
-# endif
-# define machine_is_u8500()	(machine_arch_type == MACH_TYPE_U8500)
-#else
-# define machine_is_u8500()	(0)
 #endif
 
 #ifdef CONFIG_MACH_MX51_EFIKASB
@@ -12237,16 +12183,16 @@ extern unsigned int __machine_arch_type;
 # define machine_is_pgs_v1()	(0)
 #endif
 
-#ifdef CONFIG_MACH_COLIBRI_TEGRA2
+#ifdef CONFIG_MACH_COLIBRI_T20
 # ifdef machine_arch_type
 #  undef machine_arch_type
 #  define machine_arch_type	__machine_arch_type
 # else
-#  define machine_arch_type	MACH_TYPE_COLIBRI_TEGRA2
+#  define machine_arch_type	MACH_TYPE_COLIBRI_T20
 # endif
-# define machine_is_colibri_tegra2()	(machine_arch_type == MACH_TYPE_COLIBRI_TEGRA2)
+# define machine_is_colibri_t20()	(machine_arch_type == MACH_TYPE_COLIBRI_T20)
 #else
-# define machine_is_colibri_tegra2()	(0)
+# define machine_is_colibri_t20()	(0)
 #endif
 
 #ifdef CONFIG_MACH_W21
@@ -12703,18 +12649,6 @@ extern unsigned int __machine_arch_type;
 # define machine_is_swarcoextmodem()	(machine_arch_type == MACH_TYPE_SWARCOEXTMODEM)
 #else
 # define machine_is_swarcoextmodem()	(0)
-#endif
-
-#ifdef CONFIG_MACH_SNOWBALL
-# ifdef machine_arch_type
-#  undef machine_arch_type
-#  define machine_arch_type	__machine_arch_type
-# else
-#  define machine_arch_type	MACH_TYPE_SNOWBALL
-# endif
-# define machine_is_snowball()	(machine_arch_type == MACH_TYPE_SNOWBALL)
-#else
-# define machine_is_snowball()	(0)
 #endif
 
 #ifdef CONFIG_MACH_PCM049
@@ -14251,6 +14185,54 @@ extern unsigned int __machine_arch_type;
 # define machine_is_omap5_sevm()      (machine_arch_type == MACH_TYPE_OMAP5_SEVM)
 #else
 # define machine_is_omap5_sevm()      (0)
+#endif
+
+#ifdef CONFIG_MACH_ARMADILLO800EVA
+# ifdef machine_arch_type
+#  undef machine_arch_type
+#  define machine_arch_type __machine_arch_type
+# else
+#  define machine_arch_type MACH_TYPE_ARMADILLO800EVA
+# endif
+# define machine_is_armadillo800eva()	(machine_arch_type == MACH_TYPE_ARMADILLO800EVA)
+#else
+# define machine_is_armadillo800eva()	(0)
+#endif
+
+#ifdef CONFIG_MACH_KZM9G
+# ifdef machine_arch_type
+#  undef machine_arch_type
+#  define machine_arch_type __machine_arch_type
+# else
+#  define machine_arch_type MACH_TYPE_KZM9G
+# endif
+# define machine_is_kzm9g()	(machine_arch_type == MACH_TYPE_KZM9G)
+#else
+# define machine_is_kzm9g()	(0)
+#endif
+
+#ifdef CONFIG_MACH_COLIBRI_T30
+# ifdef machine_arch_type
+#  undef machine_arch_type
+#  define machine_arch_type	__machine_arch_type
+# else
+#  define machine_arch_type	MACH_TYPE_COLIBRI_T30
+# endif
+# define machine_is_colibri_t30()	(machine_arch_type == MACH_TYPE_COLIBRI_T30)
+#else
+# define machine_is_colibri_t30()	(0)
+#endif
+
+#ifdef CONFIG_MACH_APALIS_T30
+# ifdef machine_arch_type
+#  undef machine_arch_type
+#  define machine_arch_type	__machine_arch_type
+# else
+#  define machine_arch_type	MACH_TYPE_APALIS_T30
+# endif
+# define machine_is_apalis_t30()	(machine_arch_type == MACH_TYPE_APALIS_T30)
+#else
+# define machine_is_apalis_t30()	(0)
 #endif
 
 /*

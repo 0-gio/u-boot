@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2015, 2016 The Linux Foundation. All rights reserved.
+ * Copyright (c) 2015-2016, The Linux Foundation. All rights reserved.
 
  * This program is free software; you can redistribute it and/or modify
  * it under the terms of the GNU General Public License version 2 and
@@ -17,26 +17,10 @@
 #include <asm/io.h>
 
 #include "ipq40xx_ess_sw.h"
-#ifdef CONFIG_HW29765285P16P0P256
-#include "hw29765285p16p0p256.h"
-#endif
-#ifdef CONFIG_HW29765285P16P0P128
-#include "hw29765285p16p0p128.h"
-#endif
-#ifdef CONFIG_HW29765265P16P0P256P2X2P2X2
-#include "hw29765265p16p0p256p2x2p2x2.h"
-#endif
-#ifdef CONFIG_HW29765352P32P4000P512P2X2P2X2P4X4
-#include "hw29765352p32p4000p512p2x2p2x2p4x4.h"
-#endif
-#ifdef CONFIG_HW29765352P0P4096P512P2X2P2X2P4X4
-#include "hw29765352p0p4096p512p2x2p2x2p4x4.h"
-#endif
-#ifdef CONFIG_HW29765515P0P4096P512P2X2P2X2P2X2
-#include "hw29765515p0p4096p512p2x2p2x2p2x2.h"
-#endif
+#include "ipq40xx.h"
 
-extern board_ipq40xx_params_t *gboard_param;
+DECLARE_GLOBAL_DATA_PTR;
+
 static inline void ipq40xx_ess_sw_rd(u32 addr, u32 * data)
 {
 	*data = readl((void __iomem *)(IPQ40XX_NSS_BASE + addr));
@@ -82,7 +66,7 @@ int ipq40xx_ess_sw_init(ipq40xx_edma_board_cfg_t *cfg)
 					S17_TX_FLOW_EN |
 					S17_RX_FLOW_EN);
 
-	switch(gboard_param->machid) {
+	switch(gd->bd->bi_arch_number) {
 	case MACH_TYPE_IPQ40XX_AP_DK01_1_S1:
 	case MACH_TYPE_IPQ40XX_AP_DK01_1_C1:
 	case MACH_TYPE_IPQ40XX_AP_DK01_1_C2:
@@ -90,11 +74,13 @@ int ipq40xx_ess_sw_init(ipq40xx_edma_board_cfg_t *cfg)
 	case MACH_TYPE_IPQ40XX_AP_DK04_1_C4:
 	case MACH_TYPE_IPQ40XX_AP_DK04_1_C2:
 	case MACH_TYPE_IPQ40XX_AP_DK04_1_C3:
-	case MACH_TYPE_IPQ40XX_AP_DK04_1_C5:
+	case MACH_TYPE_IPQ40XX_AP_DK04_1_C6:
 	case MACH_TYPE_IPQ40XX_AP_DK05_1_C1:
 	case MACH_TYPE_IPQ40XX_AP_DK06_1_C1:
 	case MACH_TYPE_IPQ40XX_AP_DK07_1_C1:
 	case MACH_TYPE_IPQ40XX_AP_DK07_1_C2:
+	case MACH_TYPE_IPQ40XX_AP_DK07_1_C3:
+	case MACH_TYPE_IPQ40XX_AP_DK07_1_C4:
 
 		ipq40xx_ess_sw_wr(S17_P0LOOKUP_CTRL_REG, 0x140000);
 		ipq40xx_ess_sw_wr(S17_P1LOOKUP_CTRL_REG, 0x140000);
@@ -151,8 +137,8 @@ int ipq40xx_ess_sw_init(ipq40xx_edma_board_cfg_t *cfg)
 		ipq40xx_ess_sw_wr(S17_P4LOOKUP_CTRL_REG, 0x34006f);;
 		break;
 	default:
-		printf("ess cfg not supported for %x machid\n",
-						gboard_param->machid);
+		printf("ess cfg not supported for %lx machid\n",
+					gd->bd->bi_arch_number);
 		return -1;
 	}
 	mdelay(1);

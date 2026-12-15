@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2015 The Linux Foundation. All rights reserved.
+ * Copyright (c) 2015-2016, The Linux Foundation. All rights reserved.
 
  * This program is free software; you can redistribute it and/or modify
  * it under the terms of the GNU General Public License version 2 and
@@ -15,7 +15,7 @@
 #define _IPQ40XX_EDMA_ETH_H
 #include <common.h>
 #include <net.h>
-#include <config.h>
+#include <configs/ipq40xx.h>
 #include <phy.h>
 #include <malloc.h>
 
@@ -160,6 +160,14 @@ static inline void ipq40xx_edma_read_reg(u16 reg_addr, volatile u32 *reg_value)
 static inline void* ipq40xx_alloc_mem(u32 size)
 {
 	return malloc(size);
+}
+
+static inline void* ipq40xx_alloc_memalign(u32 size)
+{
+	void *p = memalign(CONFIG_SYS_CACHELINE_SIZE, size);
+	if (p != 0)
+		memset(p, 0, size);
+	return p;
 }
 
 static inline void ipq40xx_free_mem(void *ptr)

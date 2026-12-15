@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2015 The Linux Foundation. All rights reserved.
+ * Copyright (c) 2015-2017, The Linux Foundation. All rights reserved.
 
  * This program is free software; you can redistribute it and/or modify
  * it under the terms of the GNU General Public License version 2 and
@@ -21,42 +21,20 @@
 #include <miiphy.h>
 #include <asm/arch-ipq40xx/ess/ipq40xx_edma.h>
 #include "ipq40xx_edma_eth.h"
-#ifdef CONFIG_HW29765285P16P0P256
-#include "hw29765285p16p0p256.h"
-#endif
-#ifdef CONFIG_HW29765285P16P0P128
-#include "hw29765285p16p0p128.h"
-#endif
-#ifdef CONFIG_HW29765265P16P0P256P2X2P2X2
-#include "hw29765265p16p0p256p2x2p2x2.h"
-#endif
-#ifdef CONFIG_HW29765352P32P4000P512P2X2P2X2P4X4
-#include "hw29765352p32p4000p512p2x2p2x2p4x4.h"
-#endif
-#ifdef CONFIG_HW29765352P0P4096P512P2X2P2X2P4X4
-#include "hw29765352p0p4096p512p2x2p2x2p4x4.h"
-#endif
-#ifdef CONFIG_HW29765515P0P4096P512P2X2P2X2P2X2
-#include "hw29765515p0p4096p512p2x2p2x2p2x2.h"
-#endif
-
+#include "ipq40xx.h"
+#include "ipq_phy.h"
+#include <asm/arch-qca-common/qca_common.h>
 #ifdef DEBUG
 #define debugf(fmt, args...) printf(fmt, ##args);
 #else
 #define debugf(fmt, args...)
 #endif
 
-extern int ipq40xx_ess_sw_init(ipq40xx_edma_board_cfg_t *cfg);
-extern void ipq40xx_ess_enable_lookup(void);
-extern void ipq40xx_ess_disable_lookup(void);
-extern void psgmii_self_test(void);
-extern void clear_self_test_config(void);
-uchar ipq40xx_def_enetaddr[6] = {0x00, 0x03, 0x7F, 0xBA, 0xDB, 0xAD};
 static struct ipq40xx_eth_dev *ipq40xx_edma_dev[IPQ40XX_EDMA_DEV];
-static int (*ipq40xx_switch_init)(struct ipq40xx_eth_dev *cfg);
-extern void qca8075_ess_reset(void);
+static int (*ipq40xx_switch_init)(struct phy_ops **ops);
+uchar ipq40xx_def_enetaddr[6] = {0x00, 0x03, 0x7F, 0xBA, 0xDB, 0xAD};
 
-void ipq40xx_register_switch(int(*sw_init)(struct ipq40xx_eth_dev *cfg))
+void ipq40xx_register_switch(int(*sw_init)(struct phy_ops **ops))
 {
 	ipq40xx_switch_init = sw_init;
 }
@@ -185,14 +163,18 @@ static int ipq40xx_edma_alloc_rx_buf(
 		sw_desc = &erdr->sw_desc[i];
 		length = c_info->rx_buffer_len;
 
-		sw_desc->dma = virt_to_phys(NetRxPackets[i]);
+		sw_desc->dma = virt_to_phys(net_rx_packets[i]);
 		/*
 		 * Update the buffer info.
 		 */
-		sw_desc->data = NetRxPackets[i];
+		sw_desc->data = net_rx_packets[i];
 		sw_desc->length = length;
 		rx_desc = (&((struct edma_rx_free_desc *)(erdr->hw_desc))[i]);
 		rx_desc->buffer_addr = cpu_to_le64(sw_desc->dma);
+
+		flush_dcache_range((unsigned long)rx_desc,
+				(unsigned long)rx_desc +
+				sizeof(struct edma_rx_free_desc));
 		if (unlikely(++i == erdr->count))
 			i = 0;
 	}
@@ -406,7 +388,6 @@ static int ipq40xx_edma_tx_map_and_fill(
 		sw_desc = ipq40xx_edma_get_tx_buffer(c_info, tpd, queue_id);
 		sw_desc->dma = virt_to_phys(skb);
 
-
 		tpd->addr = cpu_to_le32(sw_desc->dma);
 		tpd->len  = cpu_to_le16(buf_len);
 
@@ -425,6 +406,13 @@ static int ipq40xx_edma_tx_map_and_fill(
 
 		sw_desc->data = skb;
 		sw_desc->flags |= EDMA_SW_DESC_FLAG_LAST;
+
+		flush_dcache_range((unsigned long)tpd,
+				(unsigned long)tpd +
+				sizeof( struct edma_tx_desc));
+		flush_dcache_range((unsigned long)(tpd->addr),
+				(unsigned long)(tpd->addr) +
+				PKTSIZE_ALIGN);
 	}
 	return 0;
 }
@@ -480,6 +468,9 @@ static void ipq40xx_edma_tx_complete(
 	while (sw_next_to_clean != hw_next_to_clean) {
 		sw_desc = &etdr->sw_desc[sw_next_to_clean];
 		ipq40xx_edma_tx_unmap_and_free(sw_desc);
+		flush_dcache_range((unsigned long)sw_desc,
+				(unsigned long)sw_desc +
+				sizeof(struct edma_sw_desc));
 		sw_next_to_clean = (sw_next_to_clean + 1) % etdr->count;
 		etdr->sw_next_to_clean = sw_next_to_clean;
 	}
@@ -509,7 +500,12 @@ static int ipq40xx_edma_rx_complete(
 	int rx = CONFIG_SYS_RX_ETH_BUFFER;
 	sw_next_to_clean = erdr->sw_next_to_clean;
 
+	invalidate_dcache_range((unsigned long)&erdr->sw_desc[0],
+			(unsigned long)(&erdr->sw_desc[0] +
+			sizeof(struct edma_sw_desc) *
+			CONFIG_SYS_RX_ETH_BUFFER));
 	while (rx) {
+
 		sw_desc = &erdr->sw_desc[sw_next_to_clean];
 		ipq40xx_edma_read_reg(EDMA_REG_RFD_IDX_Q(queue_id), &data);
 		hw_next_to_clean = (data >> RFD_CONS_IDX_SHIFT) &
@@ -518,6 +514,11 @@ static int ipq40xx_edma_rx_complete(
 		if (hw_next_to_clean == sw_next_to_clean) {
 			break;
 		}
+
+		invalidate_dcache_range((unsigned long)sw_desc->data,
+				(unsigned long)(sw_desc->data +
+				PKTSIZE_ALIGN));
+
 		skb = sw_desc->data;
 
 		/* Get RRD */
@@ -535,7 +536,7 @@ static int ipq40xx_edma_rx_complete(
 			/* Get the number of RFD from RRD */
 		}
 		skb = skb + 16;
-		NetReceive(skb, length);
+		net_process_received_packet(skb, length);
 		rx--;
 	}
 	erdr->sw_next_to_clean = sw_next_to_clean;
@@ -737,12 +738,12 @@ static int ipq40xx_edma_alloc_ring(
 	erd->sw_next_to_fill = 0;
 	erd->sw_next_to_clean = 0;
 	/* Allocate SW descriptors */
-	erd->sw_desc = ipq40xx_alloc_mem(erd->size);
+	erd->sw_desc = ipq40xx_alloc_memalign(erd->size);
 	if (!erd->sw_desc)
 		return -ENOMEM;
 
 	 /* Alloc HW descriptors */
-	erd->hw_desc = ipq40xx_alloc_mem(erd->size);
+	erd->hw_desc = ipq40xx_alloc_memalign(erd->size);
 	erd->dma = virt_to_phys(erd->hw_desc);
 	if (!erd->hw_desc) {
 		ipq40xx_free_mem(erd->sw_desc);
@@ -813,7 +814,7 @@ static int ipq40xx_edma_alloc_tx_rx_queue(
 	struct ipq40xx_edma_desc_ring *rfd_ring;
 	/* Tx queue allocation*/
 	for (i = 0; i < c_info->num_tx_queues; i++) {
-		etdr = ipq40xx_alloc_mem(
+		etdr = ipq40xx_alloc_memalign(
 			sizeof(struct ipq40xx_edma_desc_ring));
 		if (!etdr)
 			goto err;
@@ -822,7 +823,7 @@ static int ipq40xx_edma_alloc_tx_rx_queue(
 	}
 	/* Rx Queue allocation */
 	for (i = 0; i < c_info->num_rx_queues; i++) {
-		rfd_ring = ipq40xx_alloc_mem(
+		rfd_ring = ipq40xx_alloc_memalign(
 			sizeof(struct ipq40xx_edma_desc_ring));
 		if (!rfd_ring)
 			goto err;
@@ -851,6 +852,7 @@ int ipq40xx_edma_init(ipq40xx_edma_board_cfg_t *edma_cfg)
 	memset(enet_addr, 0, sizeof(enet_addr));
 	/* Getting the MAC address from ART partition */
 	ret = get_eth_mac_address(enet_addr, IPQ40XX_EDMA_DEV);
+
 	/*
 	 * Register EDMA as single ethernet
 	 * interface.
@@ -903,13 +905,14 @@ int ipq40xx_edma_init(ipq40xx_edma_board_cfg_t *edma_cfg)
 		dev[i]->write_hwaddr = ipq40xx_edma_wr_macaddr;
 		dev[i]->priv = (void *)ipq40xx_edma_dev[i];
 
-		if (ret < 0) {
+		if ((ret < 0) ||
+			(!is_valid_ethaddr(&enet_addr[edma_cfg->unit * 6]))) {
 			memcpy(&dev[i]->enetaddr[0], ipq40xx_def_enetaddr, 6);
 		} else {
 			memcpy(&dev[i]->enetaddr[0],
 				&enet_addr[edma_cfg->unit * 6], 6);
 		}
-		printf("MAC%x addr:%02x:%02x:%02x:%02x:%02x:%02x\n",
+		printf("MAC%x addr:%x:%x:%x:%x:%x:%x\n",
 			edma_cfg->unit, dev[i]->enetaddr[0],
 			dev[i]->enetaddr[1],
 			dev[i]->enetaddr[2],
@@ -917,7 +920,7 @@ int ipq40xx_edma_init(ipq40xx_edma_board_cfg_t *edma_cfg)
 			dev[i]->enetaddr[4],
 			dev[i]->enetaddr[5]);
 
-		sprintf(dev[i]->name, "eth%d", i);
+		snprintf(dev[i]->name, sizeof(dev[i]->name), "eth%d", i);
 		ipq40xx_edma_dev[i]->dev  = dev[i];
 		ipq40xx_edma_dev[i]->mac_unit = edma_cfg->unit;
 		ipq40xx_edma_dev[i]->c_info = c_info[i];
@@ -945,7 +948,7 @@ int ipq40xx_edma_init(ipq40xx_edma_board_cfg_t *edma_cfg)
 		c_info[i]->q_cinfo[i].rx_status = 0;
 		c_info[i]->q_cinfo[i].c_info = c_info[i];
 
-		ret = ipq40xx_sw_mdio_init(edma_cfg->phy_name);
+		ret = ipq_sw_mdio_init(edma_cfg->phy_name);
 		if (ret)
 			goto failed;
 
@@ -970,7 +973,7 @@ int ipq40xx_edma_init(ipq40xx_edma_board_cfg_t *edma_cfg)
 		eth_register(dev[i]);
 
 		if (!sw_init_done) {
-			if (ipq40xx_switch_init(ipq40xx_edma_dev[i]) == 0) {
+			if (ipq40xx_switch_init(&ipq40xx_edma_dev[i]->ops) == 0) {
 				sw_init_done = 1;
 			} else {
 				printf ("SW inits failed\n");

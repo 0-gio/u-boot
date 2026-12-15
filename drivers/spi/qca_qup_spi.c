@@ -1,41 +1,26 @@
 /*
  * BLSP QUP SPI controller driver.
- * Copyright (c) 2015, The Linux Foundation. All rights reserved.
+ * Copyright (c) 2015-2017, The Linux Foundation. All rights reserved.
  *
- * Redistribution and use in source and binary forms, with or without
- * modification, are permitted provided that the following conditions are
- * met:
- *  * Redistributions of source code must retain the above copyright
- *    notice, this list of conditions and the following disclaimer.
- *  * Redistributions in binary form must reproduce the above
- *    copyright notice, this list of conditions and the following
- *    disclaimer in the documentation and/or other materials provided
- *    with the distribution.
- *  * Neither the name of The Linux Foundation nor the names of its
- *    contributors may be used to endorse or promote products derived
- *    from this software without specific prior written permission.
+ * This program is free software; you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License version 2 and
+ * only version 2 as published by the Free Software Foundation.
  *
- * THIS SOFTWARE IS PROVIDED "AS IS" AND ANY EXPRESS OR IMPLIED
- * WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE IMPLIED WARRANTIES OF
- * MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NON-INFRINGEMENT
- * ARE DISCLAIMED.  IN NO EVENT SHALL THE COPYRIGHT OWNER OR CONTRIBUTORS
- * BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR
- * CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF
- * SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR
- * BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY,
- * WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE
- * OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN
- * IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU General Public License for more details.
  */
 
 #include <common.h>
 #include <watchdog.h>
+#include <dm.h>
 #include <spi.h>
 #include <malloc.h>
 #include <asm/io.h>
 #include <asm/errno.h>
-#include <asm/arch-qcom-common/gpio.h>
-#include <asm/arch-ipq40xx/iomap.h>
+#include <asm/arch-qca-common/gpio.h>
+#include <asm/arch-qca-common/iomap.h>
 #include "qca_qup_spi.h"
 
 static int check_bit_state(uint32_t reg_addr, int bit_num, int val, int us_delay)
@@ -177,6 +162,8 @@ struct spi_slave *spi_setup_slave(unsigned int bus, unsigned int cs,
 		return NULL;
 	}
 
+	memset(ds, 0, sizeof(struct ipq_spi_slave));
+
 	/*
 	 * QCA BLSP supports SPI Flash
 	 * on different BLSP0 and BLSP1
@@ -191,7 +178,6 @@ struct spi_slave *spi_setup_slave(unsigned int bus, unsigned int cs,
 	}
 	ds->slave.bus	= bus;
 	ds->slave.cs	= cs;
-
 	ds->regs	= &spi_reg[bus];
 
 	/* TODO For different clock frequency */
@@ -586,7 +572,7 @@ out:
 	return ret;
 }
 
-static int blsp_spi_write(struct ipq_spi_slave *ds, u8 *cmd_buffer,
+static int blsp_spi_write(struct ipq_spi_slave *ds, const u8 *cmd_buffer,
                                 unsigned int bytes)
 {
 	int length, ret;
@@ -628,7 +614,7 @@ int spi_xfer(struct spi_slave *slave, unsigned int bitlen,
 		ret = spi_hw_init(ds);
 		if (ret != SUCCESS)
 			return ret;
-		write_force_cs(ds, 1);
+		write_force_cs(slave, 1);
 	}
 
 	if (dout != NULL) {
@@ -645,7 +631,7 @@ int spi_xfer(struct spi_slave *slave, unsigned int bitlen,
 
 	if (flags & SPI_XFER_END) {
 		/* To handle only when chip select change is needed */
-		write_force_cs(ds, 0);
+		write_force_cs(slave, 0);
 	}
 
 	return ret;
