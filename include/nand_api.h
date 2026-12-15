@@ -17,7 +17,7 @@ extern int init_ubi_volumes(struct ubi_device *ubi);
 #endif
 
 extern unsigned long ranand_init(void);
-#if defined(CONFIG_RTAC52U) || defined(ON_BOARD_NAND_FLASH_COMPONENT)
+#if defined(CONFIG_RTAC52U) //|| defined(ON_BOARD_NAND_FLASH_COMPONENT)
 extern int ranand_set_sbb_max_addr(unsigned long addr);
 #else
 static inline int ranand_set_sbb_max_addr(unsigned long addr) {return 0;}

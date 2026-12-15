@@ -1,3 +1,6 @@
+#ifndef __RALINK_NAND_H__
+#define __RALINK_NAND_H__
+
 #include <linux/mtd/nand.h>
 #include <rt_mmap.h>
 
@@ -6,15 +9,14 @@
 #define CONFIG_BADBLOCK_CHECK
 
 extern int is_nand_page_2048;
-extern int nand_addrlen;
+extern nand_addrlen;
 extern const unsigned int nand_size_map[2][3];
 
 #define CONFIG_CHIP_SIZE_BIT (nand_size_map[is_nand_page_2048][nand_addrlen-3]) //! (1<<NAND_SIZE_BYTE) MB
 #define CONFIG_PAGE_SIZE_BIT (is_nand_page_2048? 11 : 9)	//! (1<<PAGE_SIZE) MB
 #define CONFIG_NUMPAGE_PER_BLOCK_BIT (is_nand_page_2048? 6 : 5)	//! order of number of pages a block.
-#define CONFIG_BLOCK_SIZE_BIT (CONFIG_NUMPAGE_PER_BLOCK_BIT + CONFIG_PAGE_SIZE_BIT)
 #define CONFIG_OOBSIZE_PER_PAGE_BIT (is_nand_page_2048? 6 : 4)	//! byte number of oob a page.
-#define CONFIG_BAD_BLOCK_POS (is_nand_page_2048? 0 : 5)		//! offset of byte to denote bad block.
+#define CONFIG_BAD_BLOCK_POS (is_nand_page_2048? 0 : 4)		//! offset of byte to denote bad block.
 #define CONFIG_ECC_BYTES 3		//! ecc has 3 bytes
 #define CONFIG_ECC_OFFSET (is_nand_page_2048? 6 : 5)		//! ecc starts from offset 5.
 
@@ -138,4 +140,4 @@ typedef enum _ra_flags {
 	FLAG_USE_GDMA 	= (1<<1),
 	FLAG_VERIFY 	= (1<<2),
 } RA_FLAGS;
-
+#endif /* __RALINK_NAND_H__ */

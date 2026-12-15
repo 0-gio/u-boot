@@ -22,7 +22,7 @@
 #include "LzmaDecode.h"
 #include <malloc.h>
 ////// for booting blink
-#if defined(ASUS_RPAC56)
+#if defined(ASUS_RPAC56) || defined(ASUS_RPAC87)
 void led_all_on();
 void led_all_off();
 #endif
@@ -479,7 +479,7 @@ int LzmaDecode(
       );
 #endif
 
-#if defined(ASUS_RPAC56)
+#if defined(ASUS_RPAC56) || defined(ASUS_RPAC87)
   ////// for booting blink
   led_all_off();
   //////
@@ -659,7 +659,7 @@ int LzmaDecode(
       }
       while(len > 0 && nowPos < outSize);
     }
-#if defined(ASUS_RPAC56)
+#if defined(ASUS_RPAC56) || defined(ASUS_RPAC87)
     ////// for booting blink
     if (nowPos > TogglePoint)
     {
@@ -688,7 +688,7 @@ int LzmaDecode(
 
   *outSizeProcessed = nowPos;
   ////// for booting blink
-#if defined(ASUS_RPAC56)
+#if defined(ASUS_RPAC56) || defined(ASUS_RPAC87)
   led_all_on();
 #endif
   //////

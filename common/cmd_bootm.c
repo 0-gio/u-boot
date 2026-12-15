@@ -165,7 +165,7 @@ extern void lynxkdi_boot( image_header_t * );
 extern int gunzip(void *dst, int dstlen, unsigned char *src, unsigned long *lenp);
 
 image_header_t header;
-ulong load_addr =  CFG_LOAD_ADDR;		/* Default Load Address */
+ulong load_addr = 0x80200000;	/* Default Load Address */
 ulong lastAddr;
 ulong lastData;
 ulong lastLen;
@@ -367,7 +367,7 @@ int verify_kernel_image (int argc, char *argv[], ulong *pAddr, ulong *pData, ulo
 		puts ("OK\n");
 	}
 	SHOW_BOOT_PROGRESS (4);
-#if defined(ASUS_RPAC56)
+#if defined(ASUS_RPAC56) || defined(ASUS_RPAC87)
 	led_all_off(); // for booting blink
 #endif
 
@@ -613,7 +613,7 @@ int do_bootm (cmd_tbl_t *cmdtp, int flag, int argc, char *argv[])
 		return 1;
 	}
 	puts ("OK\n");
-#if defined(ASUS_RPAC56)
+#if defined(ASUS_RPAC56) || defined(ASUS_RPAC87)
 	led_all_on(); // for booting blink
 #endif
 	SHOW_BOOT_PROGRESS (7);

@@ -189,11 +189,8 @@ int do_tftpd(cmd_tbl_t *cmdtp, int flag, int argc, char *argv[])
 
 		if (i >= press_times) {
 			while (DETECT_WPS()) {
-#if defined(ASUS_RPAC56)
 				udelay(500000);
-#else
-				udelay(90000);
-#endif
+
 				i++;
 				if (i & 1)
 					LEDON();

@@ -834,7 +834,7 @@ void LANWANPartition(void)
 #endif // (RT3052_ASIC_BOARD || RT3052_FPGA_BOARD || RT3352_ASIC_BOARD || RT3352_FPGA_BOARD)
 
 #if defined (RT6855A_ASIC_BOARD) || (RT6855A_FPGA_BOARD) ||\
-    defined (MT7620_ASIC_BOARD) || defined (MT7620_FPGA_BOARD)
+    (defined (MT7620_ASIC_BOARD) && !defined(P5_RGMII_TO_MAC_MODE)) || defined (MT7620_FPGA_BOARD)
 
 #ifdef RALINK_DEMO_BOARD_PVLAN
 	//WLLLL, wan at P0, demo board
@@ -891,7 +891,8 @@ void LANWANPartition(void)
 	IsSwitchVlanTableBusy();
 #endif
 
-#elif defined (MT7621_ASIC_BOARD) || defined (MT7621_FPGA_BOARD)
+#elif defined (MT7621_ASIC_BOARD) || defined (MT7621_FPGA_BOARD) ||\
+      (defined(MT7620_ASIC_BOARD) && defined(P5_RGMII_TO_MAC_MODE))
 /*Set  MT7530 */
 #ifdef RALINK_DEMO_BOARD_PVLAN
 	printf("set LAN/WAN WLLLL\n");
@@ -1066,7 +1067,7 @@ static void ResetSWusingGPIOx(void)
 	*(volatile u_long *)(PIODATA3924_R) = cpu_to_le32(value);
 #elif defined (RT6855A_ASIC_BOARD) || defined (RT6855A_FPGA_BOARD) 
 	/* TODO */
-#elif defined (MT7620_ASIC_BOARD) || defined (MT7620_FPGA_BOARD)
+#elif defined (MT7620_ASIC_BOARD) || defined (MT7620_FPGA_BOARD) 
 	printf("\n GPIO pin 10 reset to switch\n");
 	/* MT7530 reset timing at least 2ms*/
 	//set spi/gpio share pin to gpio mode
@@ -1107,12 +1108,12 @@ static int isICPlusGigaPHY(int ge)
 	u32 phy_id0,phy_id1;
         u32 phy_addr = 0;
 	
-#if defined (P5_MAC_TO_PHY_MODE)
+#if defined (P5_MAC_TO_PHY_MODE) || defined (MAC_TO_GIGAPHY_MODE)
 	if(ge == 1)
 	    phy_addr = MAC_TO_GIGAPHY_MODE_ADDR;
-	else 
 #endif
 #if defined (P4_MAC_TO_PHY_MODE)	
+	if(ge == 2)
 	    phy_addr = MAC_TO_GIGAPHY_MODE_ADDR2;
 #endif
 	if( ! mii_mgr_read(phy_addr, 2, &phy_id0)){
@@ -1137,12 +1138,12 @@ static int isMarvellGigaPHY(int ge)
 	u32 phy_id0,phy_id1;
         u32 phy_addr = 0;
 
-#if defined (P5_MAC_TO_PHY_MODE)	
+#if defined (P5_MAC_TO_PHY_MODE) || defined (MAC_TO_GIGAPHY_MODE)	
 	if(ge == 1)
 	    phy_addr = MAC_TO_GIGAPHY_MODE_ADDR;
-	else 
 #endif
 #if defined (P4_MAC_TO_PHY_MODE)	
+	if(ge == 2)
 	    phy_addr = MAC_TO_GIGAPHY_MODE_ADDR2;
 #endif
 	if( ! mii_mgr_read(phy_addr, 2, &phy_id0)){
@@ -1168,12 +1169,12 @@ static int isVtssGigaPHY(int ge)
 	u32 phy_id0,phy_id1;
         u32 phy_addr = 0;
 
-#if defined (P5_MAC_TO_PHY_MODE)	
+#if defined (P5_MAC_TO_PHY_MODE) || defined (MAC_TO_GIGAPHY_MODE)	
 	if(ge == 1)
 	    phy_addr = MAC_TO_GIGAPHY_MODE_ADDR;
-	else 
 #endif
 #if defined (P4_MAC_TO_PHY_MODE)	
+	if(ge == 2)
 	    phy_addr = MAC_TO_GIGAPHY_MODE_ADDR2;
 #endif
 	if( ! mii_mgr_read(phy_addr, 2, &phy_id0)){
@@ -1473,7 +1474,7 @@ void rt_gsw_init(void)
 #if defined (P5_RGMII_TO_MAC_MODE)
 	u32	regValue;
 #endif
-#if defined(ASUS_RTN14U) || defined(ASUS_RTAC52U) || defined(ASUS_RTAC51U) || defined(ASUS_RTAC51UP) || defined(ASUS_RTAC53) || defined(ASUS_RTN11P) || defined(ASUS_RTN54U) || defined(ASUS_RTAC1200HP) || defined(ASUS_RTN56UB1) || defined(ASUS_RTAC1200GA1) || defined(ASUS_RTAC1200GU) || defined(ASUS_RTAC54U) || defined(ASUS_RTAC1200) || defined(ASUS_RPAC56) || defined(ASUS_RTN11PB1) 
+#if defined(ASUS_RTN14U) || defined(ASUS_RTAC52U) || defined(ASUS_RTAC51U) || defined(ASUS_RTAC51UP) || defined(ASUS_RTN11P) || defined(ASUS_RTN54U) || defined(ASUS_RTAC1200HP) || defined(ASUS_RTN56UB1) || defined(ASUS_RTAC1200GA1) || defined(ASUS_RTAC1200GU) || defined(ASUS_RTAC54U) || defined(ASUS_RTAC1200) || defined(ASUS_RPAC56) || defined(ASUS_RPAC87)
 	volatile u32 rr;
 	// reset phy
 	rr = RALINK_REG(RT2880_RSTCTRL_REG);
@@ -1828,6 +1829,10 @@ void mt7628_ephy_init(void)
 	mii_mgr_write(0, 28, 0x0233);
 	mii_mgr_write(0, 29, 0x000a);
 	mii_mgr_write(0, 30, 0x0000);
+	/* Fix EPHY idle state abnormal behavior */
+	mii_mgr_write(0, 31, 0x4000); //change G4 page
+	mii_mgr_write(0, 29, 0x000d);
+	mii_mgr_write(0, 30, 0x0500);
 
 }
 #endif
@@ -1979,6 +1984,7 @@ void rt305x_esw_init(void)
 
 #define RSTCTRL_EPHY_RST	(1<<24)
 #define MT7628_EPHY_EN	        (0x1f<<16)
+#define MT7628_P0_EPHY_AIO_EN   (1<<16)	
 	/* We shall prevent modifying PHY registers if it is FPGA mode */
 #if defined (RT3052_ASIC_BOARD) || defined (RT3352_ASIC_BOARD) || defined (RT5350_ASIC_BOARD) || defined (MT7628_ASIC_BOARD)
 #if defined (RT3052_ASIC_BOARD)
@@ -2153,7 +2159,12 @@ void rt305x_esw_init(void)
 #elif defined (MT7628_ASIC_BOARD)
 /*TODO: Init MT7628 ASIC PHY HERE*/
 	i = RALINK_REG(RT2880_AGPIOCFG_REG);
+#if defined (ETH_ONE_PORT_ONLY)
+	i |= MT7628_EPHY_EN;
+	i = i & ~(MT7628_P0_EPHY_AIO_EN);
+#else
 	i = i & ~(MT7628_EPHY_EN);
+#endif
 	RALINK_REG(RT2880_AGPIOCFG_REG) = i;
 
 	printf("RESET MT7628 PHY!!!!!!");
@@ -2165,16 +2176,18 @@ void rt305x_esw_init(void)
 	RALINK_REG(RT2880_RSTCTRL_REG) = i;
 
 	i = RALINK_REG(RALINK_SYSCTL_BASE + 0x64);
+#if defined (ETH_ONE_PORT_ONLY)
+	i &= 0xf003f003;
+	i |= 0x05540554;
+	RALINK_REG(RALINK_SYSCTL_BASE + 0x64) = i; // set P0 EPHY LED mode
+#else	
 	i &= 0xf003f003;
 	RALINK_REG(RALINK_SYSCTL_BASE + 0x64) = i;
+#endif
 
-#if defined(ASUS_RTN11PB1)	
-	i = RALINK_REG(RALINK_SYSCTL_BASE + 0x64);
-	i |= 0x555;
-	RALINK_REG(RALINK_SYSCTL_BASE + 0x64) = i;
-#endif     
 	udelay(5000);
 	mt7628_ephy_init();
+
 #else
 #error "Chip is not supported"
 #endif // RT3052_ASIC_BOARD //
@@ -2367,8 +2380,6 @@ void setup_internal_gsw(void)
 	       regValue &= ~(0x1<<11);
                mii_mgr_write(i, 0x0, regValue);
 	}
-
-
 
 #ifdef MT7621_USE_GE2
 #if 1

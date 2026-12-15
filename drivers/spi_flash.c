@@ -90,7 +90,8 @@
 #if defined(RD_MODE_QOR) || defined(RD_MODE_QIOR)
 #define RD_MODE_QUAD
 #endif
-
+static int raspi_write_enable(void);
+static int raspi_write_disable(void);
 static int raspi_wait_ready(int sleep_ms);
 static unsigned int spi_wait_nsec = 150;
 
@@ -260,46 +261,51 @@ struct chip_info *spi_chip_info = NULL;
 
 static struct chip_info chips_data [] = {
 	/* REVISIT: fill in JEDEC ids, for parts that have them */
-	{ "AT25DF321",		0x1f, 0x47000000, 64 * 1024, 64,  0 },
-	{ "AT26DF161",		0x1f, 0x46000000, 64 * 1024, 32,  0 },
-	{ "FL016AIF",		0x01, 0x02140000, 64 * 1024, 32,  0 },
-	{ "FL064AIF",		0x01, 0x02160000, 64 * 1024, 128, 0 },
-	{ "MX25L1605D",		0xc2, 0x2015c220, 64 * 1024, 32,  0 },
-	{ "MX25L3205D",		0xc2, 0x2016c220, 64 * 1024, 64,  0 },
-	{ "MX25L6405D",		0xc2, 0x2017c220, 64 * 1024, 128, 0 },
-	{ "MX25L12805D",	0xc2, 0x2018c220, 64 * 1024, 256, 0 },
+	{ "AT25DF321",          0x1f, 0x47000000, 64 * 1024, 64,  0 },
+	{ "AT26DF161",          0x1f, 0x46000000, 64 * 1024, 32,  0 },
+	{ "FL016AIF",           0x01, 0x02140000, 64 * 1024, 32,  0 },
+	{ "FL064AIF",           0x01, 0x02160000, 64 * 1024, 128, 0 },
+	{ "MX25L1605D",         0xc2, 0x2015c220, 64 * 1024, 32,  0 },//MX25L1606E
+	{ "MX25L3205D",         0xc2, 0x2016c220, 64 * 1024, 64,  0 },//MX25L3233F
+	{ "MX25L6405D",         0xc2, 0x2017c220, 64 * 1024, 128, 0 },//MX25L6433F
+	{ "MX25L12805D",        0xc2, 0x2018c220, 64 * 1024, 256, 0 },//MX25L12835F
 #ifndef NO_4B_ADDRESS_SUPPORT
-	{ "MX25L25635E",	0xc2, 0x2019c220, 64 * 1024, 512, 1 },
-	{ "S25FL256S",		0x01, 0x02194D01, 64 * 1024, 512, 1 },
-	{ "N25Q256A",       0x20, 0xba191000, 64 * 1024, 512, 1 },
-	{ "MT25QL512AB",    0x20, 0xba201044, 64 * 1024, 1024, 1 },        
+	{ "MX25L25635E",        0xc2, 0x2019c220, 64 * 1024, 512, 1 },//MX25L25635F
+	{ "MX25L51245G",        0xc2, 0x201ac220, 64 * 1024, 1024, 1 },
+	{ "S25FL256S",          0x01, 0x02194D01, 64 * 1024, 512, 1 },
 #endif
-	{ "S25FL128P",		0x01, 0x20180301, 64 * 1024, 256, 0 },
-	{ "S25FL129P",		0x01, 0x20184D01, 64 * 1024, 256, 0 },
+	{ "S25FL128P",          0x01, 0x20180301, 64 * 1024, 256, 0 },
+	{ "S25FL129P",          0x01, 0x20184D01, 64 * 1024, 256, 0 },
 	{ "S25FL164K",          0x01, 0x40170140, 64 * 1024, 128, 0 },
-	{ "S25FL132K",          0x01, 0x40160140, 64 * 1024, 64, 0 },
-	{ "S25FL032P",		0x01, 0x02154D00, 64 * 1024, 64,  0 },
-	{ "S25FL064P",		0x01, 0x02164D00, 64 * 1024, 128, 0 },
-	{ "S25FL116K",		0x01, 0x40150140, 64 * 1024, 32,  0 },
+	{ "S25FL132K",          0x01, 0x40160140, 64 * 1024, 64,  0 },
+	{ "S25FL032P",          0x01, 0x02154D00, 64 * 1024, 64,  0 },
+	{ "S25FL064P",          0x01, 0x02164D00, 64 * 1024, 128, 0 },
+	{ "S25FL116K",          0x01, 0x40150140, 64 * 1024, 32,  0 },
 	{ "F25L64QA",           0x8c, 0x41170000, 64 * 1024, 128, 0 }, //ESMT
 	{ "F25L32QA",           0x8c, 0x41168c41, 64 * 1024, 64,  0 }, //ESMT
-	{ "EN25F16",		0x1c, 0x31151c31, 64 * 1024, 32,  0 },
-	{ "EN25Q32B",		0x1c, 0x30161c30, 64 * 1024, 64,  0 },
-	{ "EN25F32",		0x1c, 0x31161c31, 64 * 1024, 64,  0 },
-	{ "EN25F64",		0x1c, 0x20171c20, 64 * 1024, 128,  0 }, //EN25P64
-	{ "EN25Q64",            0x1c, 0x30171c30, 64 * 1024, 128,  0 },
-	{ "W25Q32BV",		0xef, 0x40160000, 64 * 1024, 64,  0 }, //S25FL032K //W25Q32FV
-	{ "W25Q64BV",		0xef, 0x40170000, 64 * 1024, 128,  0 }, //S25FL064K //W25Q64FV
-	{ "W25Q128BV",          0xef, 0x40180000, 64 * 1024, 256, 0 }, //W25Q128FV
-	{ "W25Q256FV",		0xef, 0x40190000, 64 * 1024, 512, 1 },
-	{ "N25Q032A13ESE40F",   0x20, 0xba161000, 64 * 1024, 64,  0 },       
+	{ "EN25F16",            0x1c, 0x31151c31, 64 * 1024, 32,  0 },
+	{ "EN25Q32B",           0x1c, 0x30161c30, 64 * 1024, 64,  0 },
+	{ "EN25F32",            0x1c, 0x31161c31, 64 * 1024, 64,  0 },
+	{ "EN25F64",            0x1c, 0x20171c20, 64 * 1024, 128, 0 },  // EN25P64
+	{ "EN25Q64",            0x1c, 0x30171c30, 64 * 1024, 128, 0 },
+	{ "W25Q32BV",           0xef, 0x40160000, 64 * 1024, 64,  0 },//W25Q32FV
+	{ "W25X32VS",           0xef, 0x30160000, 64 * 1024, 64,  0 },
+	{ "W25Q64BV",           0xef, 0x40170000, 64 * 1024, 128, 0 }, //S25FL064K //W25Q64FV
+	{ "W25Q128BV",          0xef, 0x40180000, 64 * 1024, 256, 0 },//W25Q128FV
+#ifndef NO_4B_ADDRESS_SUPPORT
+	{ "W25Q256FV",          0xef, 0x40190000, 64 * 1024, 512, 1 },
+#endif
+	{ "N25Q032A13ESE40F",   0x20, 0xba161000, 64 * 1024, 64,  0 },
 	{ "N25Q064A13ESE40F",   0x20, 0xba171000, 64 * 1024, 128, 0 },
 	{ "N25Q128A13ESE40F",   0x20, 0xba181000, 64 * 1024, 256, 0 },
+#ifndef NO_4B_ADDRESS_SUPPORT
+	{ "N25Q256A",       	0x20, 0xba191000, 64 * 1024, 512, 1 },
+	{ "MT25QL512AB",    	0x20, 0xba201044, 64 * 1024, 1024, 1 },
+#endif
 	{ "GD25Q32B",           0xC8, 0x40160000, 64 * 1024, 64,  0 },
-	{ "GD25Q64B",           0xC8, 0x40170000, 64 * 1024, 128,  0 },
-	{ "GD25Q128C",          0xC8, 0x40180000, 64 * 1024, 256,  0 },
-	{ "25Q64BSIG",		0xc8, 0x4017c840, 64 * 1024, 128, 0 },
-	{ NULL,                 0x00, 0x00000000, 0,  0 },
+	{ "GD25Q64B",           0xC8, 0x40170000, 64 * 1024, 128, 0 },
+	{ "GD25Q128C",          0xC8, 0x40180000, 64 * 1024, 256, 0 },
+
 };
 
 #ifdef COMMAND_MODE
@@ -682,23 +688,23 @@ static int raspi_4byte_mode(int enable)
  * Set write enable latch with Write Enable command.
  * Returns negative if error occurred.
  */
-static inline int raspi_write_enable(void)
+static int raspi_write_enable(void)
 {
 	u8 code = OPCODE_WREN;
 
 #ifdef COMMAND_MODE
-	return raspi_cmd(code, 0, 0, 0, 0, 0, 0);	
+	raspi_cmd(code, 0, 0, 0, 0, 0, 0);	
 #else
 	return spic_write(&code, 1, NULL, 0);
 #endif
 }
 
-static inline int raspi_write_disable(void)
+static int raspi_write_disable(void)
 {
 	u8 code = OPCODE_WRDI;
 
 #ifdef COMMAND_MODE
-	return raspi_cmd(code, 0, 0, 0, 0, 0, 0);
+	raspi_cmd(code, 0, 0, 0, 0, 0, 0);
 #else
 	return spic_write(&code, 1, NULL, 0);
 #endif
@@ -1365,6 +1371,7 @@ int do_mem_cp(cmd_tbl_t *cmdtp, int flag, int argc, char *argv[])
 #endif
 	int count;
 
+	DECLARE_GLOBAL_DATA_PTR;
 	addr = CFG_LOAD_ADDR;
 	count = (unsigned int)NetBootFileXferSize;
 

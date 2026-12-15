@@ -34,6 +34,10 @@
 
 extern unsigned long mips_bus_feq;
 
+#ifdef CONFIG_MIPS16
+#define cpu_to_le32(x) (x)
+#endif
+
 #if defined(RT6855A_ASIC_BOARD) || defined(RT6855A_FPGA_BOARD)
 static unsigned long uclk_20M[13]={ // 65000*(b*16*1)/2000000
 	59904,          // Baud rate 115200

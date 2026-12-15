@@ -439,13 +439,6 @@
 #define RALINK_UPHY0_CLK_EN     (1<<25)
 #define RALINK_PCIE_CLK_EN    	(1<<26)
 
-#ifdef ASUS_PRODUCT
-#if defined(ASUS_RTN11PB1)
-#define REG_ESW_POA	(RALINK_ETH_SW_BASE + 0x80)
-#define REG_ESW_POA_LINK_STATUS_SHIFT	25
-#endif
-#endif
-
 #elif defined (MT7621_FPGA_BOARD) || defined (MT7621_ASIC_BOARD) 
 
 #define RALINK_SYSCTL_BASE              0xBE000000

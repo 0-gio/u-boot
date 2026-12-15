@@ -109,6 +109,8 @@ struct mtk_nand_host_hw mt7621_nand_hw = {
 #endif		
 };
 
+static int ignore_bad = 0;
+
 //OTP support
 #ifndef NAND_OTP_SUPPORT
 #define NAND_OTP_SUPPORT 0
@@ -2741,10 +2743,10 @@ static int mtk_nand_read_page(struct mtd_info *mtd, struct nand_chip *chip, u8 *
 #else
 	do
 	{
-		if (mtk_nand_exec_read_page(mtd, page_in_block + mapped_block * page_per_block,
-					mtd->writesize, buf, chip->oob_poi))
+		if ((mtk_nand_exec_read_page(mtd, page_in_block + mapped_block * page_per_block,
+					mtd->writesize, buf, chip->oob_poi)) || (ignore_bad != 0))
 		{
-			if (chip->oob_poi[nand_badblock_offset]==0xFF)
+			if ((chip->oob_poi[nand_badblock_offset]==0xFF) || (ignore_bad != 0))
 				break;
 		}
 		MSG(INIT, "Skip bad block for read: 0x%x\n", mapped_block);
@@ -3306,9 +3308,9 @@ static int mtk_nand_read_oob(struct mtd_info *mtd, struct nand_chip *chip, int p
 #else
 	do
     {
-    	if (mtk_nand_read_oob_hw(mtd, chip, page_in_block + mapped_block * page_per_block)==0)
+    	if ((mtk_nand_read_oob_hw(mtd, chip, page_in_block + mapped_block * page_per_block)==0) || (ignore_bad != 0))
     	{
-    		if (chip->oob_poi[nand_badblock_offset]==0xFF)
+    		if ((chip->oob_poi[nand_badblock_offset]==0xFF) || (ignore_bad != 0))
     		break;
     	}
     	mapped_block +=1;
@@ -3742,6 +3744,7 @@ int load_fact_bbt()
 	unsigned int page;
 	u32 total_block;
 	int fact_bad_pos;
+	bool bRet;
 
 	mtd = &host->mtd;
 	chip  = &host->nand_chip;
@@ -3770,29 +3773,55 @@ int load_fact_bbt()
 		// check the first and second page
 		for (page = i << (chip->phys_erase_shift - chip->page_shift); page <= ((i << (chip->phys_erase_shift - chip->page_shift)) + 1) ; page++)
 		{
-			if (mtk_nand_read_oob_hw(mtd, chip, page)==0)
+			bRet = mtk_nand_exec_read_page(mtd, page, mtd->writesize, chip->buffers->databuf, chip->oob_poi);
+
+			if (bRet == false)
 			{
-				for (j = 0; j < chip->ecc.layout->eccbytes; j++)
+			        fact_bbt[i >> 2] |= 0x3 << ((i*2) & 6);
+			        printf("read fail mark as bad block at 0x%x (%d)\n", (unsigned int) i, (unsigned int)(page & 0x1)+1);
+			        continue;
+			}
+			else
+			{
+				if (mtk_nand_read_oob_hw(mtd, chip, page)==0)
 				{
-					if (chip->oob_poi[chip->ecc.layout->eccpos[j]] == 0xff)
-						continue;
-					else
-						break;
-				}
-
-
-				if (j == chip->ecc.layout->eccbytes)
-				{
-					mtk_nand_exec_read_page(mtd, page, mtd->writesize, chip->buffers->databuf, chip->oob_poi);
 					if (chip->buffers->databuf[fact_bad_pos] != 0xff)
 					{
-						// detect factory bad block
-						fact_bbt[i >> 2] |= 0x3 << ((i*2) & 6);
-						printf("detect bad block at 0x%x (%d)\n", (unsigned int) i, (unsigned int)(page & 0x1)+1);
-						continue;
+						int fact_bad = 0;
+
+						if (chip->oob_poi[0] != 0xff)
+							fact_bad = 1;
+
+						for (j = 0; j < chip->ecc.layout->eccbytes; j++)
+						{
+							if ((chip->oob_poi[chip->ecc.layout->eccpos[j]] == 0xff) || (chip->oob_poi[chip->ecc.layout->eccpos[j]] == 0x0))
+								continue;
+							else
+								break;
+						}
+
+						if (j == chip->ecc.layout->eccbytes)
+						{
+							fact_bad = 1;
+						}
+
+						if (fact_bad)
+						{
+							fact_bbt[i >> 2] |= 0x3 << ((i*2) & 6);
+							printf("detect bad block at 0x%x (%d)\n", (unsigned int) i, (unsigned int)(page & 0x1)+1);
+							continue;
+						}
+
 					}
 				}
+				else
+				{
+			        	fact_bbt[i >> 2] |= 0x3 << ((i*2) & 6);
+			        	printf("read oob fail mark as bad block at 0x%x (%d)\n", (unsigned int) i, (unsigned int)(page & 0x1)+1);
+			        	continue;
+				}
 			}
+
 		}
 	}
 
@@ -4857,7 +4886,7 @@ int ranand_read(char *buf, unsigned int from, int datalen)
 		int offs;
 		page = (unsigned int)(addr >> nand_chip->page_shift); 
 #ifdef FACT_BBT
-		if (is_fact_bad(page)) {
+		if (is_fact_bad(page) && (ignore_bad == 0)) {
 			printf("%s: skip reading a fact bad block %x ->", __func__, (unsigned int)addr);
 			addr += mtd->erasesize;
 			printf(" %x\n", (unsigned int)addr);
@@ -4865,13 +4894,16 @@ int ranand_read(char *buf, unsigned int from, int datalen)
 		}
 #endif
 #ifdef CONFIG_BADBLOCK_CHECK
-		ret = mtk_nand_block_bad_hw(mtd, addr);
-		/* if we have a bad block, read from next block instead */
-		if (ret) {
-			printf("%s: skip reading a bad block %x ->", __func__, (unsigned int)addr);
-			addr += mtd->erasesize;
-			printf(" %x\n", (unsigned int)addr);
-			continue;
+		if (ignore_bad == 0)
+		{
+			ret = mtk_nand_block_bad_hw(mtd, addr);
+			/* if we have a bad block, read from next block instead */
+			if (ret) {
+				printf("%s: skip reading a bad block %x ->", __func__, (unsigned int)addr);
+				addr += mtd->erasesize;
+				printf(" %x\n", (unsigned int)addr);
+				continue;
+			}
 		}
 #endif
 
@@ -4977,6 +5009,63 @@ int ranand_erase(unsigned int offs, u32 len)
 
 	return ret;
 }
+
+int ranand_erase_raw(unsigned int offs, u32 len, int earse_fact_bbt)
+{
+	int page, status;
+	int ret = 0;
+	int result;
+	struct mtd_info *mtd;
+	struct nand_chip *nand_chip;
+	int lowlevel_erase = 0;
+	
+	ra_dbg("%s: start:%x, len:%x \n", __func__, offs, len);
+	
+	mtd = &host->mtd;
+	nand_chip  = &host->nand_chip;
+
+  	len = max(len, mtd->erasesize);
+
+#define BLOCK_ALIGNED(a) ((a) & (mtd->erasesize - 1))
+
+	if (BLOCK_ALIGNED(offs) || BLOCK_ALIGNED(len)) {
+		ra_dbg("%s: erase block not aligned, addr:%x len:%x %x\n", __func__, offs, len, mtd->erasesize);
+		return -1;
+	}
+	
+	while (len) {
+		page = (int)(offs >> nand_chip->page_shift); 
+#ifdef FACT_BBT
+		if (!earse_fact_bbt)
+		{
+			if (is_fact_bad(page)) {
+				printf("%s: attempt to erase a fact bad block at 0x%08x\n", __func__, offs);
+				ret ++;
+				offs += mtd->erasesize;
+				continue;
+			}
+		}
+#endif
+		/* select device and check wp */
+
+		status = mtk_nand_erase(mtd, page);
+
+		/* See if block erase succeeded */
+		if (status & NAND_STATUS_FAIL) {
+			printf("%s: failed erase, page 0x%08x status=%08X\n", __func__, page, status);
+			//return -1;
+			ret = -1;
+		}
+		printf(".");
+		/* Increment page address and decrement length */
+		len -= mtd->erasesize;
+		offs += mtd->erasesize;
+	}
+
+	return ret;
+}
+
+
 
 int ranand_write(char *buf, unsigned int to, int datalen)
 {
@@ -5217,6 +5306,7 @@ int ralink_nand_command(cmd_tbl_t *cmdtp, int flag, int argc, char *argv[])
 		page_addr = (unsigned int)simple_strtoul(argv[2], NULL, 16); //page
 		column = 0;
 		p = (u8 *)malloc(mtd->writesize);
+		ignore_bad = 1;
 		len = ranand_read(p, page_addr<<nand_chip->page_shift, mtd->writesize);
 		printf("page 0x%x:\n", page_addr);
 		p2 = p;
@@ -5234,6 +5324,7 @@ int ralink_nand_command(cmd_tbl_t *cmdtp, int flag, int argc, char *argv[])
 		
 		free(p);
 		printf("\n");
+		ignore_bad = 0;
 
 	}
 	else if (!strncmp(argv[1], "erase", 6)) {
@@ -5327,6 +5418,20 @@ int ralink_nand_command(cmd_tbl_t *cmdtp, int flag, int argc, char *argv[])
 	}
 	else if (!strncmp(argv[1], "init", 5)) {
 		mtk_nand_probe();
+	}
+	else if (!strncmp(argv[1], "rawe", 5)) {
+		addr = (unsigned int)simple_strtoul(argv[2], NULL, 16);
+		len = (int)simple_strtoul(argv[3], NULL, 16);
+		printf("force erase addr=%08X, len=%d\n",addr,len);
+		if (ranand_erase_raw(addr, len, 0) == -1)
+			printf("erase failed\n");
+		else
+			printf("erase succeed\n");
+	}
+	else if (!strncmp(argv[1], "markb", 6)) {
+		addr = (unsigned int)simple_strtoul(argv[2], NULL, 16);
+		printf("mark bad in address 0x%x\n", addr);
+		mtk_nand_block_markbad_hw(mtd, addr);
 	}
 	else
 		printf("Usage:\n%s\n use \"help nand\" for detail!\n", cmdtp->usage);

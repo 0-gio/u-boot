@@ -1,12 +1,7 @@
 #ifndef _LINUX_ERR_H
 #define _LINUX_ERR_H
 
-/* XXX U-BOOT XXX */
-#if 0
 #include <linux/compiler.h>
-#else
-#include <linux/mtd/compat.h>
-#endif
 
 #include <asm/errno.h>
 

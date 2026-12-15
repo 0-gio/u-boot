@@ -58,9 +58,17 @@ static int	linux_env_idx;
 static void linux_params_init (ulong start, char * commandline);
 static void linux_env_set (char * env_name, char * env_val);
 
-#if !defined(DUAL_TRX)
-#define ROOT_MTD_DEV	"root=/dev/mtdblock4"
+#if defined(ASUS_RTAC85U) || defined(ASUS_RTAC85P) || defined (ASUS_RTACRH26)
+#define ROOT_MTD_DEV	"root=/dev/mtdblock5"
+#if defined(DUAL_TRX)
+#define ROOT_MTD_DEV2	"root=/dev/mtdblock7"
 #endif
+#else
+#define ROOT_MTD_DEV	"root=/dev/mtdblock4"
+#if defined(DUAL_TRX)
+#define ROOT_MTD_DEV2	"root=/dev/mtdblock6"
+#endif
+#endif	/* ASUS_RTAC85U */
 
 void do_bootm_linux (cmd_tbl_t * cmdtp, int flag, int argc, char *argv[],
 		     ulong addr, ulong * len_ptr, int verify)
@@ -101,6 +109,7 @@ void do_bootm_linux (cmd_tbl_t * cmdtp, int flag, int argc, char *argv[],
 		strcat(p, "console=ttyS1,115200n8 ");
 #endif
 	if (addr >= CFG_FLASH_BASE) {
+#if defined(UBI_SUPPORT)
 #if defined(DUAL_TRX)
 		int seq = 4, shift = 0;
 		char mtdblock[] = "root=/dev/mtdblockXXYYYYYY";
@@ -122,8 +131,16 @@ void do_bootm_linux (cmd_tbl_t * cmdtp, int flag, int argc, char *argv[],
 		sprintf(mtdblock, "root=/dev/mtdblock%d", seq + shift + 2);
 		strcat(p, mtdblock);
 		strcat(p, " ");
+#endif
+#else
+#if defined(DUAL_TRX)
+		if (addr >= CFG_KERN2_ADDR)
+			strcat(p, ROOT_MTD_DEV2);
+		else
+			strcat(p, ROOT_MTD_DEV);
 #else
 		strcat(p, ROOT_MTD_DEV);
+#endif	/* DUAL_TRX */
 		strcat(p, " ");
 #endif
 	} else {

@@ -36,14 +36,6 @@
 #define WIFI_2G_LED	72	/* WLAN_N */
 #define USB_LED		14	/* RIN */
 
-#elif defined(ASUS_RTAC53)
-#define RST_BTN		1	/* I2C_SD */
-#define WPS_BTN		2	/* I2C_SCLK */
-#define PWR_LED		9	/* CTS_N */
-#define WIFI_2G_LED	72	/* WLAN_N */
-#define USB_LED		14	/* RIN */
-#define RESET_SWITCH	11	/* DTR_N */
-
 #elif defined(ASUS_RTN54U)
 #define RST_BTN		1	/* I2C_SD */
 #define WPS_BTN		2	/* I2C_SCLK */
@@ -89,7 +81,46 @@
 #define PWR_LED_WHITE		48	/* ND_D3 */
 #define PWR_LED_ORANGE		47	/* ND_D2 */
 #define PWR_LED_Blue		46	/* ND_D1 */
+
+#elif defined(ASUS_RPAC87)
+#define RST_BTN			3	/* I2C_SD */
+#define WPS_BTN			18	/* WDT_RST_N */
+#define PWR_LED			4	/* I2C_SCLK */
+#define WIFI_2G_LED1		42	/* ND_RB_N */
+#define WIFI_2G_LED2		43	/* ND_CLE */
+#define WIFI_2G_LED3		41	/* ND_WP */
+#define WIFI_2G_LED4		44	/* ND_ALE */
+#define WIFI_5G_LED1		45	/* ND_D0 */
+#define WIFI_5G_LED2		46	/* ND_D1 */
+#define WIFI_5G_LED3		47	/* ND_D2 */
+#define WIFI_5G_LED4		48	/* ND_D3 */
+
+#elif defined(ASUS_RTAC85U)
+#define RST_BTN		16	/* JTCLK */
+#define WPS_BTN		18	/* WDT_RST_N */
+#define PWR_LED		6	/* CTS3_N */
+#define WIFI_2G_LED	4	/* I2C_SCLK */
+#define USB_LED		15	/* JTMS */
+#define WIFI_5G_LED	7	/* TXD3 */
+#define WAN_LED		13	/* JTDO */
+#define LAN_LED		14	/* JTDI */
+#define WPS_LED		12	/* RXD2 */
+
+#elif defined(ASUS_RTAC85P) || defined(ASUS_RTACRH26)
+#define RST_BTN		3	/* JTCLK */
+#define WPS_BTN		6	/* WDT_RST_N */
+#define PWR_LED		4	/* CTS3_N */
+#define WIFI_2G_LED	10	/* I2C_SCLK */
+#define WIFI_5G_LED	8	/* TXD3 */
+
+#elif defined(ASUS_RTN800HP)
+#define RST_BTN		16	/* JTCLK */
+#define WPS_BTN		18	/* WDT_RST_N */
+#define PWR_LED		12	/* RXD2 */
+#define WIFI_2G_LED	14	/* JTDI */
+#define WAN_LED		13	/* JTDO */
 #else
+
 #if defined(CONFIG_ASUS_PRODUCT)
 #error Invalid product
 #endif //#if defined(CONFIG_ASUS_PRODUCT)
@@ -103,13 +134,7 @@
 #define PWR_LED		37	/* REF_CLKO */
 #define WIFI_2G_LED	44	/* WLED_N */
 #define USB_LED		6	/* SPI_CS1 */
-#elif defined(ASUS_RTN11PB1)
-#define PWR_LED		37	/* REF_CLKO */
-#define RST_BTN		5	/* I2C _SD */
-#define WIFI_2G_LED	44	/* WLED_N */
-#define WAN_LED		43	/* EPHY_LED0_N_JTDO */
-#define LAN_LED		42	/* GPIO0 */
-#endif
+#endif  // #if defined(ASUS_RTAC1200)
 #endif  // #if defined(MT7628_MP)
 
 
@@ -141,13 +166,13 @@ extern unsigned int get_gpio_reg_addr(unsigned short gpio_nr, enum gpio_reg_id i
 extern int set_gpio_dir(unsigned short gpio_nr, unsigned short gpio_dir);
 extern int get_gpio_pin(unsigned short gpio_nr);
 extern int set_gpio_pin(unsigned short gpio_nr, unsigned int val);
-#if defined(ASUS_RPAC56)
+#if defined(ASUS_RPAC56) || defined(ASUS_RPAC87)
 extern void led_all_off();
 extern void led_all_on();
-#elif defined(ASUS_RTN11PB1)
-extern void led_all_off();
-extern void led_all_on();
-extern void led_power_on();
+#endif
+#if defined(ASUS_RPAC87)
+extern void wifi_led_all_off();
+extern void wifi_led_all_on();
 #endif
 #endif
 

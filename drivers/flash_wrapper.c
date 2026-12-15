@@ -29,6 +29,21 @@
 #undef crc32
 #endif
 
+#else
+
+#if defined (MT7621_ASIC_BOARD)
+#if defined (ON_BOARD_NAND_FLASH_COMPONENT)
+#define EEPROM_SET_HEADER_OFFSET	(CFG_BLOCKSIZE - 2*1024)
+#define MAX_EEPROM_SET_LENGTH		EEPROM_SET_HEADER_OFFSET
+#else
+#define MAX_EEPROM_SET_LENGTH		65535
+#endif	/* ON_BOARD_NAND_FLASH_COMPONENT */
+#else
+#define MAX_EEPROM_SET_LENGTH		65535
+#endif	/* MT7621_ASIC_BOARD*/
+#endif
+
+#if defined(CFG_ENV_IS_IN_NAND)
 #define FACTORY_IMAGE_MAGIC	0x46545259	/* 'F', 'T', 'R', 'Y' */
 typedef struct eeprom_set_hdr_s {
 	uint32_t ih_magic;	/* Image Header Magic Number = 'F', 'T', 'R', 'Y' */
@@ -37,9 +52,49 @@ typedef struct eeprom_set_hdr_s {
 	uint32_t ih_write_ver;	/* Number of writes             */
 	uint32_t ih_dcrc;	/* Image Data CRC Checksum      */
 } eeprom_set_hdr_t;
-#else
-#define MAX_EEPROM_SET_LENGTH		65536
-#endif
+
+/* Check EEPROM set checksum in RAM.
+ * @buf:	pointer to one copy of EEPROM set.
+ * 		length of the EEPROM set must greater than or equal to LEB_SIZE
+ * @return:
+ *     >=0:	OK, write times of the EEPROM set
+ * 	-1:	Invalid parameter.
+ * 	-2:	Invalid magic number.
+ * 	-3:	Invalid header checksum.
+ * 	-4:	Invalid data checksum
+ *  otherwise:	Not defined.
+ */
+static int check_eeprom_checksum(unsigned char *buf)
+{
+	unsigned long hcrc, checksum;
+	eeprom_set_hdr_t header, *hdr = &header;
+
+	if (!buf)
+		return -1;
+
+	memcpy(hdr, buf + EEPROM_SET_HEADER_OFFSET, sizeof(eeprom_set_hdr_t));
+	if (hdr->ih_magic != htonl(FACTORY_IMAGE_MAGIC))
+		return -2;
+
+	hcrc = ntohl(hdr->ih_hcrc);
+	hdr->ih_hcrc = 0;
+	/* check header checksum */
+	checksum = crc32(0, (const char*) hdr, sizeof(eeprom_set_hdr_t));
+	if (hcrc != checksum) {
+		debug("Header checksum mismatch. (%x/%x)\n", hcrc, checksum);
+		return -3;
+	}
+
+	/* check image checksum */
+	checksum = crc32(0, buf, EEPROM_SET_HEADER_OFFSET);
+	if (ntohl(hdr->ih_dcrc) != checksum) {
+		debug("Data checksum mismatch. (%x/%x)\n", ntohl(hdr->ih_dcrc), checksum);
+		return -4;
+	}
+
+	return ntohl(hdr->ih_write_ver);
+}
+#endif	/* CFG_ENV_IS_IN_NAND */
 
 /* @return
  * 	NULL:	ID not found or not implemented.
@@ -50,7 +105,9 @@ char *ra_flash_id(void)
 	char *ret = NULL;
 
 #if defined(CFG_ENV_IS_IN_NAND)
+#if !defined(MTK_NAND)
 	ret = ranand_id();
+#endif
 #elif defined(CFG_ENV_IS_IN_SPI)
 	/* FIXME */
 #else
@@ -90,6 +147,57 @@ int ra_flash_init_layout(void)
 	choose_active_eeprom_set();
 
 #elif defined(CFG_ENV_IS_IN_NAND)
+	unsigned char factory[CFG_BLOCKSIZE], factory2[CFG_BLOCKSIZE];
+	int r;
+	int factory_r = 0, factory2_r = 0;
+
+	if ((r = ra_flash_read(factory, CFG_FACTORY_ADDR, CFG_BLOCKSIZE)) != 0) {
+		printf("Read Factory fail! (r = %d)\n", r);
+		factory_r = -2;
+	}
+	else
+	{
+		if ((r = check_eeprom_checksum(factory)) < 0) {
+			printf("Invalid Factory's EEPROM! (r = %d)\n", factory_r);
+			factory_r = -3;
+		}
+		else
+		{
+			printf("Check Factory's EEPROM successfully! (r = %d)\n", r);
+			factory_r = 1;
+		}
+	}
+
+	if ((r = ra_flash_read(factory2, CFG_FACTORY2_ADDR, CFG_BLOCKSIZE)) != 0) {
+		printf("Read Factory2 fail! (r = %d)\n", r);
+		factory2_r = -2;
+	}
+	else
+	{
+		if ((r = check_eeprom_checksum(factory2)) < 0) {
+			printf("Invalid Factory2's EEPROM! (r = %d)\n", r);
+			factory2_r = -3;
+		}
+		else
+		{
+			printf("Check Factory2's EEPROM successfully! (r = %d)\n", r);
+			factory2_r = 1;
+		}
+	}
+
+	if (factory_r == 1 && factory2_r == -3) {
+		printf("Copy Factory's EEPROM to Factory2's one\n");
+		r = ra_flash_erase_write(factory, CFG_FACTORY2_ADDR, CFG_BLOCKSIZE, 0);
+		if (r)
+			printf("Write EEPROM set to 0x%x fail. (r = %d)\n", CFG_FACTORY2_ADDR, r);
+	}
+	else if (factory_r == -3 && factory2_r == 1) {
+		printf("Copy Factory2's EEPROM to Factory's one\n");
+		r = ra_flash_erase_write(factory2, CFG_FACTORY_ADDR, CFG_BLOCKSIZE, 0);
+		if (r)
+			printf("Write EEPROM set to 0x%x fail. (r = %d)\n", CFG_FACTORY_ADDR, r);
+	}
+
 #elif defined(CFG_ENV_IS_IN_SPI)
 #else
 #endif

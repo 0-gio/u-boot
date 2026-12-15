@@ -12,7 +12,7 @@
 // typedef ulong   IPaddr_t;
 
 #define PORT_TFTP	69		/* Well known TFTP port #		*/
-#define TIMEOUT		2		/* Seconds to timeout for a lost pkt	*/
+#define TIMEOUT		1		/* Seconds to timeout for a lost pkt	*/
 #define TIMEOUT_COUNT	10		/* # of timeouts before giving up  */
 
 					/* (for checking the image size)	*/

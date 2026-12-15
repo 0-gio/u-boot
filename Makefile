@@ -343,6 +343,39 @@ uboot.bin:	u-boot
 		$(OBJCOPY) ${OBJCFLAGS} -O binary $< $@
 
 ifneq ($(MT7621_MP), y)
+uboot.img:	uboot.bin
+ifeq ($(CFG_ENV_IS), IN_SPI)
+		./tools/mkimage -A $(ARCH) -T standalone -C none \
+		-a $(TEXT_BASE) -e $(shell readelf -h u-boot | grep "Entry" | awk '{print $$4}') \
+		-n "$(shell echo $(CFG_ENV_IS) | sed -e 's/IN_//') Flash Image" \
+		-r $(DRAM_TYPE) -s $(DRAM_TOTAL_WIDTH) -t $(DRAM_SIZE) -u $(DRAM_WIDTH) \
+		-y $(DRAM_SYSCFG0) -z $(DRAM_SYSCFG1) -w $(CPU_PLL_CFG) -d $< $@
+endif
+else
+uboot.img:	uboot_a.bin
+	./tools/mkimage -d uboot_a.bin uboot.img
+endif
+#ifeq ($(CFG_ENV_IS), IN_NAND)
+#		$(MAKE) -C stage1
+#endif
+ifeq ($(CFG_ENV_IS), IN_NAND)
+ifneq ($(MT7621_MP), y)
+		./tools/mkimage -A $(ARCH) -T standalone -C none \
+		-a $(TEXT_BASE) -e $(shell readelf -h u-boot | grep "Entry" | awk '{print $$4}') \
+		-n "$(shell echo $(CFG_ENV_IS) | sed -e 's/IN_//') Flash Image" \
+		-r $(DRAM_TYPE) -s $(DRAM_TOTAL_WIDTH) -t $(DRAM_SIZE) -u $(DRAM_WIDTH) \
+		-y $(DRAM_SYSCFG0) -z $(DRAM_SYSCFG1) -d $< $@
+else
+		./tools/mkimage -A $(ARCH) -T standalone -C none \
+		-a $(TEXT_BASE) -e $(shell readelf -h u-boot | grep "Entry" | awk '{print $$4}') \
+		-n "$(shell echo $(CFG_ENV_IS) | sed -e 's/IN_//') Flash Image" \
+		-r $(DRAM_TYPE) -s $(DRAM_TOTAL_WIDTH) -t $(DRAM_SIZE) -u $(DRAM_WIDTH) \
+		-y $(shell echo "40") \
+		-z $(shell echo "obase=16;(($(shell stat -c %s mt7621_stage_L2.bin)+64+4095)/4096)*4096" |bc) -d $< $@
+		@rm -fr uboot_a.bin
+endif
+endif
+
 		@echo ""
 		@echo "===============<<IMPORTANT>>=================="
 ifeq ($(ON_BOARD_NAND_FLASH_COMPONENT),y)
@@ -357,44 +390,11 @@ ifeq ($(UBOOT_ROM),y)
 else
 ifeq ($(UBOOT_RAM),y)
 		@echo "Notes:Uboot firmware in flash is uboot.img NOT uboot.bin"
-                #@rm -f uboot.bin
 endif
 endif
 endif
 		@echo "================================================"
 		@echo ""
-
-ifeq ($(UBOOT_ROM),y)
-		@echo "=*** uboot for ROM: uboot.bin  |   RescueUboot: uboot.img ***="
-		cp uboot.bin uboot_rom.bin
-else
-ifeq ($(UBOOT_RAM),y)
-		@echo "=***    uboot for RAM: uboot.bin    ***="
-		cp uboot.bin uboot_ram.bin
-endif
-endif
-
-uboot.img:	uboot.bin
-ifeq ($(CFG_ENV_IS), IN_SPI)
-		./tools/mkimage -A $(ARCH) -T standalone -C none \
-		-a $(TEXT_BASE) -e $(shell LANG=en_US readelf -h u-boot | grep "Entry" | awk '{print $$4}') \
-		-n "$(shell echo $(CFG_ENV_IS) | sed -e 's/IN_//') Flash Image" \
-		-r $(DRAM_TYPE) -s $(DRAM_TOTAL_WIDTH) -t $(DRAM_SIZE) -u $(DRAM_WIDTH) \
-		-y $(DRAM_SYSCFG0) -z $(DRAM_SYSCFG1) -w $(CPU_PLL_CFG) -d $< $@
-endif
-else
-uboot.img:      uboot_a.bin
-		./tools/mkimage -d uboot_a.bin uboot.img
-endif
-#ifeq ($(CFG_ENV_IS), IN_NAND)
-#		$(MAKE) -C stage1
-#endif
-ifeq ($(CFG_ENV_IS), IN_NAND)
-		./tools/mkimage -A $(ARCH) -T standalone -C none \
-		-a $(TEXT_BASE) -e $(shell LANG=en_US readelf -h u-boot | grep "Entry" | awk '{print $$4}') \
-		-n "$(shell echo $(CFG_ENV_IS) | sed -e 's/IN_//') Flash $(IMAGENAME)" -d $< $@
-endif
-
 uboot.trx: $(TRX_SRC)
 		cp -f $< $@ && ./util/addmg
 

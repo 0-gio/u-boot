@@ -111,9 +111,9 @@ long int initdram(int board_type)
 {
 	ulong size, max_size       = MAX_SDRAM_SIZE;
 	ulong our_address;
-  
+#ifndef CONFIG_MIPS16
 	asm volatile ("move %0, $25" : "=r" (our_address) :);
-
+#endif
 	/* Can't probe for RAM size unless we are running from Flash.
 	 */
 #if 0	 
@@ -169,8 +169,6 @@ const char *model =
 	"RT-AC51U";
 #elif defined(CONFIG_RTAC51UP)
 	"RT-AC51U+";
-#elif defined(CONFIG_RTAC53)
-	"RT-AC53";
 #elif defined(CONFIG_RTN54U)
 	"RT-N54U";
 #elif defined(CONFIG_RTAC54U)
@@ -187,10 +185,18 @@ const char *model =
 	"RT-N11P";
 #elif defined(CONFIG_RTAC1200)
 	"RT-AC1200";
-#elif defined(CONFIG_N11PB1)
-	"RT-N11PB1";	
 #elif defined(CONFIG_RPAC56)
 	"RP-AC56";
+#elif defined(CONFIG_RPAC87)
+	"RP-AC87";
+#elif defined(CONFIG_RTAC85U)
+	"RT-AC85U";
+#elif defined(CONFIG_RTAC85P)
+	"RT-AC85P";
+#elif defined(CONFIG_RTACRH26)
+	"RT-ACRH26";
+#elif defined(CONFIG_RTN800HP)
+	"RT-N800HP";
 #else
 	"ASUS PRODUCT";
 #endif
@@ -204,8 +210,6 @@ const char *blver =
 	"1000";
 #elif defined(ASUS_RTAC51UP)
 	"1000";
-#elif defined(ASUS_RTAC53)
-	"1002";
 #elif defined(ASUS_RTN54U)
 	"1000";
 #elif defined(ASUS_RTAC54U)
@@ -215,16 +219,24 @@ const char *blver =
 #elif defined(ASUS_RTAC1200GA1)
 	"1000";
 #elif defined(ASUS_RTAC1200GU)
-	"1007";
+	"1000";
 #elif defined(ASUS_RTAC1200HP)
 	"1000";
 #elif defined(ASUS_RTN11P)
 	"1000";
 #elif defined(ASUS_RTAC1200)
-	"1001";
-#elif defined(ASUS_RTN11PB1)
-	"1003";	
+	"1000";
 #elif defined(ASUS_RPAC56)
+	"1000";
+#elif defined(ASUS_RPAC87)
+	"1003";
+#elif defined(ASUS_RTAC85U)
+	"1001";
+#elif defined(ASUS_RTAC85P)
+	"1000";
+#elif defined(ASUS_RTACRH26)
+	"1000";
+#elif defined(CONFIG_RTN800HP)
 	"1000";
 #else
 #error Define bootload version.

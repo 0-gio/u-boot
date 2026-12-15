@@ -227,7 +227,7 @@
 #define RALINK_GPIOMODE_LNA_A		0x30000
 #define RALINK_GPIOMODE_LNA_G		0xC0000
 
-#elif defined (ASUS_RTAC51UP) || defined (ASUS_RTAC53)
+#elif defined (ASUS_RTAC51UP)
 //MT7620
 #define RALINK_GPIOMODE_I2C             (1U << 0)       /* GPIO #1, #2 */
 #define RALINK_GPIOMODE_UARTF           (7U << 2)       /* GPIO #7~#14 */

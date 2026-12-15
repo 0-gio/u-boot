@@ -243,35 +243,45 @@ struct chip_info *spi_chip_info = NULL;
 
 static struct chip_info chips_data [] = {
 	/* REVISIT: fill in JEDEC ids, for parts that have them */
-	{ "AT25DF321",		0x1f, 0x47000000, 64 * 1024, 64,  0 },
-	{ "AT26DF161",		0x1f, 0x46000000, 64 * 1024, 32,  0 },
-	{ "FL016AIF",		0x01, 0x02140000, 64 * 1024, 32,  0 },
-	{ "FL064AIF",		0x01, 0x02160000, 64 * 1024, 128, 0 },
-	{ "MX25L1605D",		0xc2, 0x2015c220, 64 * 1024, 32,  0 },
-	{ "MX25L3205D",		0xc2, 0x2016c220, 64 * 1024, 64,  0 },
-	{ "MX25L6405D",		0xc2, 0x2017c220, 64 * 1024, 128, 0 },
-	{ "MX25L12805D",	0xc2, 0x2018c220, 64 * 1024, 256, 0 },
-	{ "MX25L25635E",	0xc2, 0x2019c220, 64 * 1024, 512, 1 },
-	{ "S25FL256S",		0x01, 0x02194D01, 64 * 1024, 512, 1 },
-	{ "S25FL128P",		0x01, 0x20180301, 64 * 1024, 256, 0 },
-	{ "S25FL164K",		0x01, 0x40170140, 64 * 1024, 128, 0 },
-	{ "S25FL132K",		0x01, 0x40160140, 64 * 1024, 64, 0 },
-	{ "S25FL129P",		0x01, 0x20184D01, 64 * 1024, 256, 0 },
-	{ "S25FL032P",		0x01, 0x02154D00, 64 * 1024, 64,  0 },
-	{ "S25FL064P",		0x01, 0x02164D00, 64 * 1024, 128, 0 },
-	{ "F25L64QA",           0x8c, 0x41178c41, 64 * 1024, 128, 0 }, //ESMT
+	{ "AT25DF321",          0x1f, 0x47000000, 64 * 1024, 64,  0 },
+	{ "AT26DF161",          0x1f, 0x46000000, 64 * 1024, 32,  0 },
+	{ "FL016AIF",           0x01, 0x02140000, 64 * 1024, 32,  0 },
+	{ "FL064AIF",           0x01, 0x02160000, 64 * 1024, 128, 0 },
+	{ "MX25L1605D",         0xc2, 0x2015c220, 64 * 1024, 32,  0 },//MX25L1606E
+	{ "MX25L3205D",         0xc2, 0x2016c220, 64 * 1024, 64,  0 },//MX25L3233F
+	{ "MX25L6405D",         0xc2, 0x2017c220, 64 * 1024, 128, 0 },//MX25L6433F
+	{ "MX25L12805D",        0xc2, 0x2018c220, 64 * 1024, 256, 0 },//MX25L12835F
+	{ "MX25L25635E",        0xc2, 0x2019c220, 64 * 1024, 512, 1 },//MX25L25635F
+	{ "MX25L51245G",        0xc2, 0x201ac220, 64 * 1024, 1024, 1 },
+	{ "S25FL256S",          0x01, 0x02194D01, 64 * 1024, 512, 1 },
+	{ "S25FL128P",          0x01, 0x20180301, 64 * 1024, 256, 0 },
+	{ "S25FL129P",          0x01, 0x20184D01, 64 * 1024, 256, 0 },
+	{ "S25FL164K",          0x01, 0x40170140, 64 * 1024, 128, 0 },
+	{ "S25FL132K",          0x01, 0x40160140, 64 * 1024, 64,  0 },
+	{ "S25FL032P",          0x01, 0x02154D00, 64 * 1024, 64,  0 },
+	{ "S25FL064P",          0x01, 0x02164D00, 64 * 1024, 128, 0 },
+	{ "S25FL116K",          0x01, 0x40150140, 64 * 1024, 32,  0 },
+	{ "F25L64QA",           0x8c, 0x41170000, 64 * 1024, 128, 0 }, //ESMT
 	{ "F25L32QA",           0x8c, 0x41168c41, 64 * 1024, 64,  0 }, //ESMT
-	{ "EN25F16",		0x1c, 0x31151c31, 64 * 1024, 32,  0 },
-	{ "EN25F32",		0x1c, 0x31161c31, 64 * 1024, 64,  0 },
-	{ "EN25Q32",            0x1c, 0x30161c30, 64 * 1024, 64,  0 },
-	{ "EN25F64",		0x1c, 0x20171c20, 64 * 1024, 128,  0 }, //EN25P64
-	{ "EN25Q64",		0x1c, 0x30171c30, 64 * 1024, 128,  0 },
-	{ "W25Q32BV",		0xef, 0x40160000, 64 * 1024, 64,  0 },
-	{ "W25Q64BV",		0xef, 0x40170000, 64 * 1024, 128,  0 }, //S25FL064K
-	{ "W25Q128BV",		0xef, 0x40180000, 64 * 1024, 256,  0 },
-	{ "GD25Q32B",		0xC8, 0x40160000, 64 * 1024, 64,  0 },
-	{ "GD25Q64B",		0xC8, 0x40170000, 64 * 1024, 128,  0 },
-	{ "GD25Q128C",		0xC8, 0x40180000, 64 * 1024, 256,  0 },
+	{ "EN25F16",            0x1c, 0x31151c31, 64 * 1024, 32,  0 },
+	{ "EN25Q32B",           0x1c, 0x30161c30, 64 * 1024, 64,  0 },
+	{ "EN25F32",            0x1c, 0x31161c31, 64 * 1024, 64,  0 },
+	{ "EN25F64",            0x1c, 0x20171c20, 64 * 1024, 128, 0 },  // EN25P64
+	{ "EN25Q64",            0x1c, 0x30171c30, 64 * 1024, 128, 0 },
+	{ "W25Q32BV",           0xef, 0x40160000, 64 * 1024, 64,  0 },//W25Q32FV
+	{ "W25X32VS",           0xef, 0x30160000, 64 * 1024, 64,  0 },
+	{ "W25Q64BV",           0xef, 0x40170000, 64 * 1024, 128, 0 }, //S25FL064K //W25Q64FV
+	{ "W25Q128BV",          0xef, 0x40180000, 64 * 1024, 256, 0 },//W25Q128FV
+	{ "W25Q256FV",          0xef, 0x40190000, 64 * 1024, 512, 1 },
+	{ "N25Q032A13ESE40F",   0x20, 0xba161000, 64 * 1024, 64,  0 },
+	{ "N25Q064A13ESE40F",   0x20, 0xba171000, 64 * 1024, 128, 0 },
+	{ "N25Q128A13ESE40F",   0x20, 0xba181000, 64 * 1024, 256, 0 },
+	{ "N25Q256A",       	0x20, 0xba191000, 64 * 1024, 512, 1 },
+	{ "MT25QL512AB",    	0x20, 0xba201044, 64 * 1024, 1024, 1 },
+	{ "GD25Q32B",           0xC8, 0x40160000, 64 * 1024, 64,  0 },
+	{ "GD25Q64B",           0xC8, 0x40170000, 64 * 1024, 128, 0 },
+	{ "GD25Q128C",          0xC8, 0x40180000, 64 * 1024, 256, 0 },
+
 };
 
 
@@ -713,6 +723,7 @@ static int raspi_read_scur(u8 *val)
 	return 0;
 }
 
+static inline int raspi_write_enable(void);
 static int raspi_4byte_mode(int enable)
 {
 	ssize_t retval;
@@ -794,6 +805,13 @@ static int raspi_4byte_mode(int enable)
 		}
 		retval = bbu_spic_trans(code, 0, NULL, 1, 0, 0);
 #endif
+		// for Winbond's W25Q256FV, need to clear extend address register
+		if ((!enable) && (spi_chip_info->id == 0xef))
+		{
+			code = 0x0;
+			raspi_write_enable();
+			raspi_write_rg(0xc5, &code);
+		}
 		if (retval != 0) {
 			printf("%s: ret: %x\n", __func__, retval);
 			return -1;
@@ -1013,6 +1031,9 @@ int raspi_erase(unsigned int offs, int len)
 	if (len == 0)
 		return 0;
 
+#if defined(ASUS_RPAC87)
+			LEDON();
+#endif	
 	/* now erase those sectors */
 	while (len > 0) {
 		if (raspi_erase_sector(offs)) {
@@ -1104,7 +1125,7 @@ int raspi_read(char *buf, unsigned int from, int len)
 	}
 
 #elif defined BBU_MODE
-#if defined(ASUS_RPAC56)
+#if defined(ASUS_RPAC56) || defined(ASUS_RPAC87)
 	int r_count = 1, r_interval = 100000, r_toggle = 0;
 #endif
 	if (spi_chip_info->addr4b)
@@ -1142,7 +1163,7 @@ int raspi_read(char *buf, unsigned int from, int len)
 			from += more;
 		}
 
-#if defined(ASUS_RPAC56)
+#if defined(ASUS_RPAC56) || defined(ASUS_RPAC87) 
 		if ((r_count % r_interval) == 0) {
 			if (r_toggle == 0) {
 				led_all_off();
@@ -1463,6 +1484,7 @@ int do_mem_cp(cmd_tbl_t *cmdtp, int flag, int argc, char *argv[])
 {
 	unsigned int addr, dest;
 	int count;
+	DECLARE_GLOBAL_DATA_PTR;
 
 	addr = CFG_LOAD_ADDR;
 	count = (unsigned int)NetBootFileXferSize;

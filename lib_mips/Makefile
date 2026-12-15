@@ -21,7 +21,7 @@
 # MA 02111-1307 USA
 #
 
-#include $(TOPDIR)/config.mk
+include $(TOPDIR)/config.mk
 
 LIB	= lib$(ARCH).a
 
@@ -33,6 +33,9 @@ COBJS	+= ashldi3.o ashrdi3.o lshrdi3.o
 ifeq ($(MT7621_FPGA_BOARD), y)
 COBJS	+= ddr_init.o
 endif
+endif
+ifeq ($(MT7620_MP), y)
+COBJS	+= ashldi3.o ashrdi3.o lshrdi3.o
 endif
 
 OBJS	= $(AOBJS) $(COBJS)

@@ -28,8 +28,17 @@
 #ifndef __CONFIG_H
 #define __CONFIG_H
 
-#include "../autoconf.h"
+#ifndef __ASSEMBLY__ 
+#if defined(CFG_ENV_IS_IN_NAND) /* Environment is in NAND Flash */
+#if defined(MTK_NAND) 
+extern unsigned int  CFG_BLOCKSIZE;
+#else
+#include "../../drivers/ralink_nand.h"
+#endif
+#endif
+#endif
 
+#include "../../autoconf.h"
 //#define DEBUG				1
 //#define ET_DEBUG
 #define CONFIG_RT2880_ETH		1	/* Enable built-in 10/100 Ethernet */
@@ -256,6 +265,7 @@
       defined (RT5350_FPGA_BOARD) || defined (RT5350_ASIC_BOARD) || \
       defined (RT6855_FPGA_BOARD) || defined (RT6855_ASIC_BOARD) || \
       defined (MT7620_FPGA_BOARD) || defined (MT7620_ASIC_BOARD) || \
+      defined (MT7621_FPGA_BOARD) || defined (MT7621_ASIC_BOARD) || \
       defined (MT7628_FPGA_BOARD) || defined (MT7628_ASIC_BOARD)
 #define PHYS_FLASH_START	0xBC000000 /* Flash Bank #2 */
 #define PHYS_FLASH_1		0xBC000000 /* Flash Bank #1 */
@@ -352,9 +362,14 @@
 #define CFG_UBI_APP_SIZE		(LEB_SIZE * CFG_UBI_APP_NR_LEB)
 
 #define CFG_NVRAM_SIZE		CFG_UBI_NVRAM_SIZE
+#else
+#define CFG_NVRAM_SIZE		0x0
+#if defined(DUAL_TRX)
+#define CFG_FIRMWARE_SIZE	(50 * 1024 * 1024) 	//50 MB
+#endif
 #endif
 
-#if defined(CFG_ENV_IS_IN_NAND)
+#if defined(CFG_ENV_IS_IN_NAND) && !defined(MTK_NAND)
 #define CFG_BOOTLOADER_SIZE	0xE0000	/* 128KB boot strap + 3 x 256KiB bootloader  = 896k */
 #define CFG_MAX_BOOTLOADER_BINARY_SIZE	0x40000	/* bootloader size is limited under 256KiB */
 #define CFG_CONFIG_SIZE		0x20000
@@ -384,10 +399,25 @@
 #define CFG_CONFIG_SIZE		0x10000
 #define CFG_FACTORY_SIZE	0x00000
 #else
+#if defined(MTK_NAND) || defined (CFG_ENV_IS_IN_NAND)
+#if defined(DUAL_TRX)
+#define CFG_BOOTLOADER_SIZE	(CFG_BLOCKSIZE * 7)	// 7 blocks (892 KB)
+#define CFG_CONFIG_SIZE		(CFG_BLOCKSIZE * 8)	// 8 blocks (1 MB)
+#define CFG_FACTORY_SIZE	(CFG_BLOCKSIZE * 8)	// 8 blocks (1 MB)
+#define CFG_FACTORY2_SIZE	(CFG_BLOCKSIZE * 8)	// 8 blocks (1 MB)
+#else
+#define CFG_BOOTLOADER_SIZE	(CFG_BLOCKSIZE<<2)
+#define CFG_CONFIG_SIZE		(CFG_BLOCKSIZE<<2)
+#define CFG_FACTORY_SIZE	(CFG_BLOCKSIZE<<1)
+#define CFG_FACTORY2_SIZE	0
+#endif
+#define CFG_MAX_BOOTLOADER_BINARY_SIZE	CFG_BOOTLOADER_SIZE
+#else
 #define CFG_BOOTLOADER_SIZE	0x30000
 #define CFG_MAX_BOOTLOADER_BINARY_SIZE	CFG_BOOTLOADER_SIZE
 #define CFG_CONFIG_SIZE		0x10000
 #define CFG_FACTORY_SIZE	0x10000
+#endif
 #endif
 #endif
 #endif	/* CFG_ENV_IS_IN_NAND */
@@ -400,9 +430,12 @@
  */
 #define CFG_ENV_ADDR		(CFG_FLASH_BASE + CFG_BOOTLOADER_SIZE)
 #define CFG_FACTORY_ADDR	(CFG_FLASH_BASE + CFG_BOOTLOADER_SIZE + CFG_CONFIG_SIZE + CFG_NVRAM_SIZE)
-#define CFG_KERN_ADDR		(CFG_FLASH_BASE + (CFG_BOOTLOADER_SIZE + CFG_CONFIG_SIZE + CFG_NVRAM_SIZE + CFG_FACTORY_SIZE))
+#define CFG_FACTORY2_ADDR	(CFG_FLASH_BASE + CFG_BOOTLOADER_SIZE + CFG_CONFIG_SIZE + CFG_NVRAM_SIZE + CFG_FACTORY2_SIZE)
+#define CFG_KERN_ADDR		(CFG_FLASH_BASE + (CFG_BOOTLOADER_SIZE + CFG_CONFIG_SIZE + CFG_NVRAM_SIZE + CFG_FACTORY_SIZE + CFG_FACTORY2_SIZE))
 #if defined(UBI_SUPPORT)
 #define CFG_KERN2_ADDR		(CFG_FLASH_BASE + (CFG_BOOTLOADER_SIZE + CFG_CONFIG_SIZE + CFG_NVRAM_SIZE + CFG_FACTORY_SIZE + CFG_UBI_FIRMWARE_SIZE))
+#elif defined(DUAL_TRX)
+#define CFG_KERN2_ADDR		(CFG_FLASH_BASE + (CFG_BOOTLOADER_SIZE + CFG_CONFIG_SIZE + CFG_NVRAM_SIZE + CFG_FACTORY_SIZE + CFG_FACTORY2_SIZE + CFG_FIRMWARE_SIZE))
 #endif /* UBI_SUPPORT */
 #else
 #define CFG_ENV_ADDR		(CFG_FLASH_BASE + CFG_BOOTLOADER_SIZE)
@@ -492,7 +525,6 @@
 #define RT2880_AGPIOCFG_REG			(RT2880_SYS_CNTL_BASE+0x3c)
 #endif
 #define RT2880_GPIOMODE_REG			(RT2880_SYS_CNTL_BASE+0x60)
-#define RT2880_GPIO2MODE_REG			(RT2880_SYS_CNTL_BASE+0x64)
 #endif
 
 #define RT2880_PRGIO_ADDR       (RALINK_SYSCTL_BASE + 0x600) // Programmable I/O
@@ -564,6 +596,12 @@
 
 #if defined (MT7621_ASIC_BOARD) || defined (MT7621_FPGA_BOARD)
 //#define USE_PIO_DBG		1
+#endif
+
+#if defined(MT7628_ASIC_BOARD)
+#define PHY_BASE                0xB0120000
+#define SIFSLV_FM_FEG_BASE      (PHY_BASE+0xf00)
+#define U2_PHY_BASE             (PHY_BASE+0x800)
 #endif
 
 #endif	/* __CONFIG_H */

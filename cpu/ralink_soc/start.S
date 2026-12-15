@@ -607,7 +607,7 @@ reset:
 #elif defined(CPLL_FROM_XTAL)
 	li      a0, 1<<12
 #elif defined(CPLL_FROM_CONF)
-#if defined(ASUS_RTN14U) || defined(ASUS_RTAC52U) || defined(ASUS_RTAC51U) || defined(ASUS_RTAC51UP) || defined(ASUS_RTAC53) || defined(ASUS_RTN11P) || defined(ASUS_RTN54U) || defined(ASUS_RTAC1200HP) || defined(ASUS_RTAC54U) 
+#if defined(ASUS_RTN14U) || defined(ASUS_RTAC52U) || defined(ASUS_RTAC51U) || defined(ASUS_RTAC51UP)|| defined(ASUS_RTN11P) || defined(ASUS_RTN54U) || defined(ASUS_RTAC1200HP) || defined(ASUS_RTAC54U) 
 	li	a0, CPLL_PRO_PATH_CFG
 	sll	a0, a0, 5
 	ori     a0, CPLL_MULTI_RATIO_CFG
@@ -791,6 +791,7 @@ CPLL_DONE:
 LDO_1P8V:
 	li	t2, ~(1<<6)
 	and	t4, t4, t2
+	//ori	t4, t4, 0x3	/* 1P88V */
 	li  t1, RALINK_RGCTRL_BASE+0x10c
 	sw	t4, 0(t1)
 	j	DDRLDO_SOFT_START
@@ -913,9 +914,10 @@ SET_PAD_CFG:
 	sw	t4, 0(t1)
 	li  t1, RALINK_RGCTRL_BASE+0x714
 	sw	t5, 0(t1)
-li  t1, RALINK_RGCTRL_BASE+0x718
+	li  t1, RALINK_RGCTRL_BASE+0x718
 	sw	t6, 0(t1)
 	li  t1, RALINK_RGCTRL_BASE+0x71c
+	sw	t7, 0(t1)
 #else
 	/* DDR initialization: reg SYSCFG1[25:16]: 
 	 * ODT disabled, LVCMOS=1, half drive, turn ON RT3662 DDR IO ODT as 150 ohm when read DRAM
@@ -938,11 +940,12 @@ li  t1, RALINK_RGCTRL_BASE+0x718
 	lw t2, 0(t1)
 	and t2, ~(0x1<<10)
 #endif
-	sw zero, 0(t1)
+	sw t2, 0(t1)
 	nop
 
 #if defined(RT6855A_FPGA_BOARD) || defined(RT6855A_ASIC_BOARD) || \
 	defined(MT7628_FPGA_BOARD) || defined(MT7628_ASIC_BOARD)
+
 	li t0, DELAY_USEC(200+40)
 	li t1, 0x1
 1:
@@ -2198,7 +2201,7 @@ tRFCinit:
         li t5, RALINK_PIO_BASE + 0x24
 #if defined(MT7620_ASIC_BOARD) || defined(MT7620_FPGA_BOARD) 
 	/* for MT7620 RFB power saving, change UARTF pins to input mode */
-        li t6, 0x00c3807f
+        li t6, 0x00ff807f
 #else
         li t6, 0xffffbfff
 #endif
@@ -2735,17 +2738,17 @@ init_cpu_pll:
 	srl			t4, a0, 8
 	and			t4, t4, 0x7
 	sll			t4, t4, 16
-#if defined(ASUS_RTN14U) || defined(ASUS_RTAC52U) || defined(ASUS_RTAC51U) || defined(ASUS_RTAC51UP) || defined(ASUS_RTAC53) || defined(ASUS_RTN11P) || defined(ASUS_RTN54U) || defined(ASUS_RTAC1200HP) || defined(ASUS_RTAC54U) || defined(ASUS_RTAC1200) || defined(ASUS_RTN11PB1)
+#if defined(ASUS_RTN14U) || defined(ASUS_RTAC52U) || defined(ASUS_RTAC51U) || defined(ASUS_RTAC51UP) || defined(ASUS_RTN11P) || defined(ASUS_RTN54U) || defined(ASUS_RTAC1200HP) || defined(ASUS_RTAC54U) || defined(ASUS_RTAC1200) 
 	srl			t6, a0, 13
 	and			t6, t6, 0x3
 #endif       	
 	or			t2, t2, t3
 	or			t2, t2, t4
-#if defined(ASUS_RTN14U) || defined(ASUS_RTAC52U) || defined(ASUS_RTAC51U) || defined(ASUS_RTAC51UP) || defined(ASUS_RTAC53) || defined(ASUS_RTN11P) || defined(ASUS_RTN54U) || defined(ASUS_RTAC1200HP) || defined(ASUS_RTAC54U) || defined(ASUS_RTAC1200) || defined(ASUS_RTN11PB1)
+#if defined(ASUS_RTN14U) || defined(ASUS_RTAC52U) || defined(ASUS_RTAC51U) || defined(ASUS_RTAC51UP) || defined(ASUS_RTN11P) || defined(ASUS_RTN54U) || defined(ASUS_RTAC1200HP) || defined(ASUS_RTAC54U) || defined(ASUS_RTAC1200)
 	or			t2, t2, t6
 #endif	
 
-#if defined(ASUS_RTN14U) || defined(ASUS_RTAC52U) || defined(ASUS_RTAC51U) || defined(ASUS_RTAC51UP) || defined(ASUS_RTAC53) || defined(ASUS_RTN11P) || defined(ASUS_RTN54U) || defined(ASUS_RTAC1200HP) || defined(ASUS_RTAC54U) || defined(ASUS_RTAC1200) || defined(ASUS_RTN11PB1)
+#if defined(ASUS_RTN14U) || defined(ASUS_RTAC52U) || defined(ASUS_RTAC51U) || defined(ASUS_RTAC51UP) || defined(ASUS_RTN11P) || defined(ASUS_RTN54U) || defined(ASUS_RTAC1200HP) || defined(ASUS_RTAC54U) || defined(ASUS_RTAC1200) 
 	li			t3, ~((0x7<<16)|(0x3<<10)|(0x1F<<4)|0x3) 
 #else   
 	li			t3, ~((0x7<<16)|(0x3<<10)|(0x1F<<4)) 

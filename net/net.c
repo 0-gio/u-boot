@@ -82,7 +82,6 @@
 #include <miiphy.h>
 #endif
 #include "cmd_tftpServer.h"
-#include <rt_mmap.h>
 #if (CONFIG_COMMANDS & CFG_CMD_NET)
 
 #define ARP_TIMEOUT		5		/* Seconds before trying ARP again */
@@ -209,6 +208,10 @@ extern void TftpdStart(void);
 extern void PWR_LEDON(void);
 extern void LEDON(void);
 extern void LEDOFF(void);
+extern void wifi_led_all_off();
+extern void wifi_led_all_on();
+extern void led_all_on();
+extern void led_all_off();
 IPaddr_t TempServerIP=0;
 #endif
 
@@ -281,37 +284,6 @@ void ArpTimeoutCheck(void)
 		}
 	}
 }
-
-#ifdef ASUS_PRODUCT
-#ifdef RALINK_DEMO_BOARD_PVLAN
-#define WAN_PORT_MASK	0x1		//WLLLL, wan at P0, demo board
-#endif
-#ifdef RALINK_EV_BOARD_PVLAN
-#define WAN_PORT_MASK	0x10	//LLLLW, wan at P4, ev board
-#endif
-
-#if defined(ASUS_RTN11PB1)
-static int last_lan_status = 0;
-static int last_wan_status = 0;
-void check_eth_link_status()
-{
-	unsigned int esw_poa = (RALINK_REG(REG_ESW_POA) >> 25) & 0x1f;
-	int cur_lan_status = (esw_poa & ~(WAN_PORT_MASK)) ? 1 : 0;
-	int cur_wan_status = (esw_poa & WAN_PORT_MASK) ? 1 : 0;
-
-	if (cur_lan_status != last_lan_status) {
-		
-		last_lan_status = cur_lan_status;
-		set_gpio_pin(LAN_LED, cur_lan_status ? 0 : 1);
-	}
-
-	if (cur_wan_status != last_wan_status) {
-		last_wan_status = cur_wan_status;
-		set_gpio_pin(WAN_LED, cur_wan_status ? 0 : 1);
-	}
-}
-#endif
-#endif
 
 /**********************************************************************/
 /*
@@ -583,12 +555,6 @@ restart:
 
 		ArpTimeoutCheck();
 
-#ifdef ASUS_PRODUCT
-#if defined(ASUS_RTN11PB1)
-		check_eth_link_status();
-#endif
-#endif
-
 		/*
 		 *	Check for a timeout, and run the timeout handler
 		 *	if we have one.
@@ -604,12 +570,20 @@ restart:
 				LEDON();
 #else
 				PWR_LEDON();
+#if defined(ASUS_RPAC87)
+				led_all_on();
+#endif			
 #endif
                         } else{
 #if defined(UBOOT_STAGE1)
 				ALL_LEDOFF();
 #endif
-                                LEDOFF();
+#if defined(ASUS_RPAC87)	
+				led_all_off();
+
+#else				
+                LEDOFF();
+#endif                                
                         }
                         ++i;
                         if (i==0xffffff)
@@ -1261,6 +1235,10 @@ NetReceive(volatile uchar * inpkt, int len)
 #ifdef ET_DEBUG
 	printf("packet received\n");
 #endif
+
+#if defined(ASUS_RPAC87)
+	led_all_on();
+#endif	
 
 	NetRxPkt = inpkt;
 	NetRxPktLen = len;

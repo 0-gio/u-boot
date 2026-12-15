@@ -165,7 +165,7 @@ netboot_common (int proto, cmd_tbl_t *cmdtp, int argc, char *argv[])
 	int   size;
 
 
-		printf("\n netboot_common, argc= %d \n", argc);
+//		printf("\n netboot_common, argc= %d \n", argc);
 	/* pre-set load_addr */
 	if ((s = getenv("loadaddr")) != NULL) {
 		load_addr = simple_strtoul(s, NULL, 16);
@@ -194,7 +194,7 @@ netboot_common (int proto, cmd_tbl_t *cmdtp, int argc, char *argv[])
    #endif      
 		break;
 		
-#if defined(ASUS_RTN14U) || defined(ASUS_RTAC52U) || defined(ASUS_RTAC51U) || defined(ASUS_RTN11P) || defined(ASUS_RTN54U) || defined(ASUS_RTAC1200HP) || defined(ASUS_RTN56UB1) || defined(ASUS_RTAC1200GA1) || defined(ASUS_RTAC1200GU) || defined(ASUS_RTAC54U) || defined(ASUS_RTAC1200) || defined(ASUS_RPAC56) || defined(ASUS_RTN11PB1)
+#if defined(ASUS_RTN14U) || defined(ASUS_RTAC52U) || defined(ASUS_RTAC51U) || defined(ASUS_RTN11P) || defined(ASUS_RTN54U) || defined(ASUS_RTAC1200HP) || defined(ASUS_RTN56UB1) || defined(ASUS_RTAC1200GA1) || defined(ASUS_RTAC1200GU) || defined(ASUS_RTAC54U) || defined(ASUS_RTAC1200) || defined(ASUS_RPAC56) || defined(ASUS_RPAC87)
        case 5: load_addr = simple_strtoul(argv[1], NULL, 16);
                copy_filename (BootFile, argv[2], sizeof(BootFile));
                break;
@@ -206,7 +206,7 @@ netboot_common (int proto, cmd_tbl_t *cmdtp, int argc, char *argv[])
 
 	if ((size = NetLoop(proto)) < 0)
 		return 1;
-   printf("NetBootFileXferSize= %08x\n", size);
+   printf("LoadAddr=%x NetBootFileXferSize= %08x\n", load_addr, size);
    
 	/* NetLoop ok, update environment */
 #if (CONFIG_COMMANDS & CFG_CMD_ENV)
@@ -239,7 +239,7 @@ netboot_common (int proto, cmd_tbl_t *cmdtp, int argc, char *argv[])
 #endif
       }
 
-#if defined(ASUS_RTN14U) || defined(ASUS_RTAC52U) || defined(ASUS_RTAC51U) || defined(ASUS_RTN11P) || defined(ASUS_RTN54U) || defined(ASUS_RTAC1200HP) || defined(ASUS_RTN56UB1) || defined(ASUS_RTAC1200GA1) || defined(ASUS_RTAC1200GU) || defined(ASUS_RTAC54U)  || defined(ASUS_RTAC1200) || defined(ASUS_RPAC56) || defined(ASUS_RTN11PB1)
+#if defined(ASUS_RTN14U) || defined(ASUS_RTAC52U) || defined(ASUS_RTAC51U) || defined(ASUS_RTN11P) || defined(ASUS_RTN54U) || defined(ASUS_RTAC1200HP) || defined(ASUS_RTN56UB1) || defined(ASUS_RTAC1200GA1) || defined(ASUS_RTAC1200GU) || defined(ASUS_RTAC54U)  || defined(ASUS_RTAC1200) || defined(ASUS_RPAC56) || defined(ASUS_RPAC87)
       //Eason
 	if((argc==5) && (modifies<1))
 	{

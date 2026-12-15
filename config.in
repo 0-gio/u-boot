@@ -1470,6 +1470,7 @@ comment ""
 #define_bool PDMA_NEW y
 #define_bool RX_SCATTER_GATTER_DMA y
 
+bool "Tiny Uboot" CONFIG_TINY_UBOOT
 
 #if [ "$ON_BOARD_SPI_FLASH_COMPONENT" == "y" ]; then
 choice 'Ram/Rom version' "RAM UBOOT_RAM \
@@ -1542,25 +1543,28 @@ choice 'PRODUCT'	"RT-N14U CONFIG_RTN14U \
 			 RT-AC52U CONFIG_RTAC52U \
 			 RT-AC51U CONFIG_RTAC51U \
 			 RT-AC51U+ CONFIG_RTAC51UP \
-			 RT-AC53 CONFIG_RTAC53 \
 			 RT-N54U CONFIG_RTN54U \
 			 RT-AC54U CONFIG_RTAC54U \
 			 RT-N56U-B1 CONFIG_RTN56UB1 \
+		 	 RT-AC1200 CONFIG_RTAC1200 \
 			 RT-AC1200GA1 CONFIG_RTAC1200GA1 \
 			 RT-AC1200GU CONFIG_RTAC1200GU \
-		 	 RT-AC1200 CONFIG_RTAC1200 \
-       RT-N11P-B1 CONFIG_RTN11PB1 \       
 			 RT-AC1200HP CONFIG_RTAC1200HP \
 			 RT-N11P CONFIG_RTN11P \
 			 RP-AC56 CONFIG_RPAC56 \
+			 RP-AC87 CONFIG_RPAC87 \
+			 RT-AC85U CONFIG_RTAC85U \
+			 RT-AC85P CONFIG_RTAC85P \
+			 RT-ACRH26 CONFIG_RTACRH26 \
+			 RT-N800HP CONFIG_RTN800HP
 	  		"  
 
-if [ $CONFIG_RTN14U = "y" ] || [ $CONFIG_RTAC52U = "y" ] || [ $CONFIG_RTAC51U = "y" ] || [ $CONFIG_RTAC51UP = "y" ] || [ $CONFIG_RTAC53 = "y" ] || [ $CONFIG_RTN11P = "y" ] || [ $CONFIG_RTN54U = "y" ] || [ $CONFIG_RTAC1200HP = "y" ] || [ $CONFIG_RTN56UB1 = "y" ] || [ $CONFIG_RTAC1200GA1 = "y" ] || [ $CONFIG_RTAC1200GU = "y" ] || [ $CONFIG_RTAC54U = "y" ] || [ $CONFIG_RTAC1200 = "y" ] || [ $CONFIG_RTN11PB1 = "y" ] || [ $CONFIG_RPAC56 = "y" ];then
+if [ $CONFIG_RTN14U = "y" ] || [ $CONFIG_RTAC52U = "y" ] || [ $CONFIG_RTAC51U = "y" ] || [ $CONFIG_RTAC51UP = "y" ] || [ $CONFIG_RTN11P = "y" ] || [ $CONFIG_RTN54U = "y" ] || [ $CONFIG_RTAC1200HP = "y" ] || [ $CONFIG_RTN56UB1 = "y" ] || [ $CONFIG_RTAC1200GA1 = "y" ] || [ $CONFIG_RTAC1200GU = "y" ] || [ $CONFIG_RTAC54U = "y" ] || [ $CONFIG_RTAC1200 = "y" ] || [ $CONFIG_RPAC56 = "y" ] || [ $CONFIG_RPAC87 = "y" ] || [ $CONFIG_RTAC85U = "y" ]  || [ $CONFIG_RTAC85P = "y" ] || [ $CONFIG_RTN800HP = "y" ] || [ $CONFIG_RTACRH26 = "y" ];then
 
 choice 'Chip Type' "ASIC ASIC_BOARD \
 		  " ASIC
 
-if [ "$CONFIG_RTN56UB1" = "y" ] || [ $CONFIG_RPAC56 = "y" ] || [ $CONFIG_RTAC1200GA1 = "y" ] || [ $CONFIG_RTAC1200GU = "y" ]; then
+if [ "$CONFIG_RTN56UB1" = "y" ] || [ $CONFIG_RPAC56 = "y" ] || [ $CONFIG_RTAC1200GA1 = "y" ] || [ $CONFIG_RTAC1200GU = "y" ] || [ $CONFIG_RPAC87 = "y" ] || [ $CONFIG_RTAC85U = "y" ] || [ $CONFIG_RTAC85P = "y" ] || [ $CONFIG_RTN800HP = "y" ] || [ $CONFIG_RTACRH26 = "y" ]; then
 choice 'Chip ID'	" MT7621 MT7621_ASIC_BOARD \
 	  		" MT7621
 define_bool MT7621_MP y
@@ -1580,7 +1584,7 @@ define_bool RALINK_DUAL_VPE_FUN y
 fi
 
 
-if [ $CONFIG_RTAC1200 = "y" ] || [ $CONFIG_RTN11PB1 = "y" ]; then
+if [ $CONFIG_RTAC1200 = "y" ]; then
 choice 'Chip ID'	" MT7628 MT7628_ASIC_BOARD \
 	  		" MT7628
 define_bool MT7628_MP y
@@ -1608,7 +1612,7 @@ define_bool P5_MAC_TO_NONE_MODE y
 define_bool P4_MAC_TO_NONE_MODE y
 fi
 
-if [ $CONFIG_RTAC51UP = "y" ] || [ $CONFIG_RTAC53 = "y" ];then
+if [ $CONFIG_RTAC51UP = "y" ];then
 
 choice 'Chip ID'	" MT7620 MT7620_ASIC_BOARD \
 	  		" MT7620
@@ -1657,7 +1661,7 @@ fi
 #########################################################################################3
 # MT7620/MT7621
 #########################################################################################3
-if [ "$CONFIG_RTN56UB1" = "y" ] || [ $CONFIG_RTAC1200GA1 = "y" ] || [ $CONFIG_RTAC1200GU = "y" ]; then
+if [ "$CONFIG_RTN56UB1" = "y" ] || [ $CONFIG_RTAC1200GA1 = "y" ] || [ $CONFIG_RTAC1200GU = "y" ] || [ $CONFIG_RPAC87 = "y" ] || [ $CONFIG_RTAC85U = "y" ] || [ $CONFIG_RTAC85P = "y" ] || [ $CONFIG_RTN800HP = "y" ] || [ $CONFIG_RTACRH26 = "y" ]; then
 define_bool MT7621_MP y
 choice 'Use GE1 or GE2' "GMAC1 MT7621_USE_GE1  \
 	                 GMAC2 MT7621_USE_GE2
@@ -1771,7 +1775,7 @@ choice 'Flash Size' "4M ON_BOARD_4M_FLASH_COMPONENT \
 		    " 4M
 fi
 
-if [ "$CONFIG_RTAC52U" = "y" ] ; then
+if [ "$CONFIG_RTAC52U" = "y" ]; then
 	if [ "$ON_BOARD_NAND_FLASH_COMPONENT" = "y" ]; then
 		choice 'U-Boot Stage' "Stage1 UBOOT_STAGE1 \
                                        Stage2 UBOOT_STAGE2 \
@@ -1784,10 +1788,15 @@ if [ "$CONFIG_RTAC52U" = "y" ] ; then
 	fi
 fi
 
-if [ "$CONFIG_RTN56UB1" == "y" ] || [ $CONFIG_RTAC1200GA1 = "y" ] || [ $CONFIG_RTAC1200GU = "y" ]; then
+if [ "$CONFIG_RTAC85U" = "y" ] || [ "$CONFIG_RTAC85P" = "y" ] || [ $CONFIG_RTACRH26 = "y" ]; then
+	define_bool DUAL_TRX y
+fi
+
+if [ "$CONFIG_RTN56UB1" == "y" ] || [ $CONFIG_RTAC1200GA1 = "y" ] || [ $CONFIG_RTAC1200GU = "y" ] || [ $CONFIG_RPAC87 = "y" ] || [ $CONFIG_RTAC85U = "y" ] || [ "$CONFIG_RTAC85P" = "y" ] || [ $CONFIG_RTN800HP = "y" ] || [ $CONFIG_RTACRH26 = "y" ]; then
 #-----------------------
 # MT7621 DRAM
 #-----------------------
+
 define_bool ON_BOARD_DDR3 y
 define_bool ON_BOARD_DDR_WIDTH_16 y
 define_bool ON_BOARD_16BIT_DRAM_BUS y
@@ -1858,7 +1867,7 @@ fi
 fi #DRAM
 
 
-if [ "$CONFIG_RTN56UB1" = "y" ] || [ $CONFIG_RTAC1200GA1 = "y" ] || [ $CONFIG_RTAC1200GU = "y" ] ; then
+if [ "$CONFIG_RTN56UB1" = "y" ] || [ $CONFIG_RTAC1200GA1 = "y" ] || [ $CONFIG_RTAC1200GU = "y" ] || [ $CONFIG_RPAC87 = "y" ] || [ $CONFIG_RTAC85U = "y" ] || [ "$CONFIG_RTAC85P" = "y" ]  || [ $CONFIG_RTN800HP = "y" ] || [ $CONFIG_RTACRH26 = "y" ]; then
 #-----------------------
 # MT7621 CPU Freq
 #-----------------------
@@ -1866,8 +1875,7 @@ choice 'CPU Frequency' " 880Mhz MT7621_CPU_880MHZ \
 						875Mhz MT7621_CPU_875MHZ \
 		   				800Mhz MT7621_CPU_800MHZ \
 						500Mhz MT7621_CPU_500MHZ \
-						50Mhz MT7621_CPU_50MHZ"
-						880Mhz
+						50Mhz MT7621_CPU_50MHZ" 880Mhz
 
 if [ "$MT7621_CPU_880MHZ" = "y" ]; then
     define_hex  MT7621_CPU_FREQUENCY    370
@@ -1897,7 +1905,7 @@ define_bool ON_BOARD_16BIT_DRAM_BUS y
 #-----------------------
 # MT7620 Option
 #-----------------------
-if [ "$CONFIG_RTAC1200" != "y" ] || [ $CONFIG_RTN11PB1 != "y" ] ; then
+if [ "$CONFIG_RTAC1200" != "y" ]  ; then
 define_bool PDMA_NEW y
 define_bool RX_SCATTER_GATTER_DMA y
 fi
@@ -1912,7 +1920,7 @@ fi
 
 if [ "$UBOOT_ROM" == "y" ]; then
 
-if [ "$CONFIG_RTN56UB1" != "y" ] && [ "$CONFIG_RTAC1200GA1" != "y" ] && [ "$CONFIG_RTAC1200GU" != "y" ] && [ "$CONFIG_RTAC1200" != "y" ]  && [ "$CONFIG_RPAC56" != "y" ] && [ $CONFIG_RTN11PB1 != "y" ]; then
+if [ "$CONFIG_RTN56UB1" != "y" ] && [ "$CONFIG_RTAC1200GA1" != "y" ] && [ "$CONFIG_RTAC1200GU" != "y" ] && [ "$CONFIG_RTAC1200" != "y" ]  && [ "$CONFIG_RPAC56" != "y" ] && [ "$CONFIG_RPAC87" != "y" ] && [ "$CONFIG_RTAC85U" != "y" ] && [ "$CONFIG_RTAC85P" != "y" ] && [ "$CONFIG_RTACRH26" != "y" ] || [ $CONFIG_RTN800HP = "y" ]; then
 choice 'CPU PLL source' "CONF CPLL_FROM_CONF
 			" CONF
 
@@ -1964,7 +1972,7 @@ fi
 fi
 comment ""
 
-if [ "$CONFIG_RTN56UB1" = "y" ] || [ "$CONFIG_RTAC1200GA1" = "y" ] || [ "$CONFIG_RTAC1200GU" = "y" ] ; then
+if [ "$CONFIG_RTN56UB1" = "y" ] || [ "$CONFIG_RTAC1200GA1" = "y" ] || [ "$CONFIG_RTAC1200GU" = "y" ] || [ $CONFIG_RPAC87 = "y" ] || [ $CONFIG_RTAC85U = "y" ] || [ $CONFIG_RTAC85P = "y" ]  || [ $CONFIG_RTN800HP = "y" ] || [ "$CONFIG_RTACRH26" = "y" ]; then
 #-------------------------------------
 # MT7621 option
 #-------------------------------------
@@ -2056,13 +2064,13 @@ fi
 #-----------------------
 # Other Option
 #-----------------------
-if [ "$CONFIG_RTAC52U" = "y" ] || [ "$CONFIG_RTAC51U" = "y" ] || [ "$CONFIG_RTAC51UP" = "y" ] || [ "$CONFIG_RTAC53" = "y" ] || [ "$CONFIG_RTN54U" = "y" ] || [ "$CONFIG_RTAC1200HP" = "y"] || [ "$CONFIG_RTN56UB1" = "y" ]  || [ "$CONFIG_RTAC1200GA1" = "y" ] || [ "$CONFIG_RTAC1200GU" = "y" ] || [ "$CONFIG_RTAC54U" = "y" ] ; then
+if [ "$CONFIG_RTAC52U" = "y" ] || [ "$CONFIG_RTAC51U" = "y" ] || [ "$CONFIG_RTAC51UP" = "y" ] || [ "$CONFIG_RTN54U" = "y" ] || [ "$CONFIG_RTAC1200HP" = "y" ] || [ "$CONFIG_RTN56UB1" = "y" ]  || [ "$CONFIG_RTAC1200GA1" = "y" ] || [ "$CONFIG_RTAC1200GU" = "y" ] || [ "$CONFIG_RTAC54U" = "y" ]  || [ $CONFIG_RPAC87 = "y" ] || [ $CONFIG_RTAC85U = "y" ] || [ $CONFIG_RTAC85P = "y" ]  || [ "$CONFIG_RTACRH26" = "y" ] || [ $CONFIG_RTN800HP = "y" ]; then
 choice 'ALL_LED_OFF GPIO' "N/A ALL_LED_OFF_NONE \
 			   RXD(GPIO_NR_10) ALL_LED_OFF_RXD_GPIONR10 \
 			  "
 fi
 
-if [ "$CONFIG_RTAC1200" = "y" ] || [ $CONFIG_RTN11PB1 = "y" ] ; then
+if [ "$CONFIG_RTAC1200" = "y" ] ; then
 choice 'ALL_LED_OFF GPIO' "N/A ALL_LED_OFF_NONE \
 			   RXD(GPIO_NR_4) ALL_LED_OFF_RXD_GPIONR4 \
 			  "

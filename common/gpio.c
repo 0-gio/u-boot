@@ -12,7 +12,7 @@
 
 #define ARRAY_SIZE(x)		(sizeof(x) / sizeof((x)[0]))
 #if defined (MT7620_MP)
-#if defined(ASUS_RTN14U) || defined(ASUS_RTAC52U) || defined(ASUS_RTAC51U) || defined(ASUS_RTAC51UP) || defined(ASUS_RTAC53) || defined(ASUS_RTN11P) || defined(ASUS_RTN54U)
+#if defined(ASUS_RTN14U) || defined(ASUS_RTAC52U) || defined(ASUS_RTAC51U) || defined(ASUS_RTAC51UP) || defined(ASUS_RTN11P) || defined(ASUS_RTN54U)
  //asm/rt2880/rt_mmap.h
 #define SYSCTR_ADDR	0xB0000000  //RALINK_SYSCTL_BASE
 #define IRQ_ADDR 	0xB0000200  //RALINK_INTCL_BASE   
@@ -40,7 +40,7 @@
 
 
 #elif defined (MT7621_MP)
-#if defined (ASUS_RPAC56) || defined(ASUS_RTAC1200GA1) || defined(ASUS_RTAC1200GU)
+#if defined (ASUS_RPAC56) || defined(ASUS_RTAC1200GA1) || defined(ASUS_RTAC1200GU) || defined (ASUS_RPAC87) || defined (ASUS_RTAC85U) || defined (ASUS_RTAC85P) || defined (ASUS_RTN800HP) || defined (ASUS_RTACRH26)
 //MT7621
 //asm/rt2880/rt_mmap.h
 #define SYSCTR_ADDR	0xBE000000   //RALINK_SYSCTL_BASE
@@ -66,7 +66,7 @@
 
 
 #elif defined (MT7628_MP)
-#if defined(ASUS_RTAC1200) || defined(ASUS_RTN11PB1)
+#if defined(ASUS_RTAC1200)
 //asm/rt2880/rt_mmap.h
 #define SYSCTR_ADDR	0xB0000000  
 #define IRQ_ADDR 	0xB0000200
@@ -93,7 +93,7 @@
 #define RALINK_GPIOMODE_PWM1		0x40000000
 #else
 #error Invalid Product!!
-#endif //#if defined(ASUS_RTAC1200) || defined(ASUS_RTN11PB1)
+#endif //#if defined(ASUS_RTAC1200)
 
 #else
 #error Invalid Product!!
@@ -325,7 +325,6 @@ int set_gpio_dir(unsigned short gpio_nr, unsigned short gpio_dir)
 	int shift;
 	unsigned int mask, val;
 	unsigned int reg;
-	int gpio2 = 0;
 
 	if (!is_valid_gpio_nr(gpio_nr))
 		return -1;
@@ -472,35 +471,7 @@ int set_gpio_dir(unsigned short gpio_nr, unsigned short gpio_dir)
 	} else if (gpio_nr == 38) {
 		/* WDT */
 		shift = 14; //0x4000  100000000000000
-	}
-#if defined(ASUS_RTN11PB1)
-	else if (gpio_nr == 39) {
-		/* P4_LED_AN */
-		mask = 3;
-		gpio2 = 1;
-		shift = 10; 
-	} else if (gpio_nr == 40) {
-		/* P3_LED_AN */
-		mask = 3;
-		gpio2 = 1;
-		shift = 8; 
-	} else if (gpio_nr == 41) {
-		/* P2_LED_AN */
-		mask = 3;
-		gpio2 = 1;
-		shift = 6; 
-	} else if (gpio_nr == 42) {
-		/* P1_LED_AN */
-		mask = 3;
-		gpio2 = 1;
-		shift = 4; 
-	} else if (gpio_nr == 43) {
-		/* P0_LED_AN */
-		gpio2 = 1;
-		shift = 2;  
-	}
-#else
-	else if (gpio_nr == 39) {
+	} else if (gpio_nr == 39) {
 		/* P4_LED_AN */
 		//shift = 18; 
 	} else if (gpio_nr == 40) {
@@ -515,9 +486,7 @@ int set_gpio_dir(unsigned short gpio_nr, unsigned short gpio_dir)
 	} else if (gpio_nr == 43) {
 		/* P0_LED_AN */
 		//shift = 18;  
-	}
-#endif
-	else if (gpio_nr == 44) {
+	} else if (gpio_nr == 44) {
 		/* WLED_AN */
 		shift = 22; //0x400000  10000000000000000000000
 	} else if (gpio_nr >= 45 && gpio_nr <= 46) {
@@ -526,19 +495,12 @@ int set_gpio_dir(unsigned short gpio_nr, unsigned short gpio_dir)
 	}
 #endif	
 	if (shift >= 0) {
-		unsigned long old = 0, new;
-		unsigned int used_gpiomode_reg = RT2880_GPIOMODE_REG;
+		unsigned long old = ra_inl(RT2880_GPIOMODE_REG), new;
 
-		if (gpio2)
-			used_gpiomode_reg = RT2880_GPIO2MODE_REG;
-
-		old = ra_inl(used_gpiomode_reg);
-
-		ra_and(used_gpiomode_reg, ~(mask << shift));
+		ra_and(RT2880_GPIOMODE_REG, ~(mask << shift));
 		if (val)
-			ra_or(used_gpiomode_reg, val << shift);
-
-		if (old != (new = ra_inl(used_gpiomode_reg))) {
+			ra_or(RT2880_GPIOMODE_REG, val << shift);
+		if (old != (new = ra_inl(RT2880_GPIOMODE_REG))) {
 			debug("GPIO#%d updated GPIOMODE register: %08lx -> %08lx\n",
 				gpio_nr, old, new);
 		}
@@ -638,7 +600,7 @@ void led_init(void)
 	ra_or(PRGIO_ADDR+0x9c, 1); // set LED as output
 	ra_or(PRGIO_ADDR+0x98, 0x0); // turn on LED
 #elif defined(ASUS_RTAC52U)
-	int i, led[] = { PWR_LED, WIFI_2G_LED, WAN_LED, n, USB_LED };
+	int i, led[] = { PWR_LED, WIFI_2G_LED, WAN_LED, LAN_LED, USB_LED };
 
 	for (i = 0; i < ARRAY_SIZE(led); ++i) {
 		mtk7620_set_gpio_dir(led[i], 0);	/* Set LED as output */
@@ -651,7 +613,7 @@ void led_init(void)
 		mtk7620_set_gpio_dir(led[i], 0);	/* Set LED as output */
 		mtk7620_set_gpio_pin(led[i], 0);	/* turn on LED */
 	}
-#elif defined(ASUS_RTAC51UP) || defined(ASUS_RTAC53)
+#elif defined(ASUS_RTAC51UP)
 	int i, led[] = { PWR_LED, WIFI_2G_LED, USB_LED };
 
 	for (i = 0; i < ARRAY_SIZE(led); ++i) {
@@ -679,17 +641,6 @@ void led_init(void)
 		mtk7621_set_gpio_dir(led[i], 0);	/* Set LED as output */
 		mtk7621_set_gpio_pin(led[i], 0);	/* turn on LED */
 	}
-#elif defined(ASUS_RTN11PB1)	
-	int i, led[] = { PWR_LED, WIFI_2G_LED, WAN_LED, LAN_LED };
-
-	for (i = 0; i < ARRAY_SIZE(led); ++i) {
-			set_gpio_dir(led[i], 0);	/* Set LED as output */
-			//if (led[i] == PWR_LED)
-			//	set_gpio_pin(led[i], 0);	/* turn on LED */
-			//else
-			//	set_gpio_pin(led[i], 1);	/* turn off LED */
-		
-	}
 #elif defined(ASUS_RTAC1200GU)	
 	int i, led[] = { PWR_LED, WIFI_2G_LED, WAN_LED, LAN_LED, USB_LED ,WIFI_5G_LED};
 
@@ -713,6 +664,35 @@ void led_init(void)
 	for (i = 0; i < ARRAY_SIZE(led); ++i) {
 		mtk7621_set_gpio_dir(led[i], 0);	/* Set LED as output */
 		//mtk7621_set_gpio_pin(led[i], 1);	/* turn on LED */
+	}
+#elif defined(ASUS_RPAC87)
+	int i, led[] = { PWR_LED, WIFI_2G_LED1, WIFI_2G_LED2, WIFI_2G_LED3, WIFI_2G_LED4, 
+					WIFI_5G_LED1, WIFI_5G_LED2, WIFI_5G_LED3, WIFI_5G_LED4};
+
+	for (i = 0; i < ARRAY_SIZE(led); ++i) {
+		mtk7621_set_gpio_dir(led[i], 0);	/* Set LED as output */
+		//mtk7621_set_gpio_pin(led[i], 1);	/* turn on LED */
+	}
+#elif defined(ASUS_RTAC85U)
+	int i, led[] = { PWR_LED, WIFI_2G_LED, WAN_LED, LAN_LED, USB_LED, WIFI_5G_LED, WPS_LED };
+
+	for (i = 0; i < ARRAY_SIZE(led); ++i) {
+		mtk7621_set_gpio_dir(led[i], 0);	/* Set LED as output */
+		mtk7621_set_gpio_pin(led[i], 1);
+	}
+#elif defined(ASUS_RTAC85P) || defined (ASUS_RTACRH26)
+	int i, led[] = { PWR_LED, WIFI_2G_LED, WIFI_5G_LED };
+
+	for (i = 0; i < ARRAY_SIZE(led); ++i) {
+		mtk7621_set_gpio_dir(led[i], 0);	/* Set LED as output */
+		mtk7621_set_gpio_pin(led[i], 1);
+	}
+#elif defined(ASUS_RTN800HP)
+	int i, led[] = { PWR_LED, WIFI_2G_LED, WAN_LED };
+
+	for (i = 0; i < ARRAY_SIZE(led); ++i) {
+		mtk7621_set_gpio_dir(led[i], 0);	/* Set LED as output */
+		mtk7621_set_gpio_pin(led[i], 1);
 	}
 #else
 #error Invalid Product!!
@@ -747,33 +727,40 @@ void led_all_on(){
 		mtk7621_set_gpio_pin(led[i], 1);	/* turn on LED */
 	}
 }
-#elif defined(ASUS_RTN11PB1)
+#elif defined(ASUS_RPAC87)
 void led_all_off(){
-	int i, led[] = { PWR_LED, WIFI_2G_LED, WAN_LED, LAN_LED };
+	int i, led[] = { PWR_LED, WIFI_2G_LED1, WIFI_2G_LED2, WIFI_2G_LED3, WIFI_2G_LED4, 
+					WIFI_5G_LED1, WIFI_5G_LED2, WIFI_5G_LED3, WIFI_5G_LED4};
 
 	for (i = 0; i < ARRAY_SIZE(led); ++i) {
-			set_gpio_pin(led[i], 1);	/* turn off ALL LED */
-		
+		mtk7621_set_gpio_pin(led[i], 1);	/* turn off LED */
 	}
 }
+
 void led_all_on(){
-	int i, led[] = { PWR_LED, WIFI_2G_LED, WAN_LED, LAN_LED };
+	int i, led[] = { PWR_LED, WIFI_2G_LED1, WIFI_2G_LED2, WIFI_2G_LED3, WIFI_2G_LED4, 
+					WIFI_5G_LED1, WIFI_5G_LED2, WIFI_5G_LED3, WIFI_5G_LED4};
 
 	for (i = 0; i < ARRAY_SIZE(led); ++i) {
-			if (led[i] != PWR_LED)
-				set_gpio_pin(led[i], 0);	/* turn on WiFi WAN LAN LED */
-			else
-				set_gpio_pin(led[i], 1);	/* turn off power LED */
-		
+		mtk7621_set_gpio_pin(led[i], 0);	/* turn on LED */
 	}
 }
 
-void led_power_on(){
-	int i, led[] = { PWR_LED, WIFI_2G_LED, WAN_LED, LAN_LED };
+void wifi_led_all_off(){
+	int i, led[] = { WIFI_2G_LED1, WIFI_2G_LED2, WIFI_2G_LED3, WIFI_2G_LED4, 
+					WIFI_5G_LED1, WIFI_5G_LED2, WIFI_5G_LED3, WIFI_5G_LED4};
 
 	for (i = 0; i < ARRAY_SIZE(led); ++i) {
-			if (led[i] == PWR_LED)
-				set_gpio_pin(led[i], 0);	/* turn on power LED */
+		mtk7621_set_gpio_pin(led[i], 1);	/* turn off LED */
+	}
+}
+
+void wifi_led_all_on(){
+	int i, led[] = {WIFI_2G_LED1, WIFI_2G_LED2, WIFI_2G_LED3, WIFI_2G_LED4, 
+					WIFI_5G_LED1, WIFI_5G_LED2, WIFI_5G_LED3, WIFI_5G_LED4};
+
+	for (i = 0; i < ARRAY_SIZE(led); ++i) {
+		mtk7621_set_gpio_pin(led[i], 0);	/* turn on LED */
 	}
 }
 
@@ -815,12 +802,6 @@ extern const char *model;
 	printf("ASUS %s gpio init : wps / reset pin\n", model);
 	mtk7620_set_gpio_dir(WPS_BTN, 1);
 	mtk7620_set_gpio_dir(RST_BTN, 1);
-#elif defined(ASUS_RTAC53)
-	printf("ASUS %s gpio init : wps / reset pin / reset switch pin\n", model);
-	mtk7620_set_gpio_dir(WPS_BTN, 1);
-	mtk7620_set_gpio_dir(RST_BTN, 1);
-	mtk7620_set_gpio_dir(RESET_SWITCH, 0);
-	mtk7620_set_gpio_pin(RESET_SWITCH, 1); /* Pull high */
 #elif defined(ASUS_RTN54U)
 	printf("ASUS %s gpio init : wps / reset pin\n", model);
 	mtk7620_set_gpio_dir(WPS_BTN, 1);
@@ -828,9 +809,6 @@ extern const char *model;
 #elif defined(ASUS_RTN11P)
 	printf("ASUS %s gpio init : reset pin\n", model);
 	mtk7620_set_gpio_dir(RST_BTN, 1);
-#elif defined(ASUS_RTN11PB1)
-	printf("ASUS %s gpio init : reset pin\n", model);
-	set_gpio_dir(RST_BTN, 1);
 #elif defined(ASUS_RPAC56)
 	printf("ASUS %s gpio init : wps / reset pin\n", model);
 	mtk7621_set_gpio_dir(WPS_BTN, 1);
@@ -844,6 +822,22 @@ extern const char *model;
 	mtk7621_set_gpio_dir(WPS_BTN, 1);
 	mtk7621_set_gpio_dir(RST_BTN, 1);
 #elif defined(ASUS_RTAC1200GU)
+	printf("ASUS %s gpio init : wps / reset pin\n", model);
+	mtk7621_set_gpio_dir(WPS_BTN, 1);
+	mtk7621_set_gpio_dir(RST_BTN, 1);
+#elif defined(ASUS_RPAC87)
+	printf("ASUS %s gpio init : wps / reset pin\n", model);
+	mtk7621_set_gpio_dir(WPS_BTN, 1);
+	mtk7621_set_gpio_dir(RST_BTN, 1);
+#elif defined(ASUS_RTAC85U)
+	printf("ASUS %s gpio init : wps / reset pin\n", model);
+	mtk7621_set_gpio_dir(WPS_BTN, 1);
+	mtk7621_set_gpio_dir(RST_BTN, 1);
+#elif defined(ASUS_RTAC85P) || defined (ASUS_RTACRH26)
+	printf("ASUS %s gpio init : wps / reset pin\n", model);
+	mtk7621_set_gpio_dir(WPS_BTN, 1);
+	mtk7621_set_gpio_dir(RST_BTN, 1);
+#elif defined(ASUS_RTN800HP)
 	printf("ASUS %s gpio init : wps / reset pin\n", model);
 	mtk7621_set_gpio_dir(WPS_BTN, 1);
 	mtk7621_set_gpio_dir(RST_BTN, 1);
@@ -896,13 +890,16 @@ void PWR_LEDON(void)
 	mtk7620_set_gpio_pin(WIFI_2G_LED, 0);
 	mtk7620_set_gpio_pin(WAN_LED, 0);
 	mtk7620_set_gpio_pin(LAN_LED, 0);
-#else	
+#else
 #if defined(MT7620_MP)	
 	mtk7620_set_gpio_pin(PWR_LED, 0);
 #elif defined(MT7621_MP) //MT7621
 	#if defined(ASUS_RPAC56)
 	mtk7621_set_gpio_dir(PWR_LED_ORANGE, 0);
 	mtk7621_set_gpio_pin(PWR_LED_ORANGE, 1);
+	/*#elif defined(ASUS_RPAC87)
+	mtk7621_set_gpio_dir(PWR_LED_ORANGE, 0);
+	mtk7621_set_gpio_pin(PWR_LED_ORANGE, 1);*/
 	#else
 	mtk7621_set_gpio_pin(PWR_LED, 0);
 	#endif
@@ -924,7 +921,7 @@ void LEDON(void)
 	mtk7620_set_gpio_pin(PWR_LED, 0);
 	mtk7620_set_gpio_pin(USB_LED, 0);
 	mtk7620_set_gpio_pin(WIFI_2G_LED, 0);
-#elif defined(ASUS_RTAC51UP) || defined(ASUS_RTAC53)
+#elif defined(ASUS_RTAC51UP)
 	mtk7620_set_gpio_pin(PWR_LED, 0);
 	mtk7620_set_gpio_pin(USB_LED, 0);
 	mtk7620_set_gpio_pin(WIFI_2G_LED, 0);
@@ -936,11 +933,6 @@ void LEDON(void)
 	mtk7620_set_gpio_pin(WIFI_2G_LED, 0);
 	mtk7620_set_gpio_pin(WAN_LED, 0);
 	mtk7620_set_gpio_pin(LAN_LED, 0);
-#elif defined(ASUS_RTN11PB1)
-	set_gpio_pin(PWR_LED, 0);	
-	set_gpio_pin(WIFI_2G_LED, 0);
-	set_gpio_pin(WAN_LED, 0);
-	set_gpio_pin(LAN_LED, 0);	
 #elif defined(ASUS_RTAC1200)
 	set_gpio_pin(PWR_LED, 0);
 	set_gpio_pin(USB_LED, 1);
@@ -968,6 +960,32 @@ void LEDON(void)
 	mtk7621_set_gpio_pin(USB_LED, 0);
 	mtk7621_set_gpio_pin(WIFI_2G_LED, 0);
 	mtk7621_set_gpio_pin(WIFI_5G_LED, 0);
+#elif defined(ASUS_RPAC87)
+	mtk7621_set_gpio_pin(PWR_LED, 0);
+	mtk7621_set_gpio_pin(WIFI_2G_LED1, 0);
+	mtk7621_set_gpio_pin(WIFI_2G_LED2, 0);
+	mtk7621_set_gpio_pin(WIFI_2G_LED3, 0);
+	mtk7621_set_gpio_pin(WIFI_2G_LED4, 0);
+	mtk7621_set_gpio_pin(WIFI_5G_LED1, 0);
+	mtk7621_set_gpio_pin(WIFI_5G_LED2, 0);
+	mtk7621_set_gpio_pin(WIFI_5G_LED3, 0);
+	mtk7621_set_gpio_pin(WIFI_5G_LED4, 0);
+#elif defined(ASUS_RTAC85U)
+	mtk7621_set_gpio_pin(PWR_LED, 0);
+	mtk7621_set_gpio_pin(WAN_LED, 0);
+	mtk7621_set_gpio_pin(LAN_LED, 0);
+	mtk7621_set_gpio_pin(USB_LED, 0);
+	mtk7621_set_gpio_pin(WIFI_2G_LED, 0);
+	mtk7621_set_gpio_pin(WIFI_5G_LED, 0);
+	mtk7621_set_gpio_pin(WPS_LED, 0);
+#elif defined(ASUS_RTAC85P)  || defined (ASUS_RTACRH26)
+	mtk7621_set_gpio_pin(PWR_LED, 0);
+	mtk7621_set_gpio_pin(WIFI_2G_LED, 0);
+	mtk7621_set_gpio_pin(WIFI_5G_LED, 0);
+#elif defined(ASUS_RTN800HP)
+	mtk7621_set_gpio_pin(PWR_LED, 0);
+	mtk7621_set_gpio_pin(WAN_LED, 0);
+	mtk7621_set_gpio_pin(WIFI_2G_LED, 0);
 #else
 #error Invalid product
 #endif
@@ -985,7 +1003,7 @@ void LEDOFF(void)
 	mtk7620_set_gpio_pin(PWR_LED, 1);
 	mtk7620_set_gpio_pin(USB_LED, 1);
 	mtk7620_set_gpio_pin(WIFI_2G_LED, 1);
-#elif defined(ASUS_RTAC51UP) || defined(ASUS_RTAC53)
+#elif defined(ASUS_RTAC51UP)
 	mtk7620_set_gpio_pin(PWR_LED, 1);
 	mtk7620_set_gpio_pin(USB_LED, 1);
 	mtk7620_set_gpio_pin(WIFI_2G_LED, 1);
@@ -997,11 +1015,6 @@ void LEDOFF(void)
 	mtk7620_set_gpio_pin(WIFI_2G_LED, 1);
 	mtk7620_set_gpio_pin(WAN_LED, 1);
 	mtk7620_set_gpio_pin(LAN_LED, 1);
-#elif defined(ASUS_RTN11PB1)
-	set_gpio_pin(PWR_LED, 1);
-	//set_gpio_pin(WIFI_2G_LED, 1);
-	//set_gpio_pin(WAN_LED, 1);
-	//set_gpio_pin(LAN_LED, 1);	
 #elif defined(ASUS_RTAC1200)
 	set_gpio_pin(PWR_LED, 1);
 	set_gpio_pin(USB_LED, 0);
@@ -1029,6 +1042,32 @@ void LEDOFF(void)
 	mtk7621_set_gpio_pin(USB_LED, 1);
 	mtk7621_set_gpio_pin(WIFI_2G_LED, 1);
 	mtk7621_set_gpio_pin(WIFI_5G_LED, 1);
+#elif defined(ASUS_RPAC87)
+	mtk7621_set_gpio_pin(PWR_LED, 1);
+	mtk7621_set_gpio_pin(WIFI_2G_LED1, 1);
+	mtk7621_set_gpio_pin(WIFI_2G_LED2, 1);
+	mtk7621_set_gpio_pin(WIFI_2G_LED3, 1);
+	mtk7621_set_gpio_pin(WIFI_2G_LED4, 1);
+	mtk7621_set_gpio_pin(WIFI_5G_LED1, 1);
+	mtk7621_set_gpio_pin(WIFI_5G_LED2, 1);
+	mtk7621_set_gpio_pin(WIFI_5G_LED3, 1);
+	mtk7621_set_gpio_pin(WIFI_5G_LED4, 1);
+#elif defined(ASUS_RTAC85U)
+	mtk7621_set_gpio_pin(PWR_LED, 1);
+	mtk7621_set_gpio_pin(WAN_LED, 1);
+	mtk7621_set_gpio_pin(LAN_LED, 1);
+	mtk7621_set_gpio_pin(USB_LED, 1);
+	mtk7621_set_gpio_pin(WIFI_2G_LED, 1);
+	mtk7621_set_gpio_pin(WIFI_5G_LED, 1);
+	mtk7621_set_gpio_pin(WPS_LED, 1);
+#elif defined(ASUS_RTAC85P) || defined (ASUS_RTACRH26)
+	mtk7621_set_gpio_pin(PWR_LED, 1);
+	mtk7621_set_gpio_pin(WIFI_2G_LED, 1);
+	mtk7621_set_gpio_pin(WIFI_5G_LED, 1);
+#elif defined(ASUS_RTN800HP)
+	mtk7621_set_gpio_pin(PWR_LED, 1);
+	mtk7621_set_gpio_pin(WAN_LED, 1);
+	mtk7621_set_gpio_pin(WIFI_2G_LED, 1);
 #else
 #error Invalid product
 #endif
@@ -1057,3 +1096,16 @@ void ALL_LEDOFF(void)
 #endif
 }
 #endif //#if defined(ALL_LED_OFF)
+
+void flash_led_once(void)
+{
+#if defined(ASUS_RTAC85U)
+	int i, led[] = { LAN_LED, WAN_LED };
+
+	for (i = 0; i < ARRAY_SIZE(led); ++i)
+		mtk7621_set_gpio_pin(led[i], 0);	/* turn on LED */
+	udelay(500000);
+	for (i = 0; i < ARRAY_SIZE(led); ++i)
+		mtk7621_set_gpio_pin(led[i], 1);	/* turn off LED */
+#endif
+}
