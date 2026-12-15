@@ -1,3 +1,5 @@
+#ifndef _MALLOC_H_
+#define _MALLOC_H_
 /*
   A version of malloc/free/realloc written by Doug Lea and released to the
   public domain.  Send questions/comments/complaints/performance data
@@ -196,7 +198,7 @@
   MORECORE_FAILURE          (default: -1)
      The value returned upon failure of MORECORE.
   MORECORE_CLEARS           (default 1)
-     true (1) if the routine mapped to MORECORE zeroes out memory (which
+     True (1) if the routine mapped to MORECORE zeroes out memory (which
      holds for sbrk).
   DEFAULT_TRIM_THRESHOLD
   DEFAULT_TOP_PAD
@@ -216,8 +218,7 @@
 */
 
 
-#ifndef __MALLOC_H__
-#define __MALLOC_H__
+
 
 /* Preliminaries */
 
@@ -284,6 +285,14 @@ extern "C" {
     detail the assumptions and invariants underlying the algorithms.
 
 */
+
+#ifdef DEBUG
+/* #include <assert.h> */
+#define assert(x) ((void)0)
+#else
+#define assert(x) ((void)0)
+#endif
+
 
 /*
   INTERNAL_SIZE_T is the word-size used for internal bookkeeping
@@ -487,7 +496,7 @@ do {                                                                          \
 ***/
 #undef	HAVE_MREMAP	/* Not available for U-Boot */
 
-#ifdef HAVE_MMAP
+#if HAVE_MMAP
 
 #include <unistd.h>
 #include <fcntl.h>
@@ -587,7 +596,7 @@ do {                                                                          \
 
 /* #define HAVE_USR_INCLUDE_MALLOC_H */
 
-#ifdef HAVE_USR_INCLUDE_MALLOC_H
+#if HAVE_USR_INCLUDE_MALLOC_H
 #include "/usr/include/malloc.h"
 #else
 
@@ -754,7 +763,7 @@ struct mallinfo {
 
 
 #ifndef DEFAULT_MMAP_MAX
-#ifdef HAVE_MMAP
+#if HAVE_MMAP
 #define DEFAULT_MMAP_MAX       (64)
 #else
 #define DEFAULT_MMAP_MAX       (0)
@@ -872,49 +881,33 @@ extern Void_t*     sbrk();
 
 #else
 
-#if CONFIG_IS_ENABLED(SYS_MALLOC_SIMPLE)
-#define malloc malloc_simple
-#define realloc realloc_simple
-#define memalign memalign_simple
-static inline void free(void *ptr) {}
-void *calloc(size_t nmemb, size_t size);
-void *memalign_simple(size_t alignment, size_t bytes);
-void *realloc_simple(void *ptr, size_t size);
-#else
-
-# ifdef USE_DL_PREFIX
-# define cALLOc		dlcalloc
-# define fREe		dlfree
-# define mALLOc		dlmalloc
-# define mEMALIGn	dlmemalign
-# define rEALLOc		dlrealloc
-# define vALLOc		dlvalloc
-# define pvALLOc		dlpvalloc
-# define mALLINFo	dlmallinfo
-# define mALLOPt		dlmallopt
-# else /* USE_DL_PREFIX */
-# define cALLOc		calloc
-# define fREe		free
-# define mALLOc		malloc
-# define mEMALIGn	memalign
-# define rEALLOc		realloc
-# define vALLOc		valloc
-# define pvALLOc		pvalloc
-# define mALLINFo	mallinfo
-# define mALLOPt		mallopt
-# endif /* USE_DL_PREFIX */
+#ifdef USE_DL_PREFIX
+#define cALLOc		dlcalloc
+#define fREe		dlfree
+#define mALLOc		dlmalloc
+#define mEMALIGn	dlmemalign
+#define rEALLOc		dlrealloc
+#define vALLOc		dlvalloc
+#define pvALLOc		dlpvalloc
+#define mALLINFo	dlmallinfo
+#define mALLOPt		dlmallopt
+#else /* USE_DL_PREFIX */
+#define cALLOc		calloc
+#define fREe		free
+#define mALLOc		malloc
+#define mEMALIGn	memalign
+#define rEALLOc		realloc
+#define vALLOc		valloc
+#define pvALLOc		pvalloc
+#define mALLINFo	mallinfo
+#define mALLOPt		mallopt
+#endif /* USE_DL_PREFIX */
 
 #endif
 
-/* Set up pre-relocation malloc() ready for use */
-int initf_malloc(void);
-
 /* Public routines */
 
-/* Simple versions which can be used when space is tight */
-void *malloc_simple(size_t size);
-
-# if __STD_C
+#if __STD_C
 
 Void_t* mALLOc(size_t);
 void    fREe(Void_t*);
@@ -929,7 +922,7 @@ size_t  malloc_usable_size(Void_t*);
 void    malloc_stats(void);
 int     mALLOPt(int, int);
 struct mallinfo mALLINFo(void);
-# else
+#else
 Void_t* mALLOc();
 void    fREe();
 Void_t* rEALLOc();
@@ -943,20 +936,10 @@ size_t  malloc_usable_size();
 void    malloc_stats();
 int     mALLOPt();
 struct mallinfo mALLINFo();
-# endif
 #endif
 
-/*
- * Begin and End of memory area for malloc(), and current "brk"
- */
-extern ulong mem_malloc_start;
-extern ulong mem_malloc_end;
-extern ulong mem_malloc_brk;
-
-void mem_malloc_init(ulong start, ulong size);
 
 #ifdef __cplusplus
 };  /* end of extern "C" */
 #endif
-
-#endif /* __MALLOC_H__ */
+#endif	/* !_MALLOC_H_ */
