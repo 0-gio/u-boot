@@ -216,9 +216,9 @@
 */
 
 
+#ifndef __MALLOC_H__
+#define __MALLOC_H__
 
-#ifndef MALLOC_H
-#define MALLOC_H
 /* Preliminaries */
 
 #ifndef __STD_C
@@ -831,7 +831,7 @@ Void_t *(*__morecore)() = __default_morecore_init;
 
 #define MORECORE (*__morecore)
 #define MORECORE_FAILURE 0
-#define MORECORE_CLEARS 1
+#define MORECORE_CLEARS 0
 
 #else /* INTERNAL_LINUX_C_LIB */
 
@@ -850,7 +850,7 @@ extern Void_t*     sbrk();
 #endif
 
 #ifndef MORECORE_CLEARS
-#define MORECORE_CLEARS 1
+#define MORECORE_CLEARS 0
 #endif
 
 #endif /* INTERNAL_LINUX_C_LIB */
@@ -937,8 +937,17 @@ int     mALLOPt();
 struct mallinfo mALLINFo();
 #endif
 
+/*
+ * Begin and End of memory area for malloc(), and current "brk"
+ */
+extern ulong mem_malloc_start;
+extern ulong mem_malloc_end;
+extern ulong mem_malloc_brk;
+
+void mem_malloc_init(ulong start, ulong size);
 
 #ifdef __cplusplus
 };  /* end of extern "C" */
 #endif
-#endif  /* MALLOC_H */
+
+#endif /* __MALLOC_H__ */

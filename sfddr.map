@@ -1,0 +1,420 @@
+
+Allocating common symbols
+Common symbol       size              file
+
+monitor_flash_len   0x4               /home/dev/newUI_vr200v/lantiq/build_dir/linux-ltqcpe_AC750/u-boot-2010.06/board/vr9/sfddr_board.o
+___strtok           0x4               /home/dev/newUI_vr200v/lantiq/build_dir/linux-ltqcpe_AC750/u-boot-2010.06/lib/string.o
+ddrsize             0x4               /home/dev/newUI_vr200v/lantiq/build_dir/linux-ltqcpe_AC750/u-boot-2010.06/board/vr9/tune_ddr.o
+mode                0x1               /home/dev/newUI_vr200v/lantiq/build_dir/linux-ltqcpe_AC750/u-boot-2010.06/board/vr9/tune_ddr.o
+chipid              0x4               /home/dev/newUI_vr200v/lantiq/build_dir/linux-ltqcpe_AC750/u-boot-2010.06/board/vr9/tune_ddr.o
+d_pattern           0x20              /home/dev/newUI_vr200v/lantiq/build_dir/linux-ltqcpe_AC750/u-boot-2010.06/board/vr9/tune_ddr.o
+b_pattern           0x4               /home/dev/newUI_vr200v/lantiq/build_dir/linux-ltqcpe_AC750/u-boot-2010.06/board/vr9/tune_ddr.o
+_ctype              0x1               /home/dev/newUI_vr200v/lantiq/build_dir/linux-ltqcpe_AC750/u-boot-2010.06/lib/string.o
+w_pattern           0x8               /home/dev/newUI_vr200v/lantiq/build_dir/linux-ltqcpe_AC750/u-boot-2010.06/board/vr9/tune_ddr.o
+
+Discarded input sections
+
+ .reginfo       0x0000000000000000        0x0 /home/dev/newUI_vr200v/lantiq/build_dir/linux-ltqcpe_AC750/u-boot-2010.06/board/vr9/sfddr_board.o
+ .reginfo       0x0000000000000000        0x0 /home/dev/newUI_vr200v/lantiq/build_dir/linux-ltqcpe_AC750/u-boot-2010.06/board/vr9/tune_ddr.o
+ .reginfo       0x0000000000000000        0x0 /home/dev/newUI_vr200v/lantiq/build_dir/linux-ltqcpe_AC750/u-boot-2010.06/board/vr9/lowlevel_init.o
+ .reginfo       0x0000000000000000        0x0 /home/dev/newUI_vr200v/lantiq/build_dir/linux-ltqcpe_AC750/u-boot-2010.06/lib/string.o
+ .reginfo       0x0000000000000000        0x0 /home/dev/newUI_vr200v/lantiq/build_dir/linux-ltqcpe_AC750/u-boot-2010.06/lib/crc32.o
+ .reginfo       0x0000000000000000        0x0 /home/dev/newUI_vr200v/lantiq/build_dir/linux-ltqcpe_AC750/u-boot-2010.06/arch/mips/cpu/vr9/clock.o
+ .reginfo       0x0000000000000000        0x0 /home/dev/newUI_vr200v/lantiq/build_dir/linux-ltqcpe_AC750/u-boot-2010.06/drivers/serial/lq_asc.o
+ .reginfo       0x0000000000000000        0x0 /home/dev/newUI_vr200v/lantiq/build_dir/linux-ltqcpe_AC750/u-boot-2010.06/arch/mips/lib/time.o
+ .reginfo       0x0000000000000000        0x0 /home/dev/newUI_vr200v/lantiq/build_dir/linux-ltqcpe_AC750/u-boot-2010.06/lib_bootstrap/LzmaDecode.o
+ .reginfo       0x0000000000000000        0x0 /home/dev/newUI_vr200v/lantiq/build_dir/linux-ltqcpe_AC750/u-boot-2010.06/lib_bootstrap/LzmaWrapper.o
+
+Memory Configuration
+
+Name             Origin             Length             Attributes
+*default*        0x0000000000000000 0xffffffffffffffff
+
+Linker script and memory map
+
+                0x0000000000000000                . = 0x0
+                0x0000000000000000                . = ALIGN (0x4)
+
+.text           0x00000000be220000     0x4200
+ *(.text)
+ .text          0x00000000be220000      0x4b0 /home/dev/newUI_vr200v/lantiq/build_dir/linux-ltqcpe_AC750/u-boot-2010.06/board/vr9/start_sfddr.o
+                0x00000000be220490                dcache_hit_invalidate
+                0x00000000be22040c                dcache_linesize_mips32
+                0x00000000be220470                dcache_writeback_invalidate
+                0x00000000be220000                _start
+ .text          0x00000000be2204b0      0x5a0 /home/dev/newUI_vr200v/lantiq/build_dir/linux-ltqcpe_AC750/u-boot-2010.06/board/vr9/sfddr_board.o
+                0x00000000be2204b0                spi_write_byte
+                0x00000000be220674                malloc
+                0x00000000be2206c4                calloc
+                0x00000000be2206b4                realloc
+                0x00000000be2206cc                sbrk
+                0x00000000be220720                uncompress_image
+                0x00000000be220828                board_init_f
+                0x00000000be220518                sf_read
+                0x00000000be2206bc                free
+ .text          0x00000000be220a50     0x13f0 /home/dev/newUI_vr200v/lantiq/build_dir/linux-ltqcpe_AC750/u-boot-2010.06/board/vr9/tune_ddr.o
+                0x00000000be22135c                print_u8
+                0x00000000be22128c                print_state
+                0x00000000be22144c                tune_ddr
+                0x00000000be220a7c                init_pattern
+                0x00000000be220a74                debug_print
+                0x00000000be2213dc                print_u32
+                0x00000000be220b2c                sdramtest
+                0x00000000be220a50                dummy_cycle
+ .text          0x00000000be221e40      0x5c0 /home/dev/newUI_vr200v/lantiq/build_dir/linux-ltqcpe_AC750/u-boot-2010.06/board/vr9/lowlevel_init.o
+                0x00000000be221ef4                ddrram_init
+                0x00000000be221e40                cgu_init
+                0x00000000be2223c8                lowlevel_init
+ .text          0x00000000be222400      0x820 /home/dev/newUI_vr200v/lantiq/build_dir/linux-ltqcpe_AC750/u-boot-2010.06/lib/string.o
+                0x00000000be222400                strcpy
+                0x00000000be222a88                memscan
+                0x00000000be2225b8                strim
+                0x00000000be2229ec                memmove
+                0x00000000be222570                skip_spaces
+                0x00000000be22296c                memcpy
+                0x00000000be222878                strswab
+                0x00000000be2226bc                strnlen
+                0x00000000be222644                strrchr
+                0x00000000be222448                strcat
+                0x00000000be222b68                memchr
+                0x00000000be222aac                strstr
+                0x00000000be2224f8                strncmp
+                0x00000000be222420                strncpy
+                0x00000000be222944                bcopy
+                0x00000000be222758                strtok
+                0x00000000be222a50                memcmp
+                0x00000000be222474                strncat
+                0x00000000be222b94                strdup
+                0x00000000be2228c8                memset
+                0x00000000be2224c8                strcmp
+                0x00000000be222814                strsep
+                0x00000000be2226e4                strspn
+                0x00000000be2225a0                strlen
+                0x00000000be22253c                strchr
+                0x00000000be222720                strpbrk
+ .text          0x00000000be222c20      0x1d0 /home/dev/newUI_vr200v/lantiq/build_dir/linux-ltqcpe_AC750/u-boot-2010.06/lib/crc32.o
+                0x00000000be222d9c                crc32
+                0x00000000be222dd4                crc32_wd
+                0x00000000be222c20                crc32_no_comp
+ .text          0x00000000be222df0      0x1d0 /home/dev/newUI_vr200v/lantiq/build_dir/linux-ltqcpe_AC750/u-boot-2010.06/arch/mips/cpu/vr9/clock.o
+                0x00000000be222df0                get_cpu_clk
+                0x00000000be222f68                get_fpi_clk
+                0x00000000be222e90                get_ddr_clk
+ .text          0x00000000be222fc0      0x350 /home/dev/newUI_vr200v/lantiq/build_dir/linux-ltqcpe_AC750/u-boot-2010.06/drivers/serial/lq_asc.o
+                0x00000000be2230a4                asc_inb
+                0x00000000be223110                serial_setbrg
+                0x00000000be2230ec                serial_tstc
+                0x00000000be222fc0                serial_putc
+                0x00000000be223108                serial_stop
+                0x00000000be223100                serial_start
+                0x00000000be223234                serial_init
+                0x00000000be223050                serial_puts
+                0x00000000be2230c8                serial_getc
+ .text          0x00000000be223310      0x1d0 /home/dev/newUI_vr200v/lantiq/build_dir/linux-ltqcpe_AC750/u-boot-2010.06/arch/mips/lib/time.o
+                0x00000000be22343c                mdelay
+                0x00000000be223408                __udelay
+                0x00000000be2233dc                set_timer
+                0x00000000be223340                reset_timer
+                0x00000000be2234d8                get_tbclk
+                0x00000000be22336c                get_timer
+                0x00000000be223310                timer_init
+                0x00000000be22349c                get_ticks
+ .text          0x00000000be2234e0      0xab0 /home/dev/newUI_vr200v/lantiq/build_dir/linux-ltqcpe_AC750/u-boot-2010.06/lib_bootstrap/LzmaDecode.o
+                0x00000000be2234e0                LzmaDecodeProperties
+                0x00000000be22357c                LzmaDecode
+ .text          0x00000000be223f90      0x270 /home/dev/newUI_vr200v/lantiq/build_dir/linux-ltqcpe_AC750/u-boot-2010.06/lib_bootstrap/LzmaWrapper.o
+                0x00000000be223f90                lzma_inflate
+                0x00000000be224200                . = ALIGN (0x4)
+
+.rodata         0x00000000be224200      0x480
+ *(.rodata)
+ .rodata        0x00000000be224200       0x40 /home/dev/newUI_vr200v/lantiq/build_dir/linux-ltqcpe_AC750/u-boot-2010.06/board/vr9/sfddr_board.o
+                0x00000000be224200                version_string
+ .rodata        0x00000000be224240       0x10 /home/dev/newUI_vr200v/lantiq/build_dir/linux-ltqcpe_AC750/u-boot-2010.06/board/vr9/tune_ddr.o
+ .rodata        0x00000000be224250      0x400 /home/dev/newUI_vr200v/lantiq/build_dir/linux-ltqcpe_AC750/u-boot-2010.06/lib/crc32.o
+ .rodata        0x00000000be224650       0x30 /home/dev/newUI_vr200v/lantiq/build_dir/linux-ltqcpe_AC750/u-boot-2010.06/arch/mips/cpu/vr9/clock.o
+
+.reginfo        0x00000000be224680       0x18
+ .reginfo       0x00000000be224680       0x18 /home/dev/newUI_vr200v/lantiq/build_dir/linux-ltqcpe_AC750/u-boot-2010.06/board/vr9/start_sfddr.o
+
+.rodata.str1.4  0x00000000be224698      0x2ac
+ .rodata.str1.4
+                0x00000000be224698      0x2ac /home/dev/newUI_vr200v/lantiq/build_dir/linux-ltqcpe_AC750/u-boot-2010.06/board/vr9/tune_ddr.o
+
+.rel.dyn        0x00000000be224944        0x0
+ .rel.dyn       0x0000000000000000        0x0 /home/dev/newUI_vr200v/lantiq/build_dir/linux-ltqcpe_AC750/u-boot-2010.06/board/vr9/start_sfddr.o
+                0x00000000be224944                . = ALIGN (0x4)
+
+.data           0x00000000be224950        0x0 load address 0x00000000be224944
+ *(.data)
+ .data          0x00000000be224950        0x0 /home/dev/newUI_vr200v/lantiq/build_dir/linux-ltqcpe_AC750/u-boot-2010.06/board/vr9/start_sfddr.o
+ .data          0x00000000be224950        0x0 /home/dev/newUI_vr200v/lantiq/build_dir/linux-ltqcpe_AC750/u-boot-2010.06/board/vr9/sfddr_board.o
+ .data          0x00000000be224950        0x0 /home/dev/newUI_vr200v/lantiq/build_dir/linux-ltqcpe_AC750/u-boot-2010.06/board/vr9/tune_ddr.o
+ .data          0x00000000be224950        0x0 /home/dev/newUI_vr200v/lantiq/build_dir/linux-ltqcpe_AC750/u-boot-2010.06/board/vr9/lowlevel_init.o
+ .data          0x00000000be224950        0x0 /home/dev/newUI_vr200v/lantiq/build_dir/linux-ltqcpe_AC750/u-boot-2010.06/lib/string.o
+ .data          0x00000000be224950        0x0 /home/dev/newUI_vr200v/lantiq/build_dir/linux-ltqcpe_AC750/u-boot-2010.06/lib/crc32.o
+ .data          0x00000000be224950        0x0 /home/dev/newUI_vr200v/lantiq/build_dir/linux-ltqcpe_AC750/u-boot-2010.06/arch/mips/cpu/vr9/clock.o
+ .data          0x00000000be224950        0x0 /home/dev/newUI_vr200v/lantiq/build_dir/linux-ltqcpe_AC750/u-boot-2010.06/drivers/serial/lq_asc.o
+ .data          0x00000000be224950        0x0 /home/dev/newUI_vr200v/lantiq/build_dir/linux-ltqcpe_AC750/u-boot-2010.06/arch/mips/lib/time.o
+ .data          0x00000000be224950        0x0 /home/dev/newUI_vr200v/lantiq/build_dir/linux-ltqcpe_AC750/u-boot-2010.06/lib_bootstrap/LzmaDecode.o
+ .data          0x00000000be224950        0x0 /home/dev/newUI_vr200v/lantiq/build_dir/linux-ltqcpe_AC750/u-boot-2010.06/lib_bootstrap/LzmaWrapper.o
+
+.got.plt        0x00000000be224944        0x0
+ .got.plt       0x0000000000000000        0x0 /home/dev/newUI_vr200v/lantiq/build_dir/linux-ltqcpe_AC750/u-boot-2010.06/board/vr9/start_sfddr.o
+                0x00000000be224944                . = ALIGN (0x4)
+
+.sdata
+ *(.sdata)
+ *(.sdata)
+                0x00000000be224950                _gp = ALIGN (0x10)
+                0x00000000be224950                . = ALIGN (0x10)
+                0x00000000be224950                __got_start = .
+
+.got            0x00000000be224950       0xd4
+ *(.got)
+ .got           0x00000000be224950       0xd4 /home/dev/newUI_vr200v/lantiq/build_dir/linux-ltqcpe_AC750/u-boot-2010.06/board/vr9/start_sfddr.o
+                0x00000000be224950                _GLOBAL_OFFSET_TABLE_
+                0x00000000be224a24                __got_end = .
+                0x00000000be224a24                . = .
+                0x00000000be224a24                __u_boot_cmd_start = .
+
+.u_boot_cmd
+ *(.u_boot_cmd)
+                0x00000000be224a24                __u_boot_cmd_end = .
+                0x00000000be224a24                . = ALIGN (0x4)
+                0x00000000be224a24                uboot_end_data = .
+                0x00000000000000d4                got_size = (__got_end - __got_start)
+                0x0000000000000035                num_got_entries = ((__got_end - __got_start) >> 0x2)
+                0x00000000be224a24                . = ALIGN (0x4)
+
+.sbss
+ *(.sbss)
+
+.bss            0x00000000be224a30       0x81
+ *(.bss)
+ .bss           0x00000000be224a30        0x0 /home/dev/newUI_vr200v/lantiq/build_dir/linux-ltqcpe_AC750/u-boot-2010.06/board/vr9/start_sfddr.o
+ .bss           0x00000000be224a30       0x10 /home/dev/newUI_vr200v/lantiq/build_dir/linux-ltqcpe_AC750/u-boot-2010.06/board/vr9/sfddr_board.o
+ .bss           0x00000000be224a40       0x10 /home/dev/newUI_vr200v/lantiq/build_dir/linux-ltqcpe_AC750/u-boot-2010.06/board/vr9/tune_ddr.o
+                0x00000000be224a40                cur_state
+ .bss           0x00000000be224a50        0x0 /home/dev/newUI_vr200v/lantiq/build_dir/linux-ltqcpe_AC750/u-boot-2010.06/board/vr9/lowlevel_init.o
+ .bss           0x00000000be224a50        0x0 /home/dev/newUI_vr200v/lantiq/build_dir/linux-ltqcpe_AC750/u-boot-2010.06/lib/string.o
+ .bss           0x00000000be224a50        0x0 /home/dev/newUI_vr200v/lantiq/build_dir/linux-ltqcpe_AC750/u-boot-2010.06/lib/crc32.o
+ .bss           0x00000000be224a50        0x0 /home/dev/newUI_vr200v/lantiq/build_dir/linux-ltqcpe_AC750/u-boot-2010.06/arch/mips/cpu/vr9/clock.o
+ .bss           0x00000000be224a50        0x0 /home/dev/newUI_vr200v/lantiq/build_dir/linux-ltqcpe_AC750/u-boot-2010.06/drivers/serial/lq_asc.o
+ .bss           0x00000000be224a50       0x10 /home/dev/newUI_vr200v/lantiq/build_dir/linux-ltqcpe_AC750/u-boot-2010.06/arch/mips/lib/time.o
+ .bss           0x00000000be224a60        0x0 /home/dev/newUI_vr200v/lantiq/build_dir/linux-ltqcpe_AC750/u-boot-2010.06/lib_bootstrap/LzmaDecode.o
+ .bss           0x00000000be224a60       0x10 /home/dev/newUI_vr200v/lantiq/build_dir/linux-ltqcpe_AC750/u-boot-2010.06/lib_bootstrap/LzmaWrapper.o
+ COMMON         0x00000000be224a70        0x4 /home/dev/newUI_vr200v/lantiq/build_dir/linux-ltqcpe_AC750/u-boot-2010.06/board/vr9/sfddr_board.o
+                0x00000000be224a70                monitor_flash_len
+ COMMON         0x00000000be224a74       0x38 /home/dev/newUI_vr200v/lantiq/build_dir/linux-ltqcpe_AC750/u-boot-2010.06/board/vr9/tune_ddr.o
+                0x00000000be224a74                ddrsize
+                0x00000000be224a78                mode
+                0x00000000be224a7c                chipid
+                0x00000000be224a80                d_pattern
+                0x00000000be224aa0                b_pattern
+                0x00000000be224aa4                w_pattern
+ COMMON         0x00000000be224aac        0x5 /home/dev/newUI_vr200v/lantiq/build_dir/linux-ltqcpe_AC750/u-boot-2010.06/lib/string.o
+                0x00000000be224aac                ___strtok
+                0x00000000be224ab0                _ctype
+                0x00000000be224ab1                uboot_end = .
+Address of section .text set to 0xbe220000
+LOAD /home/dev/newUI_vr200v/lantiq/build_dir/linux-ltqcpe_AC750/u-boot-2010.06/board/vr9/start_sfddr.o
+LOAD /home/dev/newUI_vr200v/lantiq/build_dir/linux-ltqcpe_AC750/u-boot-2010.06/board/vr9/sfddr_board.o
+LOAD /home/dev/newUI_vr200v/lantiq/build_dir/linux-ltqcpe_AC750/u-boot-2010.06/board/vr9/tune_ddr.o
+LOAD /home/dev/newUI_vr200v/lantiq/build_dir/linux-ltqcpe_AC750/u-boot-2010.06/board/vr9/lowlevel_init.o
+LOAD /home/dev/newUI_vr200v/lantiq/build_dir/linux-ltqcpe_AC750/u-boot-2010.06/lib/string.o
+LOAD /home/dev/newUI_vr200v/lantiq/build_dir/linux-ltqcpe_AC750/u-boot-2010.06/lib/crc32.o
+LOAD /home/dev/newUI_vr200v/lantiq/build_dir/linux-ltqcpe_AC750/u-boot-2010.06/arch/mips/cpu/vr9/clock.o
+LOAD /home/dev/newUI_vr200v/lantiq/build_dir/linux-ltqcpe_AC750/u-boot-2010.06/drivers/serial/lq_asc.o
+LOAD /home/dev/newUI_vr200v/lantiq/build_dir/linux-ltqcpe_AC750/u-boot-2010.06/arch/mips/lib/time.o
+LOAD /home/dev/newUI_vr200v/lantiq/build_dir/linux-ltqcpe_AC750/u-boot-2010.06/lib_bootstrap/LzmaDecode.o
+LOAD /home/dev/newUI_vr200v/lantiq/build_dir/linux-ltqcpe_AC750/u-boot-2010.06/lib_bootstrap/LzmaWrapper.o
+OUTPUT(sfddr elf32-tradbigmips)
+
+.pdr            0x0000000000000000      0x960
+ .pdr           0x0000000000000000       0x60 /home/dev/newUI_vr200v/lantiq/build_dir/linux-ltqcpe_AC750/u-boot-2010.06/board/vr9/start_sfddr.o
+ .pdr           0x0000000000000060      0x120 /home/dev/newUI_vr200v/lantiq/build_dir/linux-ltqcpe_AC750/u-boot-2010.06/board/vr9/sfddr_board.o
+ .pdr           0x0000000000000180      0x100 /home/dev/newUI_vr200v/lantiq/build_dir/linux-ltqcpe_AC750/u-boot-2010.06/board/vr9/tune_ddr.o
+ .pdr           0x0000000000000280       0x60 /home/dev/newUI_vr200v/lantiq/build_dir/linux-ltqcpe_AC750/u-boot-2010.06/board/vr9/lowlevel_init.o
+ .pdr           0x00000000000002e0      0x340 /home/dev/newUI_vr200v/lantiq/build_dir/linux-ltqcpe_AC750/u-boot-2010.06/lib/string.o
+ .pdr           0x0000000000000620       0x60 /home/dev/newUI_vr200v/lantiq/build_dir/linux-ltqcpe_AC750/u-boot-2010.06/lib/crc32.o
+ .pdr           0x0000000000000680       0x60 /home/dev/newUI_vr200v/lantiq/build_dir/linux-ltqcpe_AC750/u-boot-2010.06/arch/mips/cpu/vr9/clock.o
+ .pdr           0x00000000000006e0      0x120 /home/dev/newUI_vr200v/lantiq/build_dir/linux-ltqcpe_AC750/u-boot-2010.06/drivers/serial/lq_asc.o
+ .pdr           0x0000000000000800      0x100 /home/dev/newUI_vr200v/lantiq/build_dir/linux-ltqcpe_AC750/u-boot-2010.06/arch/mips/lib/time.o
+ .pdr           0x0000000000000900       0x40 /home/dev/newUI_vr200v/lantiq/build_dir/linux-ltqcpe_AC750/u-boot-2010.06/lib_bootstrap/LzmaDecode.o
+ .pdr           0x0000000000000940       0x20 /home/dev/newUI_vr200v/lantiq/build_dir/linux-ltqcpe_AC750/u-boot-2010.06/lib_bootstrap/LzmaWrapper.o
+
+.debug_line     0x0000000000000000     0x13c9
+ .debug_line    0x0000000000000000      0x12c /home/dev/newUI_vr200v/lantiq/build_dir/linux-ltqcpe_AC750/u-boot-2010.06/board/vr9/start_sfddr.o
+ .debug_line    0x000000000000012c      0x284 /home/dev/newUI_vr200v/lantiq/build_dir/linux-ltqcpe_AC750/u-boot-2010.06/board/vr9/sfddr_board.o
+ .debug_line    0x00000000000003b0      0x428 /home/dev/newUI_vr200v/lantiq/build_dir/linux-ltqcpe_AC750/u-boot-2010.06/board/vr9/tune_ddr.o
+ .debug_line    0x00000000000007d8      0x149 /home/dev/newUI_vr200v/lantiq/build_dir/linux-ltqcpe_AC750/u-boot-2010.06/board/vr9/lowlevel_init.o
+ .debug_line    0x0000000000000921      0x22d /home/dev/newUI_vr200v/lantiq/build_dir/linux-ltqcpe_AC750/u-boot-2010.06/lib/string.o
+ .debug_line    0x0000000000000b4e      0x21e /home/dev/newUI_vr200v/lantiq/build_dir/linux-ltqcpe_AC750/u-boot-2010.06/lib/crc32.o
+ .debug_line    0x0000000000000d6c       0xcc /home/dev/newUI_vr200v/lantiq/build_dir/linux-ltqcpe_AC750/u-boot-2010.06/arch/mips/cpu/vr9/clock.o
+ .debug_line    0x0000000000000e38      0x150 /home/dev/newUI_vr200v/lantiq/build_dir/linux-ltqcpe_AC750/u-boot-2010.06/drivers/serial/lq_asc.o
+ .debug_line    0x0000000000000f88       0xcd /home/dev/newUI_vr200v/lantiq/build_dir/linux-ltqcpe_AC750/u-boot-2010.06/arch/mips/lib/time.o
+ .debug_line    0x0000000000001055      0x1cf /home/dev/newUI_vr200v/lantiq/build_dir/linux-ltqcpe_AC750/u-boot-2010.06/lib_bootstrap/LzmaDecode.o
+ .debug_line    0x0000000000001224      0x1a5 /home/dev/newUI_vr200v/lantiq/build_dir/linux-ltqcpe_AC750/u-boot-2010.06/lib_bootstrap/LzmaWrapper.o
+
+.debug_info     0x0000000000000000     0x2e33
+ .debug_info    0x0000000000000000       0x8a /home/dev/newUI_vr200v/lantiq/build_dir/linux-ltqcpe_AC750/u-boot-2010.06/board/vr9/start_sfddr.o
+ .debug_info    0x000000000000008a      0x96f /home/dev/newUI_vr200v/lantiq/build_dir/linux-ltqcpe_AC750/u-boot-2010.06/board/vr9/sfddr_board.o
+ .debug_info    0x00000000000009f9      0x477 /home/dev/newUI_vr200v/lantiq/build_dir/linux-ltqcpe_AC750/u-boot-2010.06/board/vr9/tune_ddr.o
+ .debug_info    0x0000000000000e70       0x8c /home/dev/newUI_vr200v/lantiq/build_dir/linux-ltqcpe_AC750/u-boot-2010.06/board/vr9/lowlevel_init.o
+ .debug_info    0x0000000000000efc      0x99e /home/dev/newUI_vr200v/lantiq/build_dir/linux-ltqcpe_AC750/u-boot-2010.06/lib/string.o
+ .debug_info    0x000000000000189a      0x2aa /home/dev/newUI_vr200v/lantiq/build_dir/linux-ltqcpe_AC750/u-boot-2010.06/lib/crc32.o
+ .debug_info    0x0000000000001b44      0x10a /home/dev/newUI_vr200v/lantiq/build_dir/linux-ltqcpe_AC750/u-boot-2010.06/arch/mips/cpu/vr9/clock.o
+ .debug_info    0x0000000000001c4e      0x6ed /home/dev/newUI_vr200v/lantiq/build_dir/linux-ltqcpe_AC750/u-boot-2010.06/drivers/serial/lq_asc.o
+ .debug_info    0x000000000000233b      0x2a0 /home/dev/newUI_vr200v/lantiq/build_dir/linux-ltqcpe_AC750/u-boot-2010.06/arch/mips/lib/time.o
+ .debug_info    0x00000000000025db      0x4ee /home/dev/newUI_vr200v/lantiq/build_dir/linux-ltqcpe_AC750/u-boot-2010.06/lib_bootstrap/LzmaDecode.o
+ .debug_info    0x0000000000002ac9      0x36a /home/dev/newUI_vr200v/lantiq/build_dir/linux-ltqcpe_AC750/u-boot-2010.06/lib_bootstrap/LzmaWrapper.o
+
+.debug_abbrev   0x0000000000000000      0xe42
+ .debug_abbrev  0x0000000000000000       0x14 /home/dev/newUI_vr200v/lantiq/build_dir/linux-ltqcpe_AC750/u-boot-2010.06/board/vr9/start_sfddr.o
+ .debug_abbrev  0x0000000000000014      0x2b5 /home/dev/newUI_vr200v/lantiq/build_dir/linux-ltqcpe_AC750/u-boot-2010.06/board/vr9/sfddr_board.o
+ .debug_abbrev  0x00000000000002c9      0x178 /home/dev/newUI_vr200v/lantiq/build_dir/linux-ltqcpe_AC750/u-boot-2010.06/board/vr9/tune_ddr.o
+ .debug_abbrev  0x0000000000000441       0x14 /home/dev/newUI_vr200v/lantiq/build_dir/linux-ltqcpe_AC750/u-boot-2010.06/board/vr9/lowlevel_init.o
+ .debug_abbrev  0x0000000000000455      0x1d5 /home/dev/newUI_vr200v/lantiq/build_dir/linux-ltqcpe_AC750/u-boot-2010.06/lib/string.o
+ .debug_abbrev  0x000000000000062a      0x15a /home/dev/newUI_vr200v/lantiq/build_dir/linux-ltqcpe_AC750/u-boot-2010.06/lib/crc32.o
+ .debug_abbrev  0x0000000000000784       0xae /home/dev/newUI_vr200v/lantiq/build_dir/linux-ltqcpe_AC750/u-boot-2010.06/arch/mips/cpu/vr9/clock.o
+ .debug_abbrev  0x0000000000000832      0x1c2 /home/dev/newUI_vr200v/lantiq/build_dir/linux-ltqcpe_AC750/u-boot-2010.06/drivers/serial/lq_asc.o
+ .debug_abbrev  0x00000000000009f4      0x15b /home/dev/newUI_vr200v/lantiq/build_dir/linux-ltqcpe_AC750/u-boot-2010.06/arch/mips/lib/time.o
+ .debug_abbrev  0x0000000000000b4f      0x155 /home/dev/newUI_vr200v/lantiq/build_dir/linux-ltqcpe_AC750/u-boot-2010.06/lib_bootstrap/LzmaDecode.o
+ .debug_abbrev  0x0000000000000ca4      0x19e /home/dev/newUI_vr200v/lantiq/build_dir/linux-ltqcpe_AC750/u-boot-2010.06/lib_bootstrap/LzmaWrapper.o
+
+.debug_aranges  0x0000000000000000      0x160
+ .debug_aranges
+                0x0000000000000000       0x20 /home/dev/newUI_vr200v/lantiq/build_dir/linux-ltqcpe_AC750/u-boot-2010.06/board/vr9/start_sfddr.o
+ .debug_aranges
+                0x0000000000000020       0x20 /home/dev/newUI_vr200v/lantiq/build_dir/linux-ltqcpe_AC750/u-boot-2010.06/board/vr9/sfddr_board.o
+ .debug_aranges
+                0x0000000000000040       0x20 /home/dev/newUI_vr200v/lantiq/build_dir/linux-ltqcpe_AC750/u-boot-2010.06/board/vr9/tune_ddr.o
+ .debug_aranges
+                0x0000000000000060       0x20 /home/dev/newUI_vr200v/lantiq/build_dir/linux-ltqcpe_AC750/u-boot-2010.06/board/vr9/lowlevel_init.o
+ .debug_aranges
+                0x0000000000000080       0x20 /home/dev/newUI_vr200v/lantiq/build_dir/linux-ltqcpe_AC750/u-boot-2010.06/lib/string.o
+ .debug_aranges
+                0x00000000000000a0       0x20 /home/dev/newUI_vr200v/lantiq/build_dir/linux-ltqcpe_AC750/u-boot-2010.06/lib/crc32.o
+ .debug_aranges
+                0x00000000000000c0       0x20 /home/dev/newUI_vr200v/lantiq/build_dir/linux-ltqcpe_AC750/u-boot-2010.06/arch/mips/cpu/vr9/clock.o
+ .debug_aranges
+                0x00000000000000e0       0x20 /home/dev/newUI_vr200v/lantiq/build_dir/linux-ltqcpe_AC750/u-boot-2010.06/drivers/serial/lq_asc.o
+ .debug_aranges
+                0x0000000000000100       0x20 /home/dev/newUI_vr200v/lantiq/build_dir/linux-ltqcpe_AC750/u-boot-2010.06/arch/mips/lib/time.o
+ .debug_aranges
+                0x0000000000000120       0x20 /home/dev/newUI_vr200v/lantiq/build_dir/linux-ltqcpe_AC750/u-boot-2010.06/lib_bootstrap/LzmaDecode.o
+ .debug_aranges
+                0x0000000000000140       0x20 /home/dev/newUI_vr200v/lantiq/build_dir/linux-ltqcpe_AC750/u-boot-2010.06/lib_bootstrap/LzmaWrapper.o
+
+.mdebug.abi32   0x0000000000000000        0x0
+ .mdebug.abi32  0x0000000000000000        0x0 /home/dev/newUI_vr200v/lantiq/build_dir/linux-ltqcpe_AC750/u-boot-2010.06/board/vr9/sfddr_board.o
+ .mdebug.abi32  0x0000000000000000        0x0 /home/dev/newUI_vr200v/lantiq/build_dir/linux-ltqcpe_AC750/u-boot-2010.06/board/vr9/tune_ddr.o
+ .mdebug.abi32  0x0000000000000000        0x0 /home/dev/newUI_vr200v/lantiq/build_dir/linux-ltqcpe_AC750/u-boot-2010.06/lib/string.o
+ .mdebug.abi32  0x0000000000000000        0x0 /home/dev/newUI_vr200v/lantiq/build_dir/linux-ltqcpe_AC750/u-boot-2010.06/lib/crc32.o
+ .mdebug.abi32  0x0000000000000000        0x0 /home/dev/newUI_vr200v/lantiq/build_dir/linux-ltqcpe_AC750/u-boot-2010.06/arch/mips/cpu/vr9/clock.o
+ .mdebug.abi32  0x0000000000000000        0x0 /home/dev/newUI_vr200v/lantiq/build_dir/linux-ltqcpe_AC750/u-boot-2010.06/drivers/serial/lq_asc.o
+ .mdebug.abi32  0x0000000000000000        0x0 /home/dev/newUI_vr200v/lantiq/build_dir/linux-ltqcpe_AC750/u-boot-2010.06/arch/mips/lib/time.o
+ .mdebug.abi32  0x0000000000000000        0x0 /home/dev/newUI_vr200v/lantiq/build_dir/linux-ltqcpe_AC750/u-boot-2010.06/lib_bootstrap/LzmaDecode.o
+ .mdebug.abi32  0x0000000000000000        0x0 /home/dev/newUI_vr200v/lantiq/build_dir/linux-ltqcpe_AC750/u-boot-2010.06/lib_bootstrap/LzmaWrapper.o
+
+.debug_frame    0x0000000000000000      0x5fc
+ .debug_frame   0x0000000000000000       0xc4 /home/dev/newUI_vr200v/lantiq/build_dir/linux-ltqcpe_AC750/u-boot-2010.06/board/vr9/sfddr_board.o
+ .debug_frame   0x00000000000000c4       0xc4 /home/dev/newUI_vr200v/lantiq/build_dir/linux-ltqcpe_AC750/u-boot-2010.06/board/vr9/tune_ddr.o
+ .debug_frame   0x0000000000000188      0x1f8 /home/dev/newUI_vr200v/lantiq/build_dir/linux-ltqcpe_AC750/u-boot-2010.06/lib/string.o
+ .debug_frame   0x0000000000000380       0x48 /home/dev/newUI_vr200v/lantiq/build_dir/linux-ltqcpe_AC750/u-boot-2010.06/lib/crc32.o
+ .debug_frame   0x00000000000003c8       0x50 /home/dev/newUI_vr200v/lantiq/build_dir/linux-ltqcpe_AC750/u-boot-2010.06/arch/mips/cpu/vr9/clock.o
+ .debug_frame   0x0000000000000418       0xc0 /home/dev/newUI_vr200v/lantiq/build_dir/linux-ltqcpe_AC750/u-boot-2010.06/drivers/serial/lq_asc.o
+ .debug_frame   0x00000000000004d8       0xa4 /home/dev/newUI_vr200v/lantiq/build_dir/linux-ltqcpe_AC750/u-boot-2010.06/arch/mips/lib/time.o
+ .debug_frame   0x000000000000057c       0x48 /home/dev/newUI_vr200v/lantiq/build_dir/linux-ltqcpe_AC750/u-boot-2010.06/lib_bootstrap/LzmaDecode.o
+ .debug_frame   0x00000000000005c4       0x38 /home/dev/newUI_vr200v/lantiq/build_dir/linux-ltqcpe_AC750/u-boot-2010.06/lib_bootstrap/LzmaWrapper.o
+
+.debug_loc      0x0000000000000000     0x1ed8
+ .debug_loc     0x0000000000000000      0x161 /home/dev/newUI_vr200v/lantiq/build_dir/linux-ltqcpe_AC750/u-boot-2010.06/board/vr9/sfddr_board.o
+ .debug_loc     0x0000000000000161      0x761 /home/dev/newUI_vr200v/lantiq/build_dir/linux-ltqcpe_AC750/u-boot-2010.06/board/vr9/tune_ddr.o
+ .debug_loc     0x00000000000008c2      0x645 /home/dev/newUI_vr200v/lantiq/build_dir/linux-ltqcpe_AC750/u-boot-2010.06/lib/string.o
+ .debug_loc     0x0000000000000f07      0x1c6 /home/dev/newUI_vr200v/lantiq/build_dir/linux-ltqcpe_AC750/u-boot-2010.06/lib/crc32.o
+ .debug_loc     0x00000000000010cd       0xbc /home/dev/newUI_vr200v/lantiq/build_dir/linux-ltqcpe_AC750/u-boot-2010.06/arch/mips/cpu/vr9/clock.o
+ .debug_loc     0x0000000000001189      0x1d5 /home/dev/newUI_vr200v/lantiq/build_dir/linux-ltqcpe_AC750/u-boot-2010.06/drivers/serial/lq_asc.o
+ .debug_loc     0x000000000000135e       0xf4 /home/dev/newUI_vr200v/lantiq/build_dir/linux-ltqcpe_AC750/u-boot-2010.06/arch/mips/lib/time.o
+ .debug_loc     0x0000000000001452      0x881 /home/dev/newUI_vr200v/lantiq/build_dir/linux-ltqcpe_AC750/u-boot-2010.06/lib_bootstrap/LzmaDecode.o
+ .debug_loc     0x0000000000001cd3      0x205 /home/dev/newUI_vr200v/lantiq/build_dir/linux-ltqcpe_AC750/u-boot-2010.06/lib_bootstrap/LzmaWrapper.o
+
+.debug_pubnames
+                0x0000000000000000      0x4ff
+ .debug_pubnames
+                0x0000000000000000       0xbb /home/dev/newUI_vr200v/lantiq/build_dir/linux-ltqcpe_AC750/u-boot-2010.06/board/vr9/sfddr_board.o
+ .debug_pubnames
+                0x00000000000000bb       0xe1 /home/dev/newUI_vr200v/lantiq/build_dir/linux-ltqcpe_AC750/u-boot-2010.06/board/vr9/tune_ddr.o
+ .debug_pubnames
+                0x000000000000019c      0x155 /home/dev/newUI_vr200v/lantiq/build_dir/linux-ltqcpe_AC750/u-boot-2010.06/lib/string.o
+ .debug_pubnames
+                0x00000000000002f1       0x3b /home/dev/newUI_vr200v/lantiq/build_dir/linux-ltqcpe_AC750/u-boot-2010.06/lib/crc32.o
+ .debug_pubnames
+                0x000000000000032c       0x42 /home/dev/newUI_vr200v/lantiq/build_dir/linux-ltqcpe_AC750/u-boot-2010.06/arch/mips/cpu/vr9/clock.o
+ .debug_pubnames
+                0x000000000000036e       0xa8 /home/dev/newUI_vr200v/lantiq/build_dir/linux-ltqcpe_AC750/u-boot-2010.06/drivers/serial/lq_asc.o
+ .debug_pubnames
+                0x0000000000000416       0x81 /home/dev/newUI_vr200v/lantiq/build_dir/linux-ltqcpe_AC750/u-boot-2010.06/arch/mips/lib/time.o
+ .debug_pubnames
+                0x0000000000000497       0x3a /home/dev/newUI_vr200v/lantiq/build_dir/linux-ltqcpe_AC750/u-boot-2010.06/lib_bootstrap/LzmaDecode.o
+ .debug_pubnames
+                0x00000000000004d1       0x2e /home/dev/newUI_vr200v/lantiq/build_dir/linux-ltqcpe_AC750/u-boot-2010.06/lib_bootstrap/LzmaWrapper.o
+
+.debug_ranges   0x0000000000000000      0x228
+ .debug_ranges  0x0000000000000000       0x30 /home/dev/newUI_vr200v/lantiq/build_dir/linux-ltqcpe_AC750/u-boot-2010.06/board/vr9/sfddr_board.o
+ .debug_ranges  0x0000000000000030       0x60 /home/dev/newUI_vr200v/lantiq/build_dir/linux-ltqcpe_AC750/u-boot-2010.06/drivers/serial/lq_asc.o
+ .debug_ranges  0x0000000000000090      0x110 /home/dev/newUI_vr200v/lantiq/build_dir/linux-ltqcpe_AC750/u-boot-2010.06/lib_bootstrap/LzmaDecode.o
+ .debug_ranges  0x00000000000001a0       0x88 /home/dev/newUI_vr200v/lantiq/build_dir/linux-ltqcpe_AC750/u-boot-2010.06/lib_bootstrap/LzmaWrapper.o
+
+.debug_str      0x0000000000000000      0xdaa
+ .debug_str     0x0000000000000000      0x42e /home/dev/newUI_vr200v/lantiq/build_dir/linux-ltqcpe_AC750/u-boot-2010.06/board/vr9/sfddr_board.o
+                                        0x49e (size before relaxing)
+ .debug_str     0x000000000000042e      0x13f /home/dev/newUI_vr200v/lantiq/build_dir/linux-ltqcpe_AC750/u-boot-2010.06/board/vr9/tune_ddr.o
+                                        0x244 (size before relaxing)
+ .debug_str     0x000000000000056d      0x147 /home/dev/newUI_vr200v/lantiq/build_dir/linux-ltqcpe_AC750/u-boot-2010.06/lib/string.o
+                                        0x207 (size before relaxing)
+ .debug_str     0x00000000000006b4       0x55 /home/dev/newUI_vr200v/lantiq/build_dir/linux-ltqcpe_AC750/u-boot-2010.06/lib/crc32.o
+                                        0x173 (size before relaxing)
+ .debug_str     0x0000000000000709       0x8d /home/dev/newUI_vr200v/lantiq/build_dir/linux-ltqcpe_AC750/u-boot-2010.06/arch/mips/cpu/vr9/clock.o
+                                        0x13d (size before relaxing)
+ .debug_str     0x0000000000000796      0x29f /home/dev/newUI_vr200v/lantiq/build_dir/linux-ltqcpe_AC750/u-boot-2010.06/drivers/serial/lq_asc.o
+                                        0x425 (size before relaxing)
+ .debug_str     0x0000000000000a35       0xc6 /home/dev/newUI_vr200v/lantiq/build_dir/linux-ltqcpe_AC750/u-boot-2010.06/arch/mips/lib/time.o
+                                        0x17a (size before relaxing)
+ .debug_str     0x0000000000000afb      0x1e4 /home/dev/newUI_vr200v/lantiq/build_dir/linux-ltqcpe_AC750/u-boot-2010.06/lib_bootstrap/LzmaDecode.o
+                                        0x26b (size before relaxing)
+ .debug_str     0x0000000000000cdf       0xcb /home/dev/newUI_vr200v/lantiq/build_dir/linux-ltqcpe_AC750/u-boot-2010.06/lib_bootstrap/LzmaWrapper.o
+                                        0x26f (size before relaxing)
+
+.comment        0x0000000000000000       0xa2
+ .comment       0x0000000000000000       0x12 /home/dev/newUI_vr200v/lantiq/build_dir/linux-ltqcpe_AC750/u-boot-2010.06/board/vr9/sfddr_board.o
+ .comment       0x0000000000000012       0x12 /home/dev/newUI_vr200v/lantiq/build_dir/linux-ltqcpe_AC750/u-boot-2010.06/board/vr9/tune_ddr.o
+ .comment       0x0000000000000024       0x12 /home/dev/newUI_vr200v/lantiq/build_dir/linux-ltqcpe_AC750/u-boot-2010.06/lib/string.o
+ .comment       0x0000000000000036       0x12 /home/dev/newUI_vr200v/lantiq/build_dir/linux-ltqcpe_AC750/u-boot-2010.06/lib/crc32.o
+ .comment       0x0000000000000048       0x12 /home/dev/newUI_vr200v/lantiq/build_dir/linux-ltqcpe_AC750/u-boot-2010.06/arch/mips/cpu/vr9/clock.o
+ .comment       0x000000000000005a       0x12 /home/dev/newUI_vr200v/lantiq/build_dir/linux-ltqcpe_AC750/u-boot-2010.06/drivers/serial/lq_asc.o
+ .comment       0x000000000000006c       0x12 /home/dev/newUI_vr200v/lantiq/build_dir/linux-ltqcpe_AC750/u-boot-2010.06/arch/mips/lib/time.o
+ .comment       0x000000000000007e       0x12 /home/dev/newUI_vr200v/lantiq/build_dir/linux-ltqcpe_AC750/u-boot-2010.06/lib_bootstrap/LzmaDecode.o
+ .comment       0x0000000000000090       0x12 /home/dev/newUI_vr200v/lantiq/build_dir/linux-ltqcpe_AC750/u-boot-2010.06/lib_bootstrap/LzmaWrapper.o
+
+.gnu.attributes
+                0x0000000000000000       0x10
+ .gnu.attributes
+                0x0000000000000000       0x10 /home/dev/newUI_vr200v/lantiq/build_dir/linux-ltqcpe_AC750/u-boot-2010.06/board/vr9/sfddr_board.o
+ .gnu.attributes
+                0x0000000000000010       0x10 /home/dev/newUI_vr200v/lantiq/build_dir/linux-ltqcpe_AC750/u-boot-2010.06/board/vr9/tune_ddr.o
+ .gnu.attributes
+                0x0000000000000020       0x10 /home/dev/newUI_vr200v/lantiq/build_dir/linux-ltqcpe_AC750/u-boot-2010.06/lib/string.o
+ .gnu.attributes
+                0x0000000000000030       0x10 /home/dev/newUI_vr200v/lantiq/build_dir/linux-ltqcpe_AC750/u-boot-2010.06/lib/crc32.o
+ .gnu.attributes
+                0x0000000000000040       0x10 /home/dev/newUI_vr200v/lantiq/build_dir/linux-ltqcpe_AC750/u-boot-2010.06/arch/mips/cpu/vr9/clock.o
+ .gnu.attributes
+                0x0000000000000050       0x10 /home/dev/newUI_vr200v/lantiq/build_dir/linux-ltqcpe_AC750/u-boot-2010.06/drivers/serial/lq_asc.o
+ .gnu.attributes
+                0x0000000000000060       0x10 /home/dev/newUI_vr200v/lantiq/build_dir/linux-ltqcpe_AC750/u-boot-2010.06/arch/mips/lib/time.o
+ .gnu.attributes
+                0x0000000000000070       0x10 /home/dev/newUI_vr200v/lantiq/build_dir/linux-ltqcpe_AC750/u-boot-2010.06/lib_bootstrap/LzmaDecode.o
+ .gnu.attributes
+                0x0000000000000080       0x10 /home/dev/newUI_vr200v/lantiq/build_dir/linux-ltqcpe_AC750/u-boot-2010.06/lib_bootstrap/LzmaWrapper.o

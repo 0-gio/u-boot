@@ -42,24 +42,30 @@
 #include <common.h>
 #include <command.h>
 #include <environment.h>
+#if defined(CONFIG_CMD_EDITENV)
+#include <malloc.h>
+#endif
 #include <watchdog.h>
 #include <serial.h>
 #include <linux/stddef.h>
 #include <asm/byteorder.h>
-#include <rt_mmap.h>
-
-#if (CONFIG_COMMANDS & CFG_CMD_NET)
+#if defined(CONFIG_CMD_NET)
 #include <net.h>
 #endif
 
-#if !defined(CFG_ENV_IS_IN_NVRAM)	&& \
-    !defined(CFG_ENV_IS_IN_EEPROM)	&& \
-    !defined(CFG_ENV_IS_IN_FLASH)	&& \
-    !defined(CFG_ENV_IS_IN_DATAFLASH)	&& \
-    !defined(CFG_ENV_IS_IN_NAND)	&& \
-    !defined(CFG_ENV_IS_IN_SPI)	&& \
-    !defined(CFG_ENV_IS_NOWHERE)
-# error Define one of CFG_ENV_IS_IN_{NVRAM|EEPROM|FLASH|DATAFLASH|SPI|NOWHERE}
+DECLARE_GLOBAL_DATA_PTR;
+
+#if !defined(CONFIG_ENV_IS_IN_EEPROM)	&& \
+    !defined(CONFIG_ENV_IS_IN_FLASH)	&& \
+    !defined(CONFIG_ENV_IS_IN_DATAFLASH)	&& \
+    !defined(CONFIG_ENV_IS_IN_MG_DISK)	&& \
+    !defined(CONFIG_ENV_IS_IN_NAND)	&& \
+    !defined(CONFIG_ENV_IS_IN_NVRAM)	&& \
+    !defined(CONFIG_ENV_IS_IN_ONENAND)	&& \
+    !defined(CONFIG_ENV_IS_IN_SPI_FLASH)	&& \
+    !defined(CONFIG_ENV_IS_NOWHERE)
+# error Define one of CONFIG_ENV_IS_IN_{EEPROM|FLASH|DATAFLASH|ONENAND|\
+SPI_FLASH|MG_DISK|NVRAM|NOWHERE}
 #endif
 
 #define XMK_STR(x)	#x
@@ -68,164 +74,97 @@
 /************************************************************************
 ************************************************************************/
 
-/* Function that returns a character from the environment */
-extern uchar (*env_get_char)(int);
-
-/* Function that returns a pointer to a value from the environment */
-/* (Only memory version supported / needed). */
-extern uchar *env_get_addr_default(int);
-extern uchar *env_get_addr(int);
-
-/* Function that updates CRC of the enironment */
-extern void env_crc_update (void);
-
-extern uchar default_environment[];
-
-/************************************************************************
-************************************************************************/
-static int envmatch_default (uchar *, int);
-static int envmatch (uchar *s1, int i2);
-static char *_getenv_default (uchar *name);
-
-static char *_getenv (uchar *name);
 /*
  * Table with supported baudrates (defined in config_xyz.h)
  */
-static const unsigned long baudrate_table[] = CFG_BAUDRATE_TABLE;
+static const unsigned long baudrate_table[] = CONFIG_SYS_BAUDRATE_TABLE;
 #define	N_BAUDRATES (sizeof(baudrate_table) / sizeof(baudrate_table[0]))
 
+/*
+ * This variable is incremented on each do_setenv (), so it can
+ * be used via get_env_id() as an indication, if the environment
+ * has changed or not. So it is possible to reread an environment
+ * variable only if the environment was changed ... done so for
+ * example in NetInitLoop()
+ */
+static int env_id = 1;
 
+int get_env_id (void)
+{
+	return env_id;
+}
 /************************************************************************
  * Command interface: print one or all environment variables
  */
-#ifdef RALINK_CMDLINE
 
-
-uchar env_get_char_default(int index)
+/*
+ * state 0: finish printing this string and return (matched!)
+ * state 1: no matching to be done; print everything
+ * state 2: continue searching for matched name
+ */
+static int printenv(char *name, int state)
 {
-	return default_environment[index];
+	int i, j;
+	char c, buf[17];
+
+	i = 0;
+	buf[16] = '\0';
+
+	while (state && env_get_char(i) != '\0') {
+		if (state == 2 && envmatch((uchar *)name, i) >= 0)
+			state = 0;
+
+		j = 0;
+		do {
+			buf[j++] = c = env_get_char(i++);
+			if (j == sizeof(buf) - 1) {
+				if (state <= 1)
+					puts(buf);
+				j = 0;
+			}
+		} while (c != '\0');
+
+		if (state <= 1) {
+			if (j)
+				puts(buf);
+			putc('\n');
+		}
+
+		if (ctrlc())
+			return -1;
+	}
+
+	if (state == 0)
+		i = 0;
+	return i;
 }
-
-static int _do_printenv(cmd_tbl_t *cmdtp, int flag, int argc, char *argv[])
-{
-	int i, j, k, nxt;
-	int rcode = 0;
-
-	if (argc == 1) {		/* Print all env variables	*/
-		for (i=0; env_get_char(i) != '\0'; i=nxt+1) {
-			for (nxt=i; env_get_char(nxt) != '\0'; ++nxt)
-				;
-			for (k=i; k<nxt; ++k)
-				putc(env_get_char(k));
-			putc  ('\n');
-
-			if (ctrlc()) {
-				puts ("\n ** Abort\n");
-				return 1;
-			}
-		}
-
-
-		printf("\nEnvironment size: %d/%d bytes\n", i, ENV_SIZE);
-
-		return 0;
-	}
-
-	for (i=1; i<argc; ++i) {	/* print single env variables	*/
-		char *name = argv[i];
-
-		k = -1;
-
-		for (j=0; env_get_char(j) != '\0'; j=nxt+1) {
-
-			for (nxt=j; env_get_char(nxt) != '\0'; ++nxt)
-				;
-			k = envmatch(name, j);
-			if (k < 0) {
-				continue;
-			}
-			puts (name);
-			putc ('=');
-			while (k < nxt)
-				putc(env_get_char(k++));
-			putc ('\n');
-			break;
-		}
-		if (k < 0) {
-			printf ("## Error: \"%s\" not defined\n", name);
-			rcode ++;
-		}
-	}
-	return rcode;
-}
-
-
-static int _do_printenv_default(cmd_tbl_t *cmdtp, int flag, int argc, char *argv[])
-{
-	int i, j, k, nxt;
-	int rcode = 0;
-
-	if (argc == 1) {		/* Print all env variables	*/
-		for (i=0; env_get_char_default(i) != '\0'; i=nxt+1) {
-			for (nxt=i; env_get_char_default(nxt) != '\0'; ++nxt)
-				;
-			for (k=i; k<nxt; ++k)
-				putc(env_get_char_default(k));
-			putc  ('\n');
-
-			if (ctrlc()) {
-				puts ("\n ** Abort\n");
-				return 1;
-			}
-		}
-
-
-		printf("\nEnvironment size: %d/%d bytes\n", i, ENV_SIZE);
-
-		return 0;
-	}
-
-	for (i=1; i<argc; ++i) {	/* print single env variables	*/
-		char *name = argv[i];
-
-		k = -1;
-
-		for (j=0; env_get_char_default(j) != '\0'; j=nxt+1) {
-
-			for (nxt=j; env_get_char_default(nxt) != '\0'; ++nxt)
-				;
-			k = envmatch_default(name, j);
-			if (k < 0) {
-				continue;
-			}
-			puts (name);
-			putc ('=');
-			while (k < nxt)
-				putc(env_get_char_default(k++));
-			putc ('\n');
-			break;
-		}
-		if (k < 0) {
-			printf ("## Error: \"%s\" not defined\n", name);
-			rcode ++;
-		}
-	}
-	return rcode;
-}
-
 
 int do_printenv (cmd_tbl_t *cmdtp, int flag, int argc, char *argv[])
 {
-	int rcode = _do_printenv(cmdtp, flag, argc, argv);
-#if defined(NO_SAVE_DEFAULT_ENV)
-	printf("\nDefault Environment:\n");
-	_do_printenv_default(cmdtp, flag, argc, argv);
-#endif
+	int i;
+	int rcode = 0;
+
+	if (argc == 1) {
+		/* print all env vars */
+		rcode = printenv(NULL, 1);
+		if (rcode < 0)
+			return 1;
+		printf("\nEnvironment size: %d/%ld bytes\n",
+			rcode, (ulong)ENV_SIZE);
+		return 0;
+	}
+
+	/* print selected env vars */
+	for (i = 1; i < argc; ++i) {
+		char *name = argv[i];
+		if (printenv(name, 2)) {
+			printf("## Error: \"%s\" not defined\n", name);
+			++rcode;
+		}
+	}
+
 	return rcode;
 }
-
-
-#endif // RALINK_CMDLINE //
 
 /************************************************************************
  * Set a new environment variable,
@@ -234,14 +173,12 @@ int do_printenv (cmd_tbl_t *cmdtp, int flag, int argc, char *argv[])
  * This function will ONLY work with a in-RAM copy of the environment
  */
 
-static int __do_setenv (int flag, int argc, char *argv[])
+int _do_setenv (int flag, int argc, char *argv[])
 {
-	DECLARE_GLOBAL_DATA_PTR;
-
 	int   i, len, oldval;
 	int   console = -1;
 	uchar *env, *nxt = NULL;
-	uchar *name;
+	char *name;
 	bd_t *bd = gd->bd;
 
 	uchar *env_data = env_get_addr(0);
@@ -251,6 +188,12 @@ static int __do_setenv (int flag, int argc, char *argv[])
 
 	name = argv[1];
 
+	if (strchr(name, '=')) {
+		printf ("## Error: illegal character '=' in variable name \"%s\"\n", name);
+		return 1;
+	}
+
+	env_id++;
 	/*
 	 * search if variable with this name already exists
 	 */
@@ -258,8 +201,39 @@ static int __do_setenv (int flag, int argc, char *argv[])
 	for (env=env_data; *env; env=nxt+1) {
 		for (nxt=env; *nxt; ++nxt)
 			;
-		if ((oldval = envmatch(name, env-env_data)) >= 0)
+		if ((oldval = envmatch((uchar *)name, env-env_data)) >= 0)
 			break;
+	}
+
+	/* Check for console redirection */
+	if (strcmp(name,"stdin") == 0) {
+		console = stdin;
+	} else if (strcmp(name,"stdout") == 0) {
+		console = stdout;
+	} else if (strcmp(name,"stderr") == 0) {
+		console = stderr;
+	}
+
+	if (console != -1) {
+		if (argc < 3) {		/* Cannot delete it! */
+			printf("Can't delete \"%s\"\n", name);
+			return 1;
+		}
+
+#ifdef CONFIG_CONSOLE_MUX
+		i = iomux_doenv(console, argv[2]);
+		if (i)
+			return i;
+#else
+		/* Try assigning specified device */
+		if (console_assign (console, argv[2]) < 0)
+			return 1;
+
+#ifdef CONFIG_SERIAL_MULTI
+		if (serial_assign (argv[2]) < 0)
+			return 1;
+#endif
+#endif /* CONFIG_CONSOLE_MUX */
 	}
 
 	/*
@@ -272,41 +246,22 @@ static int __do_setenv (int flag, int argc, char *argv[])
 		 * Ethernet Address and serial# can be set only once,
 		 * ver is readonly.
 		 */
-		if ( (strcmp (name, "serial#") == 0) ||
+		if (
+#ifdef CONFIG_HAS_UID
+		/* Allow serial# forced overwrite with 0xdeaf4add flag */
+		    ((strcmp (name, "serial#") == 0) && (flag != 0xdeaf4add)) ||
+#else
+		    (strcmp (name, "serial#") == 0) ||
+#endif
 		    ((strcmp (name, "ethaddr") == 0)
 #if defined(CONFIG_OVERWRITE_ETHADDR_ONCE) && defined(CONFIG_ETHADDR)
-		     && (strcmp (env_get_addr(oldval),MK_STR(CONFIG_ETHADDR)) != 0)
+		     && (strcmp ((char *)env_get_addr(oldval),MK_STR(CONFIG_ETHADDR)) != 0)
 #endif	/* CONFIG_OVERWRITE_ETHADDR_ONCE && CONFIG_ETHADDR */
 		    ) ) {
 			printf ("Can't overwrite \"%s\"\n", name);
 			return 1;
 		}
 #endif
-
-		/* Check for console redirection */
-		if (strcmp(name,"stdin") == 0) {
-			console = stdin;
-		} else if (strcmp(name,"stdout") == 0) {
-			console = stdout;
-		} else if (strcmp(name,"stderr") == 0) {
-			console = stderr;
-		}
-
-		if (console != -1) {
-			if (argc < 3) {		/* Cannot delete it! */
-				printf("Can't delete \"%s\"\n", name);
-				return 1;
-			}
-
-			/* Try assigning specified device */
-			if (console_assign (console, argv[2]) < 0)
-				return 1;
-
-#ifdef CONFIG_SERIAL_MULTI
-			if (serial_assign (argv[2]) < 0)
-				return 1;
-#endif
-		}
 
 		/*
 		 * Switch to new baudrate if new baudrate is supported
@@ -327,16 +282,11 @@ static int __do_setenv (int flag, int argc, char *argv[])
 				baudrate);
 			udelay(50000);
 			gd->baudrate = baudrate;
-#ifdef CONFIG_PPC
+#if defined(CONFIG_PPC) || defined(CONFIG_MCF52x2)
 			gd->bd->bi_baudrate = baudrate;
 #endif
 
-#if defined(RT6855A_ASIC_BOARD) || defined(RT6855A_FPGA_BOARD)
-			bbu_uart_init();
-#else
 			serial_setbrg ();
-#endif
-
 			udelay(50000);
 			for (;;) {
 				if (getc() == '\r')
@@ -360,18 +310,6 @@ static int __do_setenv (int flag, int argc, char *argv[])
 		}
 		*++env = '\0';
 	}
-
-#ifdef CONFIG_NET_MULTI
-	if (strncmp(name, "eth", 3) == 0) {
-		char *end;
-		int   num = simple_strtoul(name+3, &end, 10);
-
-		if (strcmp(end, "addr") == 0) {
-			eth_set_enetaddr(num, argv[2]);
-		}
-	}
-#endif
-
 
 	/* Delete only ? */
 	if ((argc < 3) || argv[2] == NULL) {
@@ -420,18 +358,8 @@ static int __do_setenv (int flag, int argc, char *argv[])
 	 * entry in the enviornment is changed
 	 */
 
-	if (strcmp(argv[1],"ethaddr") == 0) {
-		char *s = argv[2];	/* always use only one arg */
-		char *e;
-		for (i=0; i<6; ++i) {
-			bd->bi_enetaddr[i] = s ? simple_strtoul(s, &e, 16) : 0;
-			if (s) s = (*e) ? e+1 : e;
-		}
-#ifdef CONFIG_NET_MULTI
-		eth_set_enetaddr(0, argv[2]);
-#endif
+	if (strcmp(argv[1],"ethaddr") == 0)
 		return 0;
-	}
 
 	if (strcmp(argv[1],"ipaddr") == 0) {
 		char *s = argv[2];	/* always use only one arg */
@@ -451,12 +379,12 @@ static int __do_setenv (int flag, int argc, char *argv[])
 		load_addr = simple_strtoul(argv[2], NULL, 16);
 		return 0;
 	}
-#if (CONFIG_COMMANDS & CFG_CMD_NET)
+#if defined(CONFIG_CMD_NET)
 	if (strcmp(argv[1],"bootfile") == 0) {
 		copy_filename (BootFile, argv[2], sizeof(BootFile));
 		return 0;
 	}
-#endif	/* CFG_CMD_NET */
+#endif
 
 #ifdef CONFIG_AMIGAONEG3SE
 	if (strcmp(argv[1], "vga_fg_color") == 0 ||
@@ -469,73 +397,30 @@ static int __do_setenv (int flag, int argc, char *argv[])
 	}
 #endif	/* CONFIG_AMIGAONEG3SE */
 
-#if 0
-	if (strcmp(argv[1],"twe0") == 0) {
-		printf("\n Reset  to Flash environment  \n");
-	{
-
-		unsigned int regvalue,kk0;
-
-
-		kk0 = simple_strtoul(argv[2], NULL, 16);
-		
-		regvalue = *(volatile u_long *)(RALINK_SYSCTL_BASE + 0x0308);
-
-	printf("\n Default FLASH_CS1_CFG = %08X \n",regvalue);
-
-    regvalue &= ~(0x3 << 26);
-	regvalue |= (0x1 << 26);
-
-	regvalue |= (0x1 << 24);
-
-	regvalue &= ~(0x3 << 20);
-	regvalue |= (0x1 << 20);
-
-	regvalue &= ~(0x3 << 16);
-	regvalue |= (0x1 << 16);
-
-	regvalue &= ~(0xF << 12);
-	regvalue |= (kk0 << 12);
-
-
-	*(volatile u_long *)(RALINK_SYSCTL_BASE + 0x0308) = regvalue;
-
-	regvalue = *(volatile u_long *)(RALINK_SYSCTL_BASE + 0x0308);
-
-		}
-	}
-#endif
-
 	return 0;
 }
 
-
-int _do_setenv(int flag, int argc, char*argv[])
-{
-#if defined(NO_SAVE_DEFAULT_ENV)
-	uchar *name = argv[1];
-	uchar *value = NULL;
-	if (argv > 2)
-		value = argv[2];
-
-	char *def_val = _getenv_default(name);
-	if (def_val && value && (strcmp(def_val, value) == 0))
-		return 0;
-#endif
-	return __do_setenv(flag, argc, argv);
-	
-}
-
-void setenv (char *varname, char *varvalue)
+int setenv (char *varname, char *varvalue)
 {
 	char *argv[4] = { "setenv", varname, varvalue, NULL };
-	_do_setenv (0, 3, argv);
+	if ((varvalue == NULL) || (varvalue[0] == '\0'))
+		return _do_setenv (0, 2, argv);
+	else
+		return _do_setenv (0, 3, argv);
 }
 
-int do_setenv ( cmd_tbl_t *cmdtp, int flag, int argc, char *argv[])
+#ifdef CONFIG_HAS_UID
+void forceenv (char *varname, char *varvalue)
+{
+	char *argv[4] = { "forceenv", varname, varvalue, NULL };
+	_do_setenv (0xdeaf4add, 3, argv);
+}
+#endif
+
+int do_setenv (cmd_tbl_t *cmdtp, int flag, int argc, char *argv[])
 {
 	if (argc < 2) {
-		printf ("Usage:\n%s\n", cmdtp->usage);
+		cmd_usage(cmdtp);
 		return 1;
 	}
 
@@ -546,12 +431,12 @@ int do_setenv ( cmd_tbl_t *cmdtp, int flag, int argc, char *argv[])
  * Prompt for environment variable
  */
 
-#if (CONFIG_COMMANDS & CFG_CMD_ASKENV)
+#if defined(CONFIG_CMD_ASKENV)
 int do_askenv ( cmd_tbl_t *cmdtp, int flag, int argc, char *argv[])
 {
-	extern char console_buffer[CFG_CBSIZE];
-	char message[CFG_CBSIZE];
-	int size = CFG_CBSIZE - 1;
+	extern char console_buffer[CONFIG_SYS_CBSIZE];
+	char message[CONFIG_SYS_CBSIZE];
+	int size = CONFIG_SYS_CBSIZE - 1;
 	int len;
 	char *local_args[4];
 
@@ -561,13 +446,13 @@ int do_askenv ( cmd_tbl_t *cmdtp, int flag, int argc, char *argv[])
 	local_args[3] = NULL;
 
 	if (argc < 2) {
-		printf ("Usage:\n%s\n", cmdtp->usage);
+		cmd_usage(cmdtp);
 		return 1;
 	}
 	/* Check the syntax */
 	switch (argc) {
 	case 1:
-		printf ("Usage:\n%s\n", cmdtp->usage);
+		cmd_usage(cmdtp);
 		return 1;
 
 	case 2:		/* askenv envname */
@@ -597,14 +482,14 @@ int do_askenv ( cmd_tbl_t *cmdtp, int flag, int argc, char *argv[])
 		break;
 	}
 
-	if (size >= CFG_CBSIZE)
-		size = CFG_CBSIZE - 1;
+	if (size >= CONFIG_SYS_CBSIZE)
+		size = CONFIG_SYS_CBSIZE - 1;
 
 	if (size <= 0)
 		return 1;
 
 	/* prompt for input */
-	len = readline (message, 0);
+	len = readline (message);
 
 	if (size < len)
 		console_buffer[size] = '\0';
@@ -618,7 +503,35 @@ int do_askenv ( cmd_tbl_t *cmdtp, int flag, int argc, char *argv[])
 	/* Continue calling setenv code */
 	return _do_setenv (flag, len, local_args);
 }
-#endif	/* CFG_CMD_ASKENV */
+#endif
+
+/************************************************************************
+ * Interactively edit an environment variable
+ */
+#if defined(CONFIG_CMD_EDITENV)
+int do_editenv(cmd_tbl_t *cmdtp, int flag, int argc, char *argv[])
+{
+	char buffer[CONFIG_SYS_CBSIZE];
+	char *init_val;
+	int len;
+
+	if (argc < 2) {
+		cmd_usage(cmdtp);
+		return 1;
+	}
+
+	/* Set read buffer to initial value or empty sting */
+	init_val = getenv(argv[1]);
+	if (init_val)
+		len = sprintf(buffer, "%s", init_val);
+	else
+		buffer[0] = '\0';
+
+	readline_into_buffer("edit: ", buffer);
+
+	return setenv(argv[1], buffer);
+}
+#endif /* CONFIG_CMD_EDITENV */
 
 /************************************************************************
  * Look up variable from environment,
@@ -626,8 +539,7 @@ int do_askenv ( cmd_tbl_t *cmdtp, int flag, int argc, char *argv[])
  * or NULL if not found
  */
 
-
-static char *_getenv(uchar *name)
+char *getenv (char *name)
 {
 	int i, nxt;
 
@@ -637,55 +549,19 @@ static char *_getenv(uchar *name)
 		int val;
 
 		for (nxt=i; env_get_char(nxt) != '\0'; ++nxt) {
-			if (nxt >= CFG_ENV_SIZE) {
+			if (nxt >= CONFIG_ENV_SIZE) {
 				return (NULL);
 			}
 		}
-		if ((val=envmatch(name, i)) < 0)
+		if ((val=envmatch((uchar *)name, i)) < 0)
 			continue;
-		return (env_get_addr(val));
+		return ((char *)env_get_addr(val));
 	}
 
 	return (NULL);
 }
 
-static char *_getenv_default (uchar *name)
-{
-	int i, nxt;
-
-	WATCHDOG_RESET();
-
-	for (i=0; env_get_char_default(i) != '\0'; i=nxt+1) {
-		int val;
-
-		for (nxt=i; env_get_char_default(nxt) != '\0'; ++nxt) {
-			if (nxt >= CFG_ENV_SIZE) {
-				return (NULL);
-			}
-		}
-		if ((val=envmatch_default(name, i)) < 0)
-			continue;
-		return (env_get_addr_default(val));
-	}
-
-	return (NULL);
-}
-
-char *getenv(uchar *name)
-{
-	char *res = _getenv(name);
-/* 	we do not save default env into flash. So,
-	if can't get env in flash, try default. */
-#if defined(TRY_DEFAULT_ENV)
-	if (res == NULL)
-		res = _getenv_default(name);
-#endif
-	return res;
-}
-
-
-#if 0
-int getenv_r (uchar *name, uchar *buf, unsigned len)
+int getenv_r (char *name, char *buf, unsigned len)
 {
 	int i, nxt;
 
@@ -693,11 +569,11 @@ int getenv_r (uchar *name, uchar *buf, unsigned len)
 		int val, n;
 
 		for (nxt=i; env_get_char(nxt) != '\0'; ++nxt) {
-			if (nxt >= CFG_ENV_SIZE) {
+			if (nxt >= CONFIG_ENV_SIZE) {
 				return (-1);
 			}
 		}
-		if ((val=envmatch(name, i)) < 0)
+		if ((val=envmatch((uchar *)name, i)) < 0)
 			continue;
 		/* found; copy out */
 		n = 0;
@@ -709,12 +585,9 @@ int getenv_r (uchar *name, uchar *buf, unsigned len)
 	}
 	return (-1);
 }
-#endif
 
-#ifdef RALINK_CMDLINE
-#if defined(CFG_ENV_IS_IN_NVRAM) || defined(CFG_ENV_IS_IN_EEPROM) || \
-    ((CONFIG_COMMANDS & (CFG_CMD_ENV|CFG_CMD_FLASH)) == \
-      (CFG_CMD_ENV|CFG_CMD_FLASH))
+#if defined(CONFIG_CMD_SAVEENV) && !defined(CONFIG_ENV_IS_NOWHERE)
+
 int do_saveenv (cmd_tbl_t *cmdtp, int flag, int argc, char *argv[])
 {
 	extern char * env_name_spec;
@@ -723,8 +596,40 @@ int do_saveenv (cmd_tbl_t *cmdtp, int flag, int argc, char *argv[])
 
 	return (saveenv() ? 1 : 0);
 }
+
+U_BOOT_CMD(
+	saveenv, 1, 0,	do_saveenv,
+	"save environment variables to persistent storage",
+	""
+);
+
 #endif
-#endif // RALINK_CMDLINE //
+
+
+int do_chkset(cmd_tbl_t *cmdtp, int flag, int argc, char *argv[])
+{
+   char* varname;
+   ulong address;
+   ulong value;
+   
+   if (argc < 4) {
+           cmd_usage(cmdtp);
+           return 1;
+		       }
+
+   varname=argv[1];
+   address=simple_strtoul(argv[2], NULL, 16);
+   value=simple_strtoul(argv[3], NULL, 16);;
+   
+   if(*(ulong*)address==value){
+     setenv(varname, "1");
+   }else{
+     setenv(varname, "0"); 
+   }
+
+   return 0;
+}
+
 
 /************************************************************************
  * Match a name / name=value pair
@@ -733,18 +638,8 @@ int do_saveenv (cmd_tbl_t *cmdtp, int flag, int argc, char *argv[])
  * i2 is the environment index for a 'name2=value2' pair.
  * If the names match, return the index for the value2, else NULL.
  */
-static int envmatch_default (uchar *s1, int i2)
-{
 
-	while (*s1 == env_get_char_default(i2++))
-		if (*s1++ == '=')
-			return(i2);
-	if (*s1 == '\0' && env_get_char_default(i2-1) == '=')
-		return(i2);
-	return(-1);
-}
-
-static int envmatch (uchar *s1, int i2)
+int envmatch (uchar *s1, int i2)
 {
 
 	while (*s1 == env_get_char(i2++))
@@ -756,43 +651,39 @@ static int envmatch (uchar *s1, int i2)
 }
 
 
-#ifdef RALINK_CMDLINE
 /**************************************************/
 
+#if defined(CONFIG_CMD_EDITENV)
 U_BOOT_CMD(
-	printenv, CFG_MAXARGS, 1,	do_printenv,
-	"printenv- print environment variables\n",
+	editenv, 2, 0,	do_editenv,
+	"edit environment variable",
+	"name\n"
+	"    - edit environment variable 'name'"
+);
+#endif
+
+U_BOOT_CMD(
+	printenv, CONFIG_SYS_MAXARGS, 1,	do_printenv,
+	"print environment variables",
 	"\n    - print values of all environment variables\n"
 	"printenv name ...\n"
-	"    - print value of environment variable 'name'\n"
+	"    - print value of environment variable 'name'"
 );
 
 U_BOOT_CMD(
-	setenv, CFG_MAXARGS, 0,	do_setenv,
-	"setenv  - set environment variables\n",
+	setenv, CONFIG_SYS_MAXARGS, 0,	do_setenv,
+	"set environment variables",
 	"name value ...\n"
 	"    - set environment variable 'name' to 'value ...'\n"
 	"setenv name\n"
-	"    - delete environment variable 'name'\n"
+	"    - delete environment variable 'name'"
 );
 
-#if defined(CFG_ENV_IS_IN_NVRAM) || defined(CFG_ENV_IS_IN_EEPROM) || \
-    ((CONFIG_COMMANDS & (CFG_CMD_ENV|CFG_CMD_FLASH)) == \
-      (CFG_CMD_ENV|CFG_CMD_FLASH))
-U_BOOT_CMD(
-	saveenv, 1, 0,	do_saveenv,
-	"saveenv - save environment variables to persistent storage\n",
-	NULL
-);
-
-#endif
-#endif	/* CFG_CMD_ENV */
-
-#if (CONFIG_COMMANDS & CFG_CMD_ASKENV)
+#if defined(CONFIG_CMD_ASKENV)
 
 U_BOOT_CMD(
-	askenv,	CFG_MAXARGS,	1,	do_askenv,
-	"askenv  - get environment variables from stdin\n",
+	askenv,	CONFIG_SYS_MAXARGS,	1,	do_askenv,
+	"get environment variables from stdin",
 	"name [message] [size]\n"
 	"    - get environment variable 'name' from stdin (max 'size' chars)\n"
 	"askenv name\n"
@@ -801,16 +692,26 @@ U_BOOT_CMD(
 	"    - get environment variable 'name' from stdin (max 'size' chars)\n"
 	"askenv name [message] size\n"
 	"    - display 'message' string and get environment variable 'name'"
-	"from stdin (max 'size' chars)\n"
+	"from stdin (max 'size' chars)"
 );
-#endif	/* CFG_CMD_ASKENV */
+#endif
 
-#if (CONFIG_COMMANDS & CFG_CMD_RUN)
+#if defined(CONFIG_CMD_RUN)
 int do_run (cmd_tbl_t *cmdtp, int flag, int argc, char *argv[]);
 U_BOOT_CMD(
-	run,	CFG_MAXARGS,	1,	do_run,
-	"run     - run commands in an environment variable\n",
+	run,	CONFIG_SYS_MAXARGS,	1,	do_run,
+	"run commands in an environment variable",
 	"var [...]\n"
-	"    - run the commands in the environment variable(s) 'var'\n"
+	"    - run the commands in the environment variable(s) 'var'"
 );
-#endif  /* CFG_CMD_RUN */
+#endif
+
+#if defined(CONFIG_CMD_CHKSET)
+U_BOOT_CMD(
+    chkset, CONFIG_SYS_MAXARGS, 3, do_chkset,
+    "Set var depending on the value of specified address",
+	"chkset var address value\n "
+);
+#endif
+
+

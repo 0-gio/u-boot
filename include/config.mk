@@ -1,3 +1,3 @@
 ARCH   = mips
-CPU    = ralink_soc
-BOARD  = rt2880
+CPU    = mips
+BOARD  = vr9
