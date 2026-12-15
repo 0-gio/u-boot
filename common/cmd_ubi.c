@@ -42,11 +42,6 @@ struct selected_dev {
 
 static struct selected_dev ubi_dev;
 
-#ifdef CONFIG_CMD_UBIFS
-int ubifs_is_mounted(void);
-void cmd_ubifs_umount(void);
-#endif
-
 #define UBI_LAYOUT_HEAD_FMT	"%8s  %13s  %9s  %8s  %8s  %15s  %8s  %10s  %13s  %9s  %10s  %8s  %s"
 #define UBI_LAYOUT_DATA_FMT	"%8x  %13x  %9x  %8x  %8s  %15x  %8x  %10x  %13x  %9x  %10x  %8x  %s"
 static void ubi_dump_vol_info_wide(const struct ubi_volume *vol)
@@ -76,7 +71,7 @@ static void ubi_dump_vol_info_wide(const struct ubi_volume *vol)
 		type,
 		vol->usable_leb_size,
 		vol->used_ebs,
-		(unsigned int)vol->used_bytes,
+		(long)vol->used_bytes,
 		vol->last_eb_bytes,
 		vol->corrupted,
 		vol->upd_marker,
@@ -386,17 +381,6 @@ static int ubi_volume_write(char *volume, void *buf, size_t size)
 	return 0;
 }
 
-long long ubi_get_volume_size(char *volume)
-{
-	struct ubi_volume *vol;
-
-	vol = ubi_find_volume(volume);
-	if (vol == NULL)
-		return -ENODEV;
-
-	return vol->used_bytes;
-}
-
 static int ubi_volume_read(char *volume, char *buf, size_t size, size_t offset)
 {
 	int err, lnum, off, len, tbuf_size;
@@ -518,15 +502,17 @@ static int ubi_dev_scan(struct mtd_info *info, char *ubidev,
 	return 0;
 }
 
-int do_ubi(cmd_tbl_t * cmdtp, int flag, int argc, char * const argv[])
+int do_ubi(cmd_tbl_t * cmdtp, int flag, int argc, char *argv[])
 {
 	size_t size = 0;
 	ulong addr = 0;
 	int err = 0;
 	size_t vol_offset = 0;
 
-	if (argc < 2)
-		return CMD_RET_USAGE;
+	if (argc < 2) {
+		printf("Usage:\n%s\n", cmdtp->usage);
+		return 1;
+	}
 
 	if (mtdparts_init() != 0) {
 		printf("Error initializing mtdparts!\n");
@@ -552,18 +538,10 @@ int do_ubi(cmd_tbl_t * cmdtp, int flag, int argc, char * const argv[])
 			return 0;
 		}
 
-		if (argc < 3)
-			return CMD_RET_USAGE;
-
-#ifdef CONFIG_CMD_UBIFS
-		/*
-		 * Automatically unmount UBIFS partition when user
-		 * changes the UBI device. Otherwise the following
-		 * UBIFS commands will crash.
-		 */
-		if (ubifs_is_mounted())
-			cmd_ubifs_umount();
-#endif
+		if (argc < 3) {
+			printf("Usage:\n%s\n", cmdtp->usage);
+			return 1;
+		}
 
 		/* todo: get dev number for NAND... */
 		ubi_dev.nr = 0;
@@ -600,7 +578,6 @@ int do_ubi(cmd_tbl_t * cmdtp, int flag, int argc, char * const argv[])
 				vid_header_offset);
 		if (err) {
 			printf("UBI init error %d\n", err);
-			put_mtd_device(ubi_dev.mtd_info);
 			ubi_dev.selected = 0;
 			return err;
 		}
@@ -614,8 +591,6 @@ int do_ubi(cmd_tbl_t * cmdtp, int flag, int argc, char * const argv[])
 		if (ubi_initialized) {
 			ubi_exit();
 			del_mtd_partitions(ubi_dev.mtd_info);
-			put_mtd_device(ubi_dev.mtd_info);
-			ubi_dev.mtd_info = NULL;
 			ubi_initialized = 0;
 			ubi_dev.selected = 0;
 			if (ubi)
@@ -723,9 +698,8 @@ int do_ubi(cmd_tbl_t * cmdtp, int flag, int argc, char * const argv[])
 	return 1;
 }
 
-U_BOOT_CMD(
-	ubi, 6, 1, do_ubi,
-	"ubi commands",
+U_BOOT_CMD(ubi, 6, 1, do_ubi,
+	"ubi      - ubi commands\n",
 	"part [part] [offset]\n"
 		" - Show or set current partition (with optional VID"
 		" header offset)\n"
@@ -742,7 +716,7 @@ U_BOOT_CMD(
 	"[Legends]\n"
 	" volume: character name\n"
 	" size: specified in bytes\n"
-	" type: s[tatic] or d[ynamic] (default=dynamic)"
+	" type: s[tatic] or d[ynamic] (default=dynamic)\n"
 );
 
 /** Return pointer to actived UBI device.

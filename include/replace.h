@@ -3,7 +3,9 @@
 
 #include <common.h>
 
-extern int replace(unsigned long addr, uchar *value, int len);
-extern int chkMAC(void);
-extern int chkVer(void);
+//extern unsigned char btype;
+
+int replace(unsigned long addr, uchar *value, int len);
+int chkMAC(void);
+int chkVer(void);
 #endif

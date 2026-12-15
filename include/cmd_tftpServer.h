@@ -12,7 +12,7 @@
 // typedef ulong   IPaddr_t;
 
 #define PORT_TFTP	69		/* Well known TFTP port #		*/
-#define TFTPD_TIMEOUT	2		/* Seconds to timeout for a lost pkt	*/
+#define TIMEOUT		1		/* Seconds to timeout for a lost pkt	*/
 #define TIMEOUT_COUNT	10		/* # of timeouts before giving up  */
 
 					/* (for checking the image size)	*/
@@ -44,24 +44,31 @@
 
 #define DEFAULT_NAME_LEN	(8 + 4 + 1)
 
+#define TRX_MAGIC                       0x56190527      /* Image Magic Number */
+#define NVRAM_MAGIC                     0x48534C46      /* 'FLSH' */
+#define NVRAM_MAGIC_MAC0                0x3043414D      /* 'MAC0' Added by PaN */
+#define NVRAM_MAGIC_MAC1                0x3143414D      /* 'MAC1' Added by PaN */
+#define NVRAM_MAGIC_RDOM                0x4D4F4452      /* 'RDOM' Added by PaN */
+#define NVRAM_MAGIC_ASUS                0x53555341      /* 'ASUS' Added by PaN */
+#define NVRAM_MAGIC_SCODE               0x45444F4353    /* 'SCODE' Added by Yen */
 /**********************************************************************/
 /*
  *	Global functions and variables.
  */
-extern const unsigned char trx_magic[];
-extern int ubi_damaged;
 
 /* tftpd.c */
-extern int check_trx(int argc, char * const argv[]);
-extern int program_bootloader(ulong addr, ulong len);
-extern int program_bootloader_fit_image(ulong addr, ulong size);
-extern void TftpdStart(void);// Begin TFTP get
+int do_tftpd(cmd_tbl_t *cmdtp, int flag, int argc, char *argv[]);
+int check_trx(int argc, char *argv[]);
+void TftpdStart(void);// Begin TFTP get
 
 /**********************************************************************/
 
+extern void LEDON(void);
+extern void LEDOFF(void);
+
 
 /*
-Error message defined in RFC1350.
+Error message defined in RFC1350. 
 char *tftp_errmsg[9] = {
      "Undefined error code",
      "File not found",

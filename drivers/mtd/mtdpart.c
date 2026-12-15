@@ -17,7 +17,8 @@
 #include <linux/list.h>
 #include <linux/mtd/mtd.h>
 #include <linux/mtd/partitions.h>
-#include <linux/compat.h>
+#include <linux/mtd/compat.h>
+#include "../../autoconf.h"
 
 /* Our partition linked list */
 static struct list_head mtd_partitions = { NULL, NULL };
@@ -414,6 +415,7 @@ static struct mtd_part *add_one_partition(struct mtd_info *master,
 	}
 
 	slave->mtd.ecclayout = master->ecclayout;
+#ifndef CONFIG_ASUS_PRODUCT
 	if (master->block_isbad) {
 		uint64_t offs = 0;
 
@@ -424,6 +426,7 @@ static struct mtd_part *add_one_partition(struct mtd_info *master,
 			offs += slave->mtd.erasesize;
 		}
 	}
+#endif
 
 out_register:
 	if (part->mtdp) {

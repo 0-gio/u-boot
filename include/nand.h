@@ -24,31 +24,13 @@
 #ifndef _NAND_H_
 #define _NAND_H_
 
-#include <config.h>
-
-/*
- * All boards using a given driver must convert to self-init
- * at the same time, so do it here.  When all drivers are
- * converted, this will go away.
- */
-#if defined(CONFIG_NAND_FSL_ELBC)
-#define CONFIG_SYS_NAND_SELF_INIT
-#endif
-
 extern void nand_init(void);
 
-#include <linux/compat.h>
+#include <linux/mtd/compat.h>
 #include <linux/mtd/mtd.h>
 #include <linux/mtd/nand.h>
 
-#define SW_BAD_BLOCK_INDICATION	0x33
-
-#ifdef CONFIG_SYS_NAND_SELF_INIT
-void board_nand_init(void);
-int nand_register(int devnum);
-#else
 extern int board_nand_init(struct nand_chip *nand);
-#endif
 
 typedef struct mtd_info nand_info_t;
 
@@ -78,20 +60,6 @@ static inline int nand_erase(nand_info_t *info, loff_t off, size_t size)
 	instr.addr = off;
 	instr.len = size;
 	instr.callback = 0;
-	instr.scrub = 0;	/* check bad-block */
-
-	return info->erase(info, &instr);
-}
-
-static inline int nand_erase_scrub(nand_info_t *info, loff_t off, size_t size)
-{
-	struct erase_info instr;
-
-	instr.mtd = info;
-	instr.addr = off;
-	instr.len = size;
-	instr.callback = 0;
-	instr.scrub = 1;	/* skip bad-block checking. */
 
 	return info->erase(info, &instr);
 }

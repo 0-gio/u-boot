@@ -137,7 +137,7 @@ static const char *const mtdparts_default = NULL;
 
 /* copies of last seen 'mtdids', 'mtdparts' and 'partition' env variables */
 #define MTDIDS_MAXLEN		128
-#define MTDPARTS_MAXLEN		1024
+#define MTDPARTS_MAXLEN		512
 #define PARTITION_MAXLEN	16
 static char last_ids[MTDIDS_MAXLEN];
 static char last_parts[MTDPARTS_MAXLEN];
@@ -308,7 +308,6 @@ static int get_mtd_info(u8 type, u8 num, struct mtd_info **mtd)
 		printf("Device %s not found!\n", mtd_dev);
 		return 1;
 	}
-	put_mtd_device(*mtd);
 
 	return 0;
 }
@@ -840,7 +839,9 @@ static int device_parse(const char *const mtd_dev, const char **ret, struct mtd_
 	const char *mtd_id;
 	unsigned int mtd_id_len;
 	const char *p;
+#ifdef DEBUG
 	const char *pend;
+#endif
 	LIST_HEAD(tmp_list);
 	struct list_head *entry, *n;
 	u16 num_parts;
@@ -1628,6 +1629,10 @@ static int parse_mtdids(const char *const ids)
 		}
 		p++;
 
+		/* check if requested device exists */
+		if (mtd_device_validate(type, num, &size) != 0)
+			return 1;
+
 		/* locate <mtd-id> */
 		mtd_id = p;
 		if ((p = strchr(mtd_id, ',')) != NULL) {
@@ -1639,13 +1644,6 @@ static int parse_mtdids(const char *const ids)
 		if (mtd_id_len == 0) {
 			printf("mtdids: no <mtd-id> identifier\n");
 			break;
-		}
-
-		/* check if requested device exists */
-		if (mtd_device_validate(type, num, &size) != 0) {
-			/* Skip adding invalid mtd to list entry */
-			ret = 0;
-			continue;
 		}
 
 		/* check if this id is already on the list */
@@ -1888,7 +1886,7 @@ static struct part_info* mtd_part_info(struct mtd_device *dev, unsigned int part
  * @param argv arguments list
  * @return 0 on success, 1 otherwise
  */
-int do_chpart(cmd_tbl_t *cmdtp, int flag, int argc, char * const argv[])
+int do_chpart(cmd_tbl_t *cmdtp, int flag, int argc, char * argv[])
 {
 /* command line only */
 	struct mtd_device *dev;
@@ -1926,7 +1924,7 @@ int do_chpart(cmd_tbl_t *cmdtp, int flag, int argc, char * const argv[])
  * @param argv arguments list
  * @return 0 on success, 1 otherwise
  */
-int do_mtdparts(cmd_tbl_t *cmdtp, int flag, int argc, char * const argv[])
+int do_mtdparts(cmd_tbl_t *cmdtp, int flag, int argc, char * argv[])
 {
 	if (argc == 2) {
 		if (strcmp(argv[1], "default") == 0) {
@@ -2039,7 +2037,7 @@ int do_mtdparts(cmd_tbl_t *cmdtp, int flag, int argc, char * const argv[])
 		return spread_partitions();
 #endif /* CONFIG_CMD_MTDPARTS_SPREAD */
 
-	return CMD_RET_USAGE;
+	return 1;
 }
 
 /***************************************************/
