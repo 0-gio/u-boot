@@ -15,13 +15,26 @@
  *   Parsing routines are based on driver/mtd/cmdline.c from the linux 2.4
  *   kernel tree.
  *
- * (C) Copyright 2008
- * Harald Welte, OpenMoko, Inc., Harald Welte <laforge@openmoko.org>
- *
  *   $Id: cmdlinepart.c,v 1.17 2004/11/26 11:18:47 lavinen Exp $
  *   Copyright 2002 SYSGO Real-Time Solutions GmbH
  *
- * SPDX-License-Identifier:	GPL-2.0+
+ * See file CREDITS for list of people who contributed to this
+ * project.
+ *
+ * This program is free software; you can redistribute it and/or
+ * modify it under the terms of the GNU General Public License as
+ * published by the Free Software Foundation; either version 2 of
+ * the License, or (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU General Public License for more details.
+ *
+ * You should have received a copy of the GNU General Public License
+ * along with this program; if not, write to the Free Software
+ * Foundation, Inc., 59 Temple Place, Suite 330, Boston,
+ * MA 02111-1307 USA
  */
 
 /*
@@ -90,16 +103,14 @@
 #include <onenand_uboot.h>
 #endif
 
-DECLARE_GLOBAL_DATA_PTR;
-
 /* special size referring to all the remaining space in a partition */
-#define SIZE_REMAINING		(~0llu)
+#define SIZE_REMAINING		0xFFFFFFFF
 
 /* special offset value, it is used when not provided by user
  *
  * this value is used temporarily during parsing, later such offests
  * are recalculated */
-#define OFFSET_NOT_SPECIFIED	(~0llu)
+#define OFFSET_NOT_SPECIFIED	0xFFFFFFFF
 
 /* minimum partition size */
 #define MIN_PART_SIZE		4096
@@ -123,7 +134,7 @@ static const char *const mtdparts_default = NULL;
 
 /* copies of last seen 'mtdids', 'mtdparts' and 'partition' env variables */
 #define MTDIDS_MAXLEN		128
-#define MTDPARTS_MAXLEN		4096
+#define MTDPARTS_MAXLEN		512
 #define PARTITION_MAXLEN	16
 static char last_ids[MTDIDS_MAXLEN];
 static char last_parts[MTDPARTS_MAXLEN];
@@ -133,10 +144,10 @@ static char last_partition[PARTITION_MAXLEN];
 extern void jffs2_free_cache(struct part_info *part);
 
 /* mtdids mapping list, filled by parse_ids() */
-static struct list_head mtdids;
+struct list_head mtdids;
 
 /* device/partition list, parse_cmdline() parses into here */
-static struct list_head devices;
+struct list_head devices;
 
 /* current active device and partition number */
 struct mtd_device *current_mtd_dev = NULL;
@@ -160,9 +171,9 @@ static int device_del(struct mtd_device *dev);
  * @param retptr output pointer to next char after parse completes (output)
  * @return resulting unsigned int
  */
-static u64 memsize_parse (const char *const ptr, const char **retptr)
+static unsigned long memsize_parse (const char *const ptr, const char **retptr)
 {
-	u64 ret = simple_strtoull(ptr, (char **)retptr, 0);
+	unsigned long ret = simple_strtoul(ptr, (char **)retptr, 0);
 
 	switch (**retptr) {
 		case 'G':
@@ -193,20 +204,20 @@ static u64 memsize_parse (const char *const ptr, const char **retptr)
  * @param buf output buffer
  * @param size size to be converted to string
  */
-static void memsize_format(char *buf, u64 size)
+static void memsize_format(char *buf, u32 size)
 {
 #define SIZE_GB ((u32)1024*1024*1024)
 #define SIZE_MB ((u32)1024*1024)
 #define SIZE_KB ((u32)1024)
 
 	if ((size % SIZE_GB) == 0)
-		sprintf(buf, "%llug", size/SIZE_GB);
+		sprintf(buf, "%ug", size/SIZE_GB);
 	else if ((size % SIZE_MB) == 0)
-		sprintf(buf, "%llum", size/SIZE_MB);
+		sprintf(buf, "%um", size/SIZE_MB);
 	else if (size % SIZE_KB == 0)
-		sprintf(buf, "%lluk", size/SIZE_KB);
+		sprintf(buf, "%uk", size/SIZE_KB);
 	else
-		sprintf(buf, "%llu", size);
+		sprintf(buf, "%u", size);
 }
 
 /**
@@ -216,6 +227,7 @@ static void memsize_format(char *buf, u64 size)
  */
 static void index_partitions(void)
 {
+	char buf[16];
 	u16 mtddevnum;
 	struct part_info *part;
 	struct list_head *dentry;
@@ -229,7 +241,8 @@ static void index_partitions(void)
 			dev = list_entry(dentry, struct mtd_device, link);
 			if (dev == current_mtd_dev) {
 				mtddevnum += current_mtd_partnum;
-				setenv_ulong("mtddevnum", mtddevnum);
+				sprintf(buf, "%d", mtddevnum);
+				setenv("mtddevnum", buf);
 				break;
 			}
 			mtddevnum += dev->num_parts;
@@ -273,30 +286,6 @@ static void current_save(void)
 	index_partitions();
 }
 
-
-/**
- * Produce a mtd_info given a type and num.
- *
- * @param type mtd type
- * @param num mtd number
- * @param mtd a pointer to an mtd_info instance (output)
- * @return 0 if device is valid, 1 otherwise
- */
-static int get_mtd_info(u8 type, u8 num, struct mtd_info **mtd)
-{
-	char mtd_dev[16];
-
-	sprintf(mtd_dev, "%s%d", MTD_DEV_TYPE(type), num);
-	*mtd = get_mtd_device_nm(mtd_dev);
-	if (IS_ERR(*mtd)) {
-		printf("Device %s not found!\n", mtd_dev);
-		return 1;
-	}
-	put_mtd_device(*mtd);
-
-	return 0;
-}
-
 /**
  * Performs sanity check for supplied flash partition.
  * Table of existing MTD flash devices is searched and partition device
@@ -308,13 +297,17 @@ static int get_mtd_info(u8 type, u8 num, struct mtd_info **mtd)
  */
 static int part_validate_eraseblock(struct mtdids *id, struct part_info *part)
 {
-	struct mtd_info *mtd = NULL;
+	struct mtd_info *mtd;
+	char mtd_dev[16];
 	int i, j;
 	ulong start;
-	u64 offset, size;
 
-	if (get_mtd_info(id->type, id->num, &mtd))
+	sprintf(mtd_dev, "%s%d", MTD_DEV_TYPE(id->type), id->num);
+	mtd = get_mtd_device_nm(mtd_dev);
+	if (IS_ERR(mtd)) {
+		printf("Partition %s not found on device %s!\n", part->name, mtd_dev);
 		return 1;
+	}
 
 	part->sector_size = mtd->erasesize;
 
@@ -323,16 +316,14 @@ static int part_validate_eraseblock(struct mtdids *id, struct part_info *part)
 		 * Only one eraseregion (NAND, OneNAND or uniform NOR),
 		 * checking for alignment is easy here
 		 */
-		offset = part->offset;
-		if (do_div(offset, mtd->erasesize)) {
+		if ((unsigned long)part->offset % mtd->erasesize) {
 			printf("%s%d: partition (%s) start offset"
 			       "alignment incorrect\n",
 			       MTD_DEV_TYPE(id->type), id->num, part->name);
 			return 1;
 		}
 
-		size = part->size;
-		if (do_div(size, mtd->erasesize)) {
+		if (part->size % mtd->erasesize) {
 			printf("%s%d: partition (%s) size alignment incorrect\n",
 			       MTD_DEV_TYPE(id->type), id->num, part->name);
 			return 1;
@@ -385,9 +376,10 @@ static int part_validate_eraseblock(struct mtdids *id, struct part_info *part)
 
 
 /**
- * Performs sanity check for supplied partition. Offset and size are
- * verified to be within valid range. Partition type is checked and
- * part_validate_eraseblock() is called with the argument of part.
+ * Performs sanity check for supplied partition. Offset and size are verified
+ * to be within valid range. Partition type is checked and either
+ * parts_validate_nor() or parts_validate_nand() is called with the argument
+ * of part.
  *
  * @param id of the parent device
  * @param part partition to validate
@@ -399,7 +391,7 @@ static int part_validate(struct mtdids *id, struct part_info *part)
 		part->size = id->size - part->offset;
 
 	if (part->offset > id->size) {
-		printf("%s: offset %08llx beyond flash size %08llx\n",
+		printf("%s: offset %08x beyond flash size %08x\n",
 				id->mtd_id, part->offset, id->size);
 		return 1;
 	}
@@ -423,7 +415,7 @@ static int part_validate(struct mtdids *id, struct part_info *part)
 }
 
 /**
- * Delete selected partition from the partition list of the specified device.
+ * Delete selected partition from the partion list of the specified device.
  *
  * @param dev device to delete partition from
  * @param part partition to delete
@@ -582,8 +574,8 @@ static int part_add(struct mtd_device *dev, struct part_info *part)
 static int part_parse(const char *const partdef, const char **ret, struct part_info **retpart)
 {
 	struct part_info *part;
-	u64 size;
-	u64 offset;
+	unsigned long size;
+	unsigned long offset;
 	const char *name;
 	int name_len;
 	unsigned int mask_flags;
@@ -602,7 +594,7 @@ static int part_parse(const char *const partdef, const char **ret, struct part_i
 	} else {
 		size = memsize_parse(p, &p);
 		if (size < MIN_PART_SIZE) {
-			printf("partition size too small (%llx)\n", size);
+			printf("partition size too small (%lx)\n", size);
 			return 1;
 		}
 	}
@@ -674,14 +666,14 @@ static int part_parse(const char *const partdef, const char **ret, struct part_i
 		part->auto_name = 0;
 	} else {
 		/* auto generated name in form of size@offset */
-		sprintf(part->name, "0x%08llx@0x%08llx", size, offset);
+		sprintf(part->name, "0x%08lx@0x%08lx", size, offset);
 		part->auto_name = 1;
 	}
 
 	part->name[name_len - 1] = '\0';
 	INIT_LIST_HEAD(&part->link);
 
-	debug("+ partition: name %-22s size 0x%08llx offset 0x%08llx mask flags %d\n",
+	debug("+ partition: name %-22s size 0x%08x offset 0x%08x mask flags %d\n",
 			part->name, part->size,
 			part->offset, part->mask_flags);
 
@@ -692,17 +684,20 @@ static int part_parse(const char *const partdef, const char **ret, struct part_i
 /**
  * Check device number to be within valid range for given device type.
  *
- * @param type mtd type
- * @param num mtd number
- * @param size a pointer to the size of the mtd device (output)
+ * @param dev device to validate
  * @return 0 if device is valid, 1 otherwise
  */
-static int mtd_device_validate(u8 type, u8 num, u64 *size)
+int mtd_device_validate(u8 type, u8 num, u32 *size)
 {
-	struct mtd_info *mtd = NULL;
+	struct mtd_info *mtd;
+	char mtd_dev[16];
 
-	if (get_mtd_info(type, num, &mtd))
+	sprintf(mtd_dev, "%s%d", MTD_DEV_TYPE(type), num);
+	mtd = get_mtd_device_nm(mtd_dev);
+	if (IS_ERR(mtd)) {
+		printf("Device %s not found!\n", mtd_dev);
 		return 1;
+	}
 
 	*size = mtd->size;
 
@@ -809,27 +804,6 @@ static void device_add(struct mtd_device *dev)
 		index_partitions();
 }
 
-#ifdef CONFIG_IPQ_TINY
-int parse_nor_partition(const char *const partdef,
-			const char **ret, struct part_info **retpart)
-{
-	return  part_parse(partdef, ret, retpart);
-}
-
-void free_parse(struct list_head *head)
-{
-	struct list_head *entry, *n;
-	struct part_info *dev_tmp;
-
-	/* clean devices list */
-	list_for_each_safe(entry, n, head) {
-		dev_tmp = list_entry(entry, struct part_info, link);
-		list_del(entry);
-		free(dev_tmp);
-	}
-}
-#endif
-
 /**
  * Parse device type, name and mtd-id. If syntax is ok allocate memory and
  * return pointer to the device structure.
@@ -846,12 +820,11 @@ static int device_parse(const char *const mtd_dev, const char **ret, struct mtd_
 	struct mtdids *id;
 	const char *mtd_id;
 	unsigned int mtd_id_len;
-	const char *p;
-	const char *pend;
+	const char *p, *pend;
 	LIST_HEAD(tmp_list);
 	struct list_head *entry, *n;
 	u16 num_parts;
-	u64 offset;
+	u32 offset;
 	int err = 1;
 
 	debug("===device_parse===\n");
@@ -877,13 +850,11 @@ static int device_parse(const char *const mtd_dev, const char **ret, struct mtd_
 		return 1;
 	}
 
-#ifdef DEBUG
-	pend = strchr(p, ';');
-#endif
 	debug("dev type = %d (%s), dev num = %d, mtd-id = %s\n",
 			id->type, MTD_DEV_TYPE(id->type),
 			id->num, id->mtd_id);
-	debug("parsing partitions %.*s\n", (int)(pend ? pend - p : strlen(p)), p);
+	pend = strchr(p, ';');
+	debug("parsing partitions %.*s\n", (pend ? pend - p : strlen(p)), p);
 
 
 	/* parse partitions */
@@ -1028,7 +999,7 @@ static struct mtdids* id_find_by_mtd_id(const char *mtd_id, unsigned int mtd_id_
 	list_for_each(entry, &mtdids) {
 		id = list_entry(entry, struct mtdids, link);
 
-		debug("entry: '%s' (len = %zu)\n",
+		debug("entry: '%s' (len = %d)\n",
 				id->mtd_id, strlen(id->mtd_id));
 
 		if (mtd_id_len != strlen(id->mtd_id))
@@ -1050,8 +1021,7 @@ static struct mtdids* id_find_by_mtd_id(const char *mtd_id, unsigned int mtd_id_
  * @param dev_num parsed device number (output)
  * @return 0 on success, 1 otherwise
  */
-int mtd_id_parse(const char *id, const char **ret_id, u8 *dev_type,
-		 u8 *dev_num)
+int mtd_id_parse(const char *id, const char **ret_id, u8 *dev_type, u8 *dev_num)
 {
 	const char *p = id;
 
@@ -1096,8 +1066,7 @@ static int generate_mtdparts(char *buf, u32 buflen)
 	struct part_info *part, *prev_part;
 	char *p = buf;
 	char tmpbuf[32];
-	u64 size, offset;
-	u32 len, part_cnt;
+	u32 size, offset, len, part_cnt;
 	u32 maxlen = buflen - 1;
 
 	debug("--- generate_mtdparts ---\n");
@@ -1231,99 +1200,44 @@ static int generate_mtdparts_save(char *buf, u32 buflen)
 	return ret;
 }
 
-#if defined(CONFIG_CMD_MTDPARTS_SHOW_NET_SIZES)
-/**
- * Get the net size (w/o bad blocks) of the given partition.
- *
- * @param mtd the mtd info
- * @param part the partition
- * @return the calculated net size of this partition
- */
-static uint64_t net_part_size(struct mtd_info *mtd, struct part_info *part)
-{
-	uint64_t i, net_size = 0;
-
-	if (!mtd->block_isbad)
-		return part->size;
-
-	for (i = 0; i < part->size; i += mtd->erasesize) {
-		if (!mtd->block_isbad(mtd, part->offset + i))
-			net_size += mtd->erasesize;
-	}
-
-	return net_size;
-}
-#endif
-
-static void print_partition_table(void)
-{
-	struct list_head *dentry, *pentry;
-	struct part_info *part;
-	struct mtd_device *dev;
-	int part_num;
-
-	list_for_each(dentry, &devices) {
-		dev = list_entry(dentry, struct mtd_device, link);
-		/* list partitions for given device */
-		part_num = 0;
-#if defined(CONFIG_CMD_MTDPARTS_SHOW_NET_SIZES)
-		struct mtd_info *mtd;
-
-		if (get_mtd_info(dev->id->type, dev->id->num, &mtd))
-			return;
-
-		printf("\ndevice %s%d <%s>, # parts = %d\n",
-				MTD_DEV_TYPE(dev->id->type), dev->id->num,
-				dev->id->mtd_id, dev->num_parts);
-		printf(" #: name\t\tsize\t\tnet size\toffset\t\tmask_flags\n");
-
-		list_for_each(pentry, &dev->parts) {
-			u32 net_size;
-			char *size_note;
-
-			part = list_entry(pentry, struct part_info, link);
-			net_size = net_part_size(mtd, part);
-			size_note = part->size == net_size ? " " : " (!)";
-			printf("%2d: %-20s0x%08x\t0x%08x%s\t0x%08x\t%d\n",
-					part_num, part->name, part->size,
-					net_size, size_note, part->offset,
-					part->mask_flags);
-#else /* !defined(CONFIG_CMD_MTDPARTS_SHOW_NET_SIZES) */
-		printf("\ndevice %s%d <%s>, # parts = %d\n",
-				MTD_DEV_TYPE(dev->id->type), dev->id->num,
-				dev->id->mtd_id, dev->num_parts);
-		printf(" #: name\t\tsize\t\toffset\t\tmask_flags\n");
-
-		list_for_each(pentry, &dev->parts) {
-			part = list_entry(pentry, struct part_info, link);
-			printf("%2d: %-20s0x%08llx\t0x%08llx\t%d\n",
-					part_num, part->name, part->size,
-					part->offset, part->mask_flags);
-#endif /* defined(CONFIG_CMD_MTDPARTS_SHOW_NET_SIZES) */
-			part_num++;
-		}
-	}
-
-	if (list_empty(&devices))
-		printf("no partitions defined\n");
-}
-
 /**
  * Format and print out a partition list for each device from global device
  * list.
  */
 static void list_partitions(void)
 {
+	struct list_head *dentry, *pentry;
 	struct part_info *part;
+	struct mtd_device *dev;
+	int part_num;
 
 	debug("\n---list_partitions---\n");
-	print_partition_table();
+	list_for_each(dentry, &devices) {
+		dev = list_entry(dentry, struct mtd_device, link);
+		printf("\ndevice %s%d <%s>, # parts = %d\n",
+				MTD_DEV_TYPE(dev->id->type), dev->id->num,
+				dev->id->mtd_id, dev->num_parts);
+		printf(" #: name\t\tsize\t\toffset\t\tmask_flags\n");
+
+		/* list partitions for given device */
+		part_num = 0;
+		list_for_each(pentry, &dev->parts) {
+			part = list_entry(pentry, struct part_info, link);
+			printf("%2d: %-20s0x%08x\t0x%08x\t%d\n",
+					part_num, part->name, part->size,
+					part->offset, part->mask_flags);
+
+			part_num++;
+		}
+	}
+	if (list_empty(&devices))
+		printf("no partitions defined\n");
 
 	/* current_mtd_dev is not NULL only when we have non empty device list */
 	if (current_mtd_dev) {
 		part = mtd_part_info(current_mtd_dev, current_mtd_partnum);
 		if (part) {
-			printf("\nactive partition: %s%d,%d - (%s) 0x%08llx @ 0x%08llx\n",
+			printf("\nactive partition: %s%d,%d - (%s) 0x%08x @ 0x%08x\n",
 					MTD_DEV_TYPE(current_mtd_dev->id->type),
 					current_mtd_dev->id->num, current_mtd_partnum,
 					part->name, part->size, part->offset);
@@ -1423,7 +1337,7 @@ static int delete_partition(const char *id)
 
 	if (find_dev_and_part(id, &dev, &pnum, &part) == 0) {
 
-		debug("delete_partition: device = %s%d, partition %d = (%s) 0x%08llx@0x%08llx\n",
+		debug("delete_partition: device = %s%d, partition %d = (%s) 0x%08x@0x%08x\n",
 				MTD_DEV_TYPE(dev->id->type), dev->id->num, pnum,
 				part->name, part->size, part->offset);
 
@@ -1431,7 +1345,7 @@ static int delete_partition(const char *id)
 			return 1;
 
 		if (generate_mtdparts_save(last_parts, MTDPARTS_MAXLEN) != 0) {
-			printf("generated mtdparts too long, resetting to null\n");
+			printf("generated mtdparts too long, reseting to null\n");
 			return 1;
 		}
 		return 0;
@@ -1440,101 +1354,6 @@ static int delete_partition(const char *id)
 	printf("partition %s not found\n", id);
 	return 1;
 }
-
-#if defined(CONFIG_CMD_MTDPARTS_SPREAD)
-/**
- * Increase the size of the given partition so that it's net size is at least
- * as large as the size member and such that the next partition would start on a
- * good block if it were adjacent to this partition.
- *
- * @param mtd the mtd device
- * @param part the partition
- * @param next_offset pointer to the offset of the next partition after this
- *                    partition's size has been modified (output)
- */
-static void spread_partition(struct mtd_info *mtd, struct part_info *part,
-			     uint64_t *next_offset)
-{
-	uint64_t net_size, padding_size = 0;
-	int truncated;
-
-	mtd_get_len_incl_bad(mtd, part->offset, part->size, &net_size,
-			     &truncated);
-
-	/*
-	 * Absorb bad blocks immediately following this
-	 * partition also into the partition, such that
-	 * the next partition starts with a good block.
-	 */
-	if (!truncated) {
-		mtd_get_len_incl_bad(mtd, part->offset + net_size,
-				     mtd->erasesize, &padding_size, &truncated);
-		if (truncated)
-			padding_size = 0;
-		else
-			padding_size -= mtd->erasesize;
-	}
-
-	if (truncated) {
-		printf("truncated partition %s to %lld bytes\n", part->name,
-		       (uint64_t) net_size + padding_size);
-	}
-
-	part->size = net_size + padding_size;
-	*next_offset = part->offset + part->size;
-}
-
-/**
- * Adjust all of the partition sizes, such that all partitions are at least
- * as big as their mtdparts environment variable sizes and they each start
- * on a good block.
- *
- * @return 0 on success, 1 otherwise
- */
-static int spread_partitions(void)
-{
-	struct list_head *dentry, *pentry;
-	struct mtd_device *dev;
-	struct part_info *part;
-	struct mtd_info *mtd;
-	int part_num;
-	uint64_t cur_offs;
-
-	list_for_each(dentry, &devices) {
-		dev = list_entry(dentry, struct mtd_device, link);
-
-		if (get_mtd_info(dev->id->type, dev->id->num, &mtd))
-			return 1;
-
-		part_num = 0;
-		cur_offs = 0;
-		list_for_each(pentry, &dev->parts) {
-			part = list_entry(pentry, struct part_info, link);
-
-			debug("spread_partitions: device = %s%d, partition %d ="
-				" (%s) 0x%08x@0x%08x\n",
-				MTD_DEV_TYPE(dev->id->type), dev->id->num,
-				part_num, part->name, part->size,
-				part->offset);
-
-			if (cur_offs > part->offset)
-				part->offset = cur_offs;
-
-			spread_partition(mtd, part, &cur_offs);
-
-			part_num++;
-		}
-	}
-
-	index_partitions();
-
-	if (generate_mtdparts_save(last_parts, MTDPARTS_MAXLEN) != 0) {
-		printf("generated mtdparts too long, resetting to null\n");
-		return 1;
-	}
-	return 0;
-}
-#endif /* CONFIG_CMD_MTDPARTS_SPREAD */
 
 /**
  * Accept character string describing mtd partitions and call device_parse()
@@ -1548,7 +1367,6 @@ static int parse_mtdparts(const char *const mtdparts)
 	const char *p = mtdparts;
 	struct mtd_device *dev;
 	int err = 1;
-	char tmp_parts[MTDPARTS_MAXLEN];
 
 	debug("\n---parse_mtdparts---\nmtdparts = %s\n\n", p);
 
@@ -1559,12 +1377,7 @@ static int parse_mtdparts(const char *const mtdparts)
 	}
 
 	/* re-read 'mtdparts' variable, mtd_devices_init may be updating env */
-	if (gd->flags & GD_FLG_ENV_READY) {
-		p = getenv("mtdparts");
-	} else {
-		p = tmp_parts;
-		getenv_f("mtdparts", tmp_parts, MTDPARTS_MAXLEN);
-	}
+	p = getenv("mtdparts");
 
 	if (strncmp(p, "mtdparts=", 9) != 0) {
 		printf("mtdparts variable doesn't start with 'mtdparts='\n");
@@ -1615,7 +1428,7 @@ static int parse_mtdids(const char *const ids)
 	struct list_head *entry, *n;
 	struct mtdids *id_tmp;
 	u8 type, num;
-	u64 size;
+	u32 size;
 	int ret = 1;
 
 	debug("\n---parse_mtdids---\nmtdids = %s\n\n", ids);
@@ -1643,6 +1456,10 @@ static int parse_mtdids(const char *const ids)
 		}
 		p++;
 
+		/* check if requested device exists */
+		if (mtd_device_validate(type, num, &size) != 0)
+			return 1;
+
 		/* locate <mtd-id> */
 		mtd_id = p;
 		if ((p = strchr(mtd_id, ',')) != NULL) {
@@ -1654,13 +1471,6 @@ static int parse_mtdids(const char *const ids)
 		if (mtd_id_len == 0) {
 			printf("mtdids: no <mtd-id> identifier\n");
 			break;
-		}
-
-		/* check if requested device exists */
-		if (mtd_device_validate(type, num, &size) != 0) {
-			/* Skip adding invalid mtd to list entry */
-			ret = 0;
-			continue;
 		}
 
 		/* check if this id is already on the list */
@@ -1692,7 +1502,7 @@ static int parse_mtdids(const char *const ids)
 		id->mtd_id[mtd_id_len - 1] = '\0';
 		INIT_LIST_HEAD(&id->link);
 
-		debug("+ id %s%d\t%16lld bytes\t%s\n",
+		debug("+ id %s%d\t%16d bytes\t%s\n",
 				MTD_DEV_TYPE(id->type), id->num,
 				id->size, id->mtd_id);
 
@@ -1725,7 +1535,6 @@ int mtdparts_init(void)
 	const char *current_partition;
 	int ids_changed;
 	char tmp_ep[PARTITION_MAXLEN];
-	char tmp_parts[MTDPARTS_MAXLEN];
 
 	debug("\n---mtdparts_init---\n");
 	if (!initialized) {
@@ -1739,17 +1548,7 @@ int mtdparts_init(void)
 
 	/* get variables */
 	ids = getenv("mtdids");
-	/*
-	 * The mtdparts variable tends to be long. If we need to access it
-	 * before the env is relocated, then we need to use our own stack
-	 * buffer.  gd->env_buf will be too small.
-	 */
-	if (gd->flags & GD_FLG_ENV_READY) {
-		parts = getenv("mtdparts");
-	} else {
-		parts = tmp_parts;
-		getenv_f("mtdparts", tmp_parts, MTDPARTS_MAXLEN);
-	}
+	parts = getenv("mtdparts");
 	current_partition = getenv("partition");
 
 	/* save it for later parsing, cannot rely on current partition pointer
@@ -1914,7 +1713,7 @@ static struct part_info* mtd_part_info(struct mtd_device *dev, unsigned int part
  * @param argv arguments list
  * @return 0 on success, 1 otherwise
  */
-static int do_chpart(cmd_tbl_t *cmdtp, int flag, int argc, char * const argv[])
+int do_chpart(cmd_tbl_t *cmdtp, int flag, int argc, char *argv[])
 {
 /* command line only */
 	struct mtd_device *dev;
@@ -1952,8 +1751,7 @@ static int do_chpart(cmd_tbl_t *cmdtp, int flag, int argc, char * const argv[])
  * @param argv arguments list
  * @return 0 on success, 1 otherwise
  */
-static int do_mtdparts(cmd_tbl_t *cmdtp, int flag, int argc,
-		       char * const argv[])
+int do_mtdparts(cmd_tbl_t *cmdtp, int flag, int argc, char *argv[])
 {
 	if (argc == 2) {
 		if (strcmp(argv[1], "default") == 0) {
@@ -1984,13 +1782,9 @@ static int do_mtdparts(cmd_tbl_t *cmdtp, int flag, int argc,
 	}
 
 	/* mtdparts add <mtd-dev> <size>[@<offset>] <name> [ro] */
-	if (((argc == 5) || (argc == 6)) && (strncmp(argv[1], "add", 3) == 0)) {
+	if (((argc == 5) || (argc == 6)) && (strcmp(argv[1], "add") == 0)) {
 #define PART_ADD_DESC_MAXLEN 64
 		char tmpbuf[PART_ADD_DESC_MAXLEN];
-#if defined(CONFIG_CMD_MTDPARTS_SPREAD)
-		struct mtd_info *mtd;
-		uint64_t next_offset;
-#endif
 		u8 type, num, len;
 		struct mtd_device *dev;
 		struct mtd_device *dev_tmp;
@@ -2025,29 +1819,19 @@ static int do_mtdparts(cmd_tbl_t *cmdtp, int flag, int argc,
 		debug("+ %s\t%d\t%s\n", MTD_DEV_TYPE(dev->id->type),
 				dev->id->num, dev->id->mtd_id);
 
-		p = list_entry(dev->parts.next, struct part_info, link);
-
-#if defined(CONFIG_CMD_MTDPARTS_SPREAD)
-		if (get_mtd_info(dev->id->type, dev->id->num, &mtd))
-			return 1;
-
-		if (!strcmp(&argv[1][3], ".spread")) {
-			spread_partition(mtd, p, &next_offset);
-			debug("increased %s to %d bytes\n", p->name, p->size);
-		}
-#endif
-
-		dev_tmp = device_find(dev->id->type, dev->id->num);
-		if (dev_tmp == NULL) {
+		if ((dev_tmp = device_find(dev->id->type, dev->id->num)) == NULL) {
 			device_add(dev);
-		} else if (part_add(dev_tmp, p) != 0) {
+		} else {
 			/* merge new partition with existing ones*/
-			device_del(dev);
-			return 1;
+			p = list_entry(dev->parts.next, struct part_info, link);
+			if (part_add(dev_tmp, p) != 0) {
+				device_del(dev);
+				return 1;
+			}
 		}
 
 		if (generate_mtdparts_save(last_parts, MTDPARTS_MAXLEN) != 0) {
-			printf("generated mtdparts too long, resetting to null\n");
+			printf("generated mtdparts too long, reseting to null\n");
 			return 1;
 		}
 
@@ -2061,12 +1845,8 @@ static int do_mtdparts(cmd_tbl_t *cmdtp, int flag, int argc,
 		return delete_partition(argv[2]);
 	}
 
-#if defined(CONFIG_CMD_MTDPARTS_SPREAD)
-	if ((argc == 2) && (strcmp(argv[1], "spread") == 0))
-		return spread_partitions();
-#endif /* CONFIG_CMD_MTDPARTS_SPREAD */
-
-	return CMD_RET_USAGE;
+	cmd_usage(cmdtp);
+	return 1;
 }
 
 /***************************************************/
@@ -2077,8 +1857,9 @@ U_BOOT_CMD(
 	"    - change active partition (e.g. part-id = nand0,1)"
 );
 
-#ifdef CONFIG_SYS_LONGHELP
-static char mtdparts_help_text[] =
+U_BOOT_CMD(
+	mtdparts,	6,	0,	do_mtdparts,
+	"define flash/nand partitions",
 	"\n"
 	"    - list partition table\n"
 	"mtdparts delall\n"
@@ -2087,20 +1868,8 @@ static char mtdparts_help_text[] =
 	"    - delete partition (e.g. part-id = nand0,1)\n"
 	"mtdparts add <mtd-dev> <size>[@<offset>] [<name>] [ro]\n"
 	"    - add partition\n"
-#if defined(CONFIG_CMD_MTDPARTS_SPREAD)
-	"mtdparts add.spread <mtd-dev> <size>[@<offset>] [<name>] [ro]\n"
-	"    - add partition, padding size by skipping bad blocks\n"
-#endif
 	"mtdparts default\n"
-	"    - reset partition table to defaults\n"
-#if defined(CONFIG_CMD_MTDPARTS_SPREAD)
-	"mtdparts spread\n"
-	"    - adjust the sizes of the partitions so they are\n"
-	"      at least as big as the mtdparts variable specifies\n"
-	"      and they each start on a good block\n\n"
-#else
-	"\n"
-#endif /* CONFIG_CMD_MTDPARTS_SPREAD */
+	"    - reset partition table to defaults\n\n"
 	"-----\n\n"
 	"this command uses three environment variables:\n\n"
 	"'partition' - keeps current partition identifier\n\n"
@@ -2120,11 +1889,6 @@ static char mtdparts_help_text[] =
 	"<size>     := standard linux memsize OR '-' to denote all remaining space\n"
 	"<offset>   := partition start offset within the device\n"
 	"<name>     := '(' NAME ')'\n"
-	"<ro-flag>  := when set to 'ro' makes partition read-only (not used, passed to kernel)";
-#endif
-
-U_BOOT_CMD(
-	mtdparts,	6,	0,	do_mtdparts,
-	"define flash/nand partitions", mtdparts_help_text
+	"<ro-flag>  := when set to 'ro' makes partition read-only (not used, passed to kernel)"
 );
 /***************************************************/

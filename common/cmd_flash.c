@@ -2,7 +2,23 @@
  * (C) Copyright 2000
  * Wolfgang Denk, DENX Software Engineering, wd@denx.de.
  *
- * SPDX-License-Identifier:	GPL-2.0+
+ * See file CREDITS for list of people who contributed to this
+ * project.
+ *
+ * This program is free software; you can redistribute it and/or
+ * modify it under the terms of the GNU General Public License as
+ * published by the Free Software Foundation; either version 2 of
+ * the License, or (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU General Public License for more details.
+ *
+ * You should have received a copy of the GNU General Public License
+ * along with this program; if not, write to the Free Software
+ * Foundation, Inc., 59 Temple Place, Suite 330, Boston,
+ * MA 02111-1307 USA
  */
 
 /*
@@ -15,7 +31,7 @@
 #include <dataflash.h>
 #endif
 
-#if defined(CONFIG_CMD_MTDPARTS)
+#if defined(CONFIG_CMD_JFFS2) && defined(CONFIG_CMD_MTDPARTS)
 #include <jffs2/jffs2.h>
 
 /* partition handling routines */
@@ -26,8 +42,6 @@ int find_dev_and_part(const char *id, struct mtd_device **dev,
 #endif
 
 #ifndef CONFIG_SYS_NO_FLASH
-#include <flash.h>
-#include <mtd/cfi_flash.h>
 extern flash_info_t flash_info[];	/* info for FLASH chips */
 
 /*
@@ -123,7 +137,7 @@ int flash_sect_roundb (ulong *addr)
 		} /* bank */
 	}
 	if (!found) {
-		/* error, address not in flash */
+		/* error, addres not in flash */
 		printf("Error: end address (0x%08lx) not in flash!\n", *addr);
 		return 1;
 	}
@@ -191,7 +205,9 @@ addr_spec(char *arg1, char *arg2, ulong *addr_first, ulong *addr_last)
 
 static int
 flash_fill_sect_ranges (ulong addr_first, ulong addr_last,
-			int *s_first, int *s_last,
+			int *s_first, int *s_last, 
+			int *bPartialStart,
+	    int *bPartialEnd,
 			int *s_count )
 {
 	flash_info_t *info;
@@ -229,13 +245,32 @@ flash_fill_sect_ranges (ulong addr_first, ulong addr_last,
 				continue;
 			if (addr_last < info->start[sect])
 				continue;
-
-			if (addr_first == info->start[sect]) {
+        
+      
+			if (addr_first == info->start[sect]){
 				s_first[bank] = sect;
 			}
+
+      
+      if(addr_first > info->start[sect]){
+				  s_first[bank] = sect;
+				  if(bPartialStart){
+				  *bPartialStart = 1;	
+			  }
+		  }
+		
 			if (addr_last  == end) {
 				s_last[bank]  = sect;
 			}
+			
+			
+			if(addr_last < end && s_last[bank] == -1){
+			  	s_last[bank]  = sect;
+				  if(bPartialEnd){ 
+				  *bPartialEnd = 1;
+		  	  }
+		  }
+		  
 		}
 		if (s_first[bank] >= 0) {
 			if (s_last[bank] < 0) {
@@ -273,7 +308,7 @@ flash_fill_sect_ranges (ulong addr_first, ulong addr_last,
 }
 #endif /* CONFIG_SYS_NO_FLASH */
 
-static int do_flinfo(cmd_tbl_t *cmdtp, int flag, int argc, char * const argv[])
+int do_flinfo ( cmd_tbl_t *cmdtp, int flag, int argc, char *argv[])
 {
 #ifndef CONFIG_SYS_NO_FLASH
 	ulong bank;
@@ -305,21 +340,23 @@ static int do_flinfo(cmd_tbl_t *cmdtp, int flag, int argc, char * const argv[])
 	return 0;
 }
 
-static int do_flerase(cmd_tbl_t *cmdtp, int flag, int argc, char * const argv[])
+int do_flerase (cmd_tbl_t *cmdtp, int flag, int argc, char *argv[])
 {
 #ifndef CONFIG_SYS_NO_FLASH
-	flash_info_t *info = NULL;
+	flash_info_t *info;
 	ulong bank, addr_first, addr_last;
-	int n, sect_first = 0, sect_last = 0;
-#if defined(CONFIG_CMD_MTDPARTS)
+	int n, sect_first, sect_last;
+#if defined(CONFIG_CMD_JFFS2) && defined(CONFIG_CMD_MTDPARTS)
 	struct mtd_device *dev;
 	struct part_info *part;
 	u8 dev_type, dev_num, pnum;
 #endif
 	int rcode = 0;
 
-	if (argc < 2)
-		return CMD_RET_USAGE;
+	if (argc < 2) {
+		cmd_usage(cmdtp);
+		return 1;
+	}
 
 	if (strcmp(argv[1], "all") == 0) {
 		for (bank=1; bank<=CONFIG_SYS_MAX_FLASH_BANKS; ++bank) {
@@ -341,7 +378,7 @@ static int do_flerase(cmd_tbl_t *cmdtp, int flag, int argc, char * const argv[])
 		return rcode;
 	}
 
-#if defined(CONFIG_CMD_MTDPARTS)
+#if defined(CONFIG_CMD_JFFS2) && defined(CONFIG_CMD_MTDPARTS)
 	/* erase <part-id> - erase partition */
 	if ((argc == 2) && (mtd_id_parse(argv[1], NULL, &dev_type, &dev_num) == 0)) {
 		mtdparts_init();
@@ -367,8 +404,10 @@ static int do_flerase(cmd_tbl_t *cmdtp, int flag, int argc, char * const argv[])
 	}
 #endif
 
-	if (argc != 3)
-		return CMD_RET_USAGE;
+	if (argc != 3) {
+		cmd_usage(cmdtp);
+		return 1;
+	}
 
 	if (strcmp(argv[1], "bank") == 0) {
 		bank = simple_strtoul(argv[2], NULL, 16);
@@ -388,8 +427,10 @@ static int do_flerase(cmd_tbl_t *cmdtp, int flag, int argc, char * const argv[])
 		return 1;
 	}
 
-	if (addr_first >= addr_last)
-		return CMD_RET_USAGE;
+	if (addr_first >= addr_last) {
+		cmd_usage(cmdtp);
+		return 1;
+	}
 
 	rcode = flash_sect_erase(addr_first, addr_last);
 	return rcode;
@@ -403,19 +444,45 @@ int flash_sect_erase (ulong addr_first, ulong addr_last)
 {
 	flash_info_t *info;
 	ulong bank;
+#ifdef CONFIG_SYS_MAX_FLASH_BANKS_DETECT
+	int s_first[CONFIG_SYS_MAX_FLASH_BANKS_DETECT], s_last[CONFIG_SYS_MAX_FLASH_BANKS_DETECT];
+#else
 	int s_first[CONFIG_SYS_MAX_FLASH_BANKS], s_last[CONFIG_SYS_MAX_FLASH_BANKS];
+#endif
 	int erased = 0;
 	int planned;
 	int rcode = 0;
-
+	int bPartialStart = 0;		// Start sector has to be erased partially
+	int bPartialEnd = 0;		// End sector has to be erased partially
+  uchar *pStartMem = NULL;
+  uchar *pEndMem = NULL;
+  int  StartMemLen = 0;
+  int  EndMemLen = 0;
+  
 	rcode = flash_fill_sect_ranges (addr_first, addr_last,
-					s_first, s_last, &planned );
+					s_first, s_last, &bPartialStart,
+			    &bPartialEnd, &planned );
 
 	if (planned && (rcode == 0)) {
-		for (bank=0,info = &flash_info[0];
+ 		for (bank=0,info = &flash_info[0];
 		     (bank < CONFIG_SYS_MAX_FLASH_BANKS) && (rcode == 0);
 		     ++bank, ++info) {
 			if (s_first[bank]>=0) {
+	     			  if(bPartialStart){
+			           StartMemLen = addr_first - info->start[s_first[bank]];
+			           pStartMem = (uchar *)calloc(StartMemLen, sizeof(char));
+			           memcpy(pStartMem, info->start[s_first[bank]], StartMemLen);
+              }
+              if(bPartialEnd){
+              	 if(info->start[s_last[bank]+1]!=0){ 
+              	 	EndMemLen =  info->start[s_last[bank]+1] - 1 - addr_last;
+              	}
+              	 else{
+              	 	EndMemLen =  info->start[0] + info->size - 1 - addr_last; /*last sector*/
+              	}	
+			           pEndMem = (uchar *)calloc(EndMemLen, sizeof(char));
+			           memcpy(pEndMem, addr_last+1 , EndMemLen);
+              }
 				erased += s_last[bank] - s_first[bank] + 1;
 				debug ("Erase Flash from 0x%08lx to 0x%08lx "
 					"in Bank # %ld ",
@@ -425,10 +492,25 @@ int flash_sect_erase (ulong addr_first, ulong addr_last)
 						info->start[s_last[bank]+1] - 1,
 					bank+1);
 				rcode = flash_erase (info, s_first[bank], s_last[bank]);
+				      if(bPartialStart){
+				      	   if(flash_write(pStartMem, (uchar *)info->start[s_first[bank]], StartMemLen)){
+				      	   	printf("write error!\n");
+				      	  }else{
+				      	   free(pStartMem);
+				      	  }
+				      }
+				      if(bPartialEnd){
+				      	   if(flash_write( pEndMem, addr_last+1, EndMemLen)){
+				      	   	printf("write error!\n");
+				      	  }else{
+				      	   free(pEndMem);
+				      	  }
+				      }
+				     
 			}
+			
 		}
-		if (rcode == 0)
-			printf("Erased %d sectors\n", erased);
+		printf ("Erased %d sectors\n", erased);
 	} else if (rcode == 0) {
 		puts ("Error: start and/or end address"
 			" not on sector boundary\n");
@@ -438,38 +520,40 @@ int flash_sect_erase (ulong addr_first, ulong addr_last)
 }
 #endif /* CONFIG_SYS_NO_FLASH */
 
-static int do_protect(cmd_tbl_t *cmdtp, int flag, int argc, char * const argv[])
+int do_protect (cmd_tbl_t *cmdtp, int flag, int argc, char *argv[])
 {
-	int rcode = 0;
 #ifndef CONFIG_SYS_NO_FLASH
-	flash_info_t *info = NULL;
+	flash_info_t *info;
 	ulong bank;
-	int i, n, sect_first = 0, sect_last = 0;
-#if defined(CONFIG_CMD_MTDPARTS)
+	int i, n, sect_first, sect_last;
+#endif /* CONFIG_SYS_NO_FLASH */
+#if !defined(CONFIG_SYS_NO_FLASH) || defined(CONFIG_HAS_DATAFLASH)
+	ulong addr_first, addr_last;
+#endif
+#if defined(CONFIG_CMD_JFFS2) && defined(CONFIG_CMD_MTDPARTS)
 	struct mtd_device *dev;
 	struct part_info *part;
 	u8 dev_type, dev_num, pnum;
 #endif
-#endif /* CONFIG_SYS_NO_FLASH */
 #ifdef CONFIG_HAS_DATAFLASH
 	int status;
 #endif
-#if !defined(CONFIG_SYS_NO_FLASH) || defined(CONFIG_HAS_DATAFLASH)
 	int p;
-	ulong addr_first, addr_last;
-#endif
+	int rcode = 0;
 
-	if (argc < 3)
-		return CMD_RET_USAGE;
+	if (argc < 3) {
+		cmd_usage(cmdtp);
+		return 1;
+	}
 
-#if !defined(CONFIG_SYS_NO_FLASH) || defined(CONFIG_HAS_DATAFLASH)
-	if (strcmp(argv[1], "off") == 0)
+	if (strcmp(argv[1], "off") == 0) {
 		p = 0;
-	else if (strcmp(argv[1], "on") == 0)
+	} else if (strcmp(argv[1], "on") == 0) {
 		p = 1;
-	else
-		return CMD_RET_USAGE;
-#endif
+	} else {
+		cmd_usage(cmdtp);
+		return 1;
+	}
 
 #ifdef CONFIG_HAS_DATAFLASH
 	if ((strcmp(argv[2], "all") != 0) && (strcmp(argv[2], "bank") != 0)) {
@@ -540,7 +624,7 @@ static int do_protect(cmd_tbl_t *cmdtp, int flag, int argc, char * const argv[])
 		return rcode;
 	}
 
-#if defined(CONFIG_CMD_MTDPARTS)
+#if defined(CONFIG_CMD_JFFS2) && defined(CONFIG_CMD_MTDPARTS)
 	/* protect on/off <part-id> */
 	if ((argc == 3) && (mtd_id_parse(argv[2], NULL, &dev_type, &dev_num) == 0)) {
 		mtdparts_init();
@@ -567,8 +651,10 @@ static int do_protect(cmd_tbl_t *cmdtp, int flag, int argc, char * const argv[])
 	}
 #endif
 
-	if (argc != 4)
-		return CMD_RET_USAGE;
+	if (argc != 4) {
+		cmd_usage(cmdtp);
+		return 1;
+	}
 
 	if (strcmp(argv[2], "bank") == 0) {
 		bank = simple_strtoul(argv[3], NULL, 16);
@@ -607,9 +693,10 @@ static int do_protect(cmd_tbl_t *cmdtp, int flag, int argc, char * const argv[])
 		return 1;
 	}
 
-	if (addr_first >= addr_last)
-		return CMD_RET_USAGE;
-
+	if (addr_first >= addr_last) {
+		cmd_usage(cmdtp);
+		return 1;
+	}
 	rcode = flash_sect_protect (p, addr_first, addr_last);
 #endif /* CONFIG_SYS_NO_FLASH */
 	return rcode;
@@ -620,12 +707,16 @@ int flash_sect_protect (int p, ulong addr_first, ulong addr_last)
 {
 	flash_info_t *info;
 	ulong bank;
+#ifdef CONFIG_SYS_MAX_FLASH_BANKS_DETECT
+	int s_first[CONFIG_SYS_MAX_FLASH_BANKS_DETECT], s_last[CONFIG_SYS_MAX_FLASH_BANKS_DETECT];
+#else
 	int s_first[CONFIG_SYS_MAX_FLASH_BANKS], s_last[CONFIG_SYS_MAX_FLASH_BANKS];
+#endif
 	int protected, i;
 	int planned;
 	int rcode;
 
-	rcode = flash_fill_sect_ranges( addr_first, addr_last, s_first, s_last, &planned );
+	rcode = flash_fill_sect_ranges( addr_first, addr_last, s_first, s_last, NULL, NULL, &planned );
 
 	protected = 0;
 
@@ -668,7 +759,7 @@ int flash_sect_protect (int p, ulong addr_first, ulong addr_last)
 
 
 /**************************************************/
-#if defined(CONFIG_CMD_MTDPARTS)
+#if defined(CONFIG_CMD_JFFS2) && defined(CONFIG_CMD_MTDPARTS)
 # define TMP_ERASE	"erase <part-id>\n    - erase partition\n"
 # define TMP_PROT_ON	"protect on <part-id>\n    - protect partition\n"
 # define TMP_PROT_OFF	"protect off <part-id>\n    - make partition writable\n"

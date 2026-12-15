@@ -27,11 +27,11 @@
  */
 
 #include <common.h>
-#include <serial.h>
+#include <stdio_dev.h>
 
-#if defined(CONFIG_CPU_V6) || defined(CONFIG_CPU_V7)
+#if defined(CONFIG_CPU_V6)
 /*
- * ARMV6 & ARMV7
+ * ARMV6
  */
 #define DCC_RBIT	(1 << 30)
 #define DCC_WBIT	(1 << 29)
@@ -61,22 +61,6 @@
 #define status_dcc(x)	\
 		__asm__ volatile ("mrc p14, 0, %0, c14, c0, 0\n" : "=r" (x))
 
-#elif defined(CONFIG_CPU_ARMV8)
-/*
- * ARMV8
- */
-#define DCC_RBIT	(1 << 30)
-#define DCC_WBIT	(1 << 29)
-
-#define write_dcc(x)   \
-		__asm__ volatile ("msr dbgdtrtx_el0, %0\n" : : "r" (x))
-
-#define read_dcc(x)    \
-		__asm__ volatile ("mrs %0, dbgdtrrx_el0\n" : "=r" (x))
-
-#define status_dcc(x)  \
-		__asm__ volatile ("mrs %0, mdccsr_el0\n" : "=r" (x))
-
 #else
 #define DCC_RBIT	(1 << 0)
 #define DCC_WBIT	(1 << 1)
@@ -105,12 +89,21 @@
 
 #define TIMEOUT_COUNT 0x4000000
 
-static int arm_dcc_init(void)
+#ifndef CONFIG_ARM_DCC_MULTI
+#define arm_dcc_init serial_init
+void serial_setbrg(void) {}
+#define arm_dcc_getc serial_getc
+#define arm_dcc_putc serial_putc
+#define arm_dcc_puts serial_puts
+#define arm_dcc_tstc serial_tstc
+#endif
+
+int arm_dcc_init(void)
 {
 	return 0;
 }
 
-static int arm_dcc_getc(void)
+int arm_dcc_getc(void)
 {
 	int ch;
 	register unsigned int reg;
@@ -123,7 +116,7 @@ static int arm_dcc_getc(void)
 	return ch;
 }
 
-static void arm_dcc_putc(char ch)
+void arm_dcc_putc(char ch)
 {
 	register unsigned int reg;
 	unsigned int timeout_count = TIMEOUT_COUNT;
@@ -139,7 +132,13 @@ static void arm_dcc_putc(char ch)
 		write_dcc(ch);
 }
 
-static int arm_dcc_tstc(void)
+void arm_dcc_puts(const char *s)
+{
+	while (*s)
+		arm_dcc_putc(*s++);
+}
+
+int arm_dcc_tstc(void)
 {
 	register unsigned int reg;
 
@@ -148,27 +147,24 @@ static int arm_dcc_tstc(void)
 	return reg;
 }
 
-static void arm_dcc_setbrg(void)
-{
-}
+#ifdef CONFIG_ARM_DCC_MULTI
+static struct stdio_dev arm_dcc_dev;
 
-static struct serial_device arm_dcc_drv = {
-	.name	= "arm_dcc",
-	.start	= arm_dcc_init,
-	.stop	= NULL,
-	.setbrg	= arm_dcc_setbrg,
-	.putc	= arm_dcc_putc,
-	.puts	= default_serial_puts,
-	.getc	= arm_dcc_getc,
-	.tstc	= arm_dcc_tstc,
-};
-
-void arm_dcc_initialize(void)
+int drv_arm_dcc_init(void)
 {
-	serial_register(&arm_dcc_drv);
-}
+	int rc;
 
-__weak struct serial_device *default_serial_console(void)
-{
-	return &arm_dcc_drv;
+	/* Device initialization */
+	memset(&arm_dcc_dev, 0, sizeof(arm_dcc_dev));
+
+	strcpy(arm_dcc_dev.name, "dcc");
+	arm_dcc_dev.ext = 0;	/* No extensions */
+	arm_dcc_dev.flags = DEV_FLAGS_INPUT | DEV_FLAGS_OUTPUT;
+	arm_dcc_dev.tstc = arm_dcc_tstc;	/* 'tstc' function */
+	arm_dcc_dev.getc = arm_dcc_getc;	/* 'getc' function */
+	arm_dcc_dev.putc = arm_dcc_putc;	/* 'putc' function */
+	arm_dcc_dev.puts = arm_dcc_puts;	/* 'puts' function */
+
+	return stdio_register(&arm_dcc_dev);
 }
+#endif

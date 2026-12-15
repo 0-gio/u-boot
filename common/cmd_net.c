@@ -2,7 +2,23 @@
  * (C) Copyright 2000
  * Wolfgang Denk, DENX Software Engineering, wd@denx.de.
  *
- * SPDX-License-Identifier:	GPL-2.0+
+ * See file CREDITS for list of people who contributed to this
+ * project.
+ *
+ * This program is free software; you can redistribute it and/or
+ * modify it under the terms of the GNU General Public License as
+ * published by the Free Software Foundation; either version 2 of
+ * the License, or (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU General Public License for more details.
+ *
+ * You should have received a copy of the GNU General Public License
+ * along with this program; if not, write to the Free Software
+ * Foundation, Inc., 59 Temple Place, Suite 330, Boston,
+ * MA 02111-1307 USA
  */
 
 /*
@@ -12,11 +28,13 @@
 #include <command.h>
 #include <net.h>
 
-static int netboot_common(enum proto_t, cmd_tbl_t *, int, char * const []);
+extern int do_bootm (cmd_tbl_t *, int, int, char *[]);
 
-static int do_bootp(cmd_tbl_t *cmdtp, int flag, int argc, char * const argv[])
+static int netboot_common (proto_t, cmd_tbl_t *, int , char *[]);
+
+int do_bootp (cmd_tbl_t *cmdtp, int flag, int argc, char *argv[])
 {
-	return netboot_common(BOOTP, cmdtp, argc, argv);
+	return netboot_common (BOOTP, cmdtp, argc, argv);
 }
 
 U_BOOT_CMD(
@@ -25,14 +43,9 @@ U_BOOT_CMD(
 	"[loadAddress] [[hostIPaddr:]bootfilename]"
 );
 
-int do_tftpb(cmd_tbl_t *cmdtp, int flag, int argc, char * const argv[])
+int do_tftpb (cmd_tbl_t *cmdtp, int flag, int argc, char *argv[])
 {
-	int ret;
-
-	bootstage_mark_name(BOOTSTAGE_KERNELREAD_START, "tftp_start");
-	ret = netboot_common(TFTPGET, cmdtp, argc, argv);
-	bootstage_mark_name(BOOTSTAGE_KERNELREAD_STOP, "tftp_done");
-	return ret;
+	return netboot_common (TFTP, cmdtp, argc, argv);
 }
 
 U_BOOT_CMD(
@@ -41,40 +54,24 @@ U_BOOT_CMD(
 	"[loadAddress] [[hostIPaddr:]bootfilename]"
 );
 
-#ifdef CONFIG_CMD_TFTPPUT
-int do_tftpput(cmd_tbl_t *cmdtp, int flag, int argc, char * const argv[])
+#ifdef CONFIG_CMD_HTTPD
+int do_httpd (cmd_tbl_t *cmdtp, int flag, int argc, char *argv[])
 {
-	return netboot_common(TFTPPUT, cmdtp, argc, argv);
+    return netboot_common (HTTP, cmdtp, argc, argv);
 }
 
 U_BOOT_CMD(
-	tftpput,	4,	1,	do_tftpput,
-	"TFTP put command, for uploading files to a server",
-	"Address Size [[hostIPaddr:]filename]"
+    httpd,   1,  1,  do_httpd,
+   "httpd- start http server\n",
+	    "using http default port\n"
 );
 #endif
+				
 
-#ifdef CONFIG_CMD_TFTPSRV
-static int do_tftpsrv(cmd_tbl_t *cmdtp, int flag, int argc, char *const argv[])
+
+int do_rarpb (cmd_tbl_t *cmdtp, int flag, int argc, char *argv[])
 {
-	return netboot_common(TFTPSRV, cmdtp, argc, argv);
-}
-
-U_BOOT_CMD(
-	tftpsrv,	2,	1,	do_tftpsrv,
-	"act as a TFTP server and boot the first received file",
-	"[loadAddress]\n"
-	"Listen for an incoming TFTP transfer, receive a file and boot it.\n"
-	"The transfer is aborted if a transfer has not been started after\n"
-	"about 50 seconds or if Ctrl-C is pressed."
-);
-#endif
-
-
-#ifdef CONFIG_CMD_RARP
-int do_rarpb(cmd_tbl_t *cmdtp, int flag, int argc, char * const argv[])
-{
-	return netboot_common(RARP, cmdtp, argc, argv);
+	return netboot_common (RARP, cmdtp, argc, argv);
 }
 
 U_BOOT_CMD(
@@ -82,10 +79,9 @@ U_BOOT_CMD(
 	"boot image via network using RARP/TFTP protocol",
 	"[loadAddress] [[hostIPaddr:]bootfilename]"
 );
-#endif
 
 #if defined(CONFIG_CMD_DHCP)
-static int do_dhcp(cmd_tbl_t *cmdtp, int flag, int argc, char * const argv[])
+int do_dhcp (cmd_tbl_t *cmdtp, int flag, int argc, char *argv[])
 {
 	return netboot_common(DHCP, cmdtp, argc, argv);
 }
@@ -98,7 +94,7 @@ U_BOOT_CMD(
 #endif
 
 #if defined(CONFIG_CMD_NFS)
-static int do_nfs(cmd_tbl_t *cmdtp, int flag, int argc, char * const argv[])
+int do_nfs (cmd_tbl_t *cmdtp, int flag, int argc, char *argv[])
 {
 	return netboot_common(NFS, cmdtp, argc, argv);
 }
@@ -110,69 +106,67 @@ U_BOOT_CMD(
 );
 #endif
 
-static void netboot_update_env(void)
+static void netboot_update_env (void)
 {
 	char tmp[22];
 
-	if (net_gateway.s_addr) {
-		ip_to_string(net_gateway, tmp);
-		setenv("gatewayip", tmp);
+	if (NetOurGatewayIP) {
+		ip_to_string (NetOurGatewayIP, tmp);
+		setenv ("gatewayip", tmp);
 	}
 
-	if (net_netmask.s_addr) {
-		ip_to_string(net_netmask, tmp);
-		setenv("netmask", tmp);
+	if (NetOurSubnetMask) {
+		ip_to_string (NetOurSubnetMask, tmp);
+		setenv ("netmask", tmp);
 	}
 
-	if (net_hostname[0])
-		setenv("hostname", net_hostname);
+	if (NetOurHostName[0])
+		setenv ("hostname", NetOurHostName);
 
-	if (net_root_path[0])
-		setenv("rootpath", net_root_path);
+	if (NetOurRootPath[0])
+		setenv ("rootpath", NetOurRootPath);
 
-	if (net_ip.s_addr) {
-		ip_to_string(net_ip, tmp);
-		setenv("ipaddr", tmp);
+	if (NetOurIP) {
+		ip_to_string (NetOurIP, tmp);
+		setenv ("ipaddr", tmp);
 	}
-#if !defined(CONFIG_BOOTP_SERVERIP)
-	/*
-	 * Only attempt to change serverip if net/bootp.c:BootpCopyNetParams()
-	 * could have set it
-	 */
-	if (net_server_ip.s_addr) {
-		ip_to_string(net_server_ip, tmp);
-		setenv("serverip", tmp);
+
+	if (NetServerIP) {
+		ip_to_string (NetServerIP, tmp);
+		setenv ("serverip", tmp);
 	}
-#endif
-	if (net_dns_server.s_addr) {
-		ip_to_string(net_dns_server, tmp);
-		setenv("dnsip", tmp);
+
+	if (NetOurDNSIP) {
+		ip_to_string (NetOurDNSIP, tmp);
+		setenv ("dnsip", tmp);
 	}
 #if defined(CONFIG_BOOTP_DNS2)
-	if (net_dns_server2.s_addr) {
-		ip_to_string(net_dns_server2, tmp);
-		setenv("dnsip2", tmp);
+	if (NetOurDNS2IP) {
+		ip_to_string (NetOurDNS2IP, tmp);
+		setenv ("dnsip2", tmp);
 	}
 #endif
-	if (net_nis_domain[0])
-		setenv("domain", net_nis_domain);
+	if (NetOurNISDomain[0])
+		setenv ("domain", NetOurNISDomain);
 
-#if defined(CONFIG_CMD_SNTP) && defined(CONFIG_BOOTP_TIMEOFFSET)
-	if (net_ntp_time_offset) {
-		sprintf(tmp, "%d", net_ntp_time_offset);
-		setenv("timeoffset", tmp);
+#if defined(CONFIG_CMD_SNTP) \
+    && defined(CONFIG_BOOTP_TIMEOFFSET)
+	if (NetTimeOffset) {
+		sprintf (tmp, "%d", NetTimeOffset);
+		setenv ("timeoffset", tmp);
 	}
 #endif
-#if defined(CONFIG_CMD_SNTP) && defined(CONFIG_BOOTP_NTPSERVER)
-	if (net_ntp_server.s_addr) {
-		ip_to_string(net_ntp_server, tmp);
-		setenv("ntpserverip", tmp);
+#if defined(CONFIG_CMD_SNTP) \
+    && defined(CONFIG_BOOTP_NTPSERVER)
+	if (NetNtpServerIP) {
+		ip_to_string (NetNtpServerIP, tmp);
+		setenv ("ntpserverip", tmp);
 	}
 #endif
 }
 
-static int netboot_common(enum proto_t proto, cmd_tbl_t *cmdtp, int argc,
-		char * const argv[])
+static int
+netboot_common (proto_t proto, cmd_tbl_t *cmdtp, int argc, char *argv[])
 {
 	char *s;
 	char *end;
@@ -181,9 +175,9 @@ static int netboot_common(enum proto_t proto, cmd_tbl_t *cmdtp, int argc,
 	ulong addr;
 
 	/* pre-set load_addr */
-	s = getenv("loadaddr");
-	if (s != NULL)
+	if ((s = getenv("loadaddr")) != NULL) {
 		load_addr = simple_strtoul(s, NULL, 16);
+	}
 
 	switch (argc) {
 	case 1:
@@ -199,82 +193,77 @@ static int netboot_common(enum proto_t proto, cmd_tbl_t *cmdtp, int argc,
 		if (end == (argv[1] + strlen(argv[1])))
 			load_addr = addr;
 		else
-			copy_filename(net_boot_file_name, argv[1],
-				      sizeof(net_boot_file_name));
+			copy_filename(BootFile, argv[1], sizeof(BootFile));
 		break;
 
-	case 3:
-		load_addr = simple_strtoul(argv[1], NULL, 16);
-		copy_filename(net_boot_file_name, argv[2],
-			      sizeof(net_boot_file_name));
+	case 3:	load_addr = simple_strtoul(argv[1], NULL, 16);
+		copy_filename (BootFile, argv[2], sizeof(BootFile));
 
 		break;
 
-#ifdef CONFIG_CMD_TFTPPUT
-	case 4:
-		if (strict_strtoul(argv[1], 16, &save_addr) < 0 ||
-		    strict_strtoul(argv[2], 16, &save_size) < 0) {
-			printf("Invalid address/size\n");
-			return CMD_RET_USAGE;
-		}
-		copy_filename(net_boot_file_name, argv[3],
-			      sizeof(net_boot_file_name));
-		break;
-#endif
-	default:
-		bootstage_error(BOOTSTAGE_ID_NET_START);
-		return CMD_RET_USAGE;
+	default: cmd_usage(cmdtp);
+		show_boot_progress (-80);
+		return 1;
 	}
-	bootstage_mark(BOOTSTAGE_ID_NET_START);
 
-	size = net_loop(proto);
-	if (size < 0) {
-		bootstage_error(BOOTSTAGE_ID_NET_NETLOOP_OK);
-		return CMD_RET_FAILURE;
+	show_boot_progress (80);
+	if ((size = NetLoop(proto)) < 0) {
+		show_boot_progress (-81);
+		return 1;
 	}
-	bootstage_mark(BOOTSTAGE_ID_NET_NETLOOP_OK);
 
-	/* net_loop ok, update environment */
+	show_boot_progress (81);
+	/* NetLoop ok, update environment */
 	netboot_update_env();
 
 	/* done if no file was loaded (no errors though) */
 	if (size == 0) {
-		bootstage_error(BOOTSTAGE_ID_NET_LOADED);
-		return CMD_RET_SUCCESS;
+		show_boot_progress (-82);
+		return 0;
 	}
 
 	/* flush cache */
 	flush_cache(load_addr, size);
 
-	bootstage_mark(BOOTSTAGE_ID_NET_LOADED);
+	/* Loading ok, check if we should attempt an auto-start */
+	if (((s = getenv("autostart")) != NULL) && (strcmp(s,"yes") == 0)) {
+		char *local_args[2];
+		local_args[0] = argv[0];
+		local_args[1] = NULL;
 
-	rcode = bootm_maybe_autostart(cmdtp, argv[0]);
+		printf ("Automatic boot of image at addr 0x%08lX ...\n",
+			load_addr);
+		show_boot_progress (82);
+		rcode = do_bootm (cmdtp, 0, 1, local_args);
+	}
 
-	if (rcode == CMD_RET_SUCCESS)
-		bootstage_mark(BOOTSTAGE_ID_NET_DONE);
+	if (rcode < 0)
+		show_boot_progress (-83);
 	else
-		bootstage_error(BOOTSTAGE_ID_NET_DONE_ERR);
+		show_boot_progress (84);
 	return rcode;
 }
 
 #if defined(CONFIG_CMD_PING)
-static int do_ping(cmd_tbl_t *cmdtp, int flag, int argc, char * const argv[])
+int do_ping (cmd_tbl_t *cmdtp, int flag, int argc, char *argv[])
 {
 	if (argc < 2)
-		return CMD_RET_USAGE;
+		return -1;
 
-	net_ping_ip = string_to_ip(argv[1]);
-	if (net_ping_ip.s_addr == 0)
-		return CMD_RET_USAGE;
+	NetPingIP = string_to_ip(argv[1]);
+	if (NetPingIP == 0) {
+		cmd_usage(cmdtp);
+		return -1;
+	}
 
-	if (net_loop(PING) < 0) {
+	if (NetLoop(PING) < 0) {
 		printf("ping failed; host %s is not alive\n", argv[1]);
-		return CMD_RET_FAILURE;
+		return 1;
 	}
 
 	printf("host %s is alive\n", argv[1]);
 
-	return CMD_RET_SUCCESS;
+	return 0;
 }
 
 U_BOOT_CMD(
@@ -290,76 +279,72 @@ static void cdp_update_env(void)
 {
 	char tmp[16];
 
-	if (cdp_appliance_vlan != htons(-1)) {
-		printf("CDP offered appliance VLAN %d\n",
-		       ntohs(cdp_appliance_vlan));
-		vlan_to_string(cdp_appliance_vlan, tmp);
+	if (CDPApplianceVLAN != htons(-1)) {
+		printf("CDP offered appliance VLAN %d\n", ntohs(CDPApplianceVLAN));
+		VLAN_to_string(CDPApplianceVLAN, tmp);
 		setenv("vlan", tmp);
-		net_our_vlan = cdp_appliance_vlan;
+		NetOurVLAN = CDPApplianceVLAN;
 	}
 
-	if (cdp_native_vlan != htons(-1)) {
-		printf("CDP offered native VLAN %d\n", ntohs(cdp_native_vlan));
-		vlan_to_string(cdp_native_vlan, tmp);
+	if (CDPNativeVLAN != htons(-1)) {
+		printf("CDP offered native VLAN %d\n", ntohs(CDPNativeVLAN));
+		VLAN_to_string(CDPNativeVLAN, tmp);
 		setenv("nvlan", tmp);
-		net_native_vlan = cdp_native_vlan;
+		NetOurNativeVLAN = CDPNativeVLAN;
 	}
+
 }
 
-int do_cdp(cmd_tbl_t *cmdtp, int flag, int argc, char * const argv[])
+int do_cdp (cmd_tbl_t *cmdtp, int flag, int argc, char *argv[])
 {
 	int r;
 
-	r = net_loop(CDP);
+	r = NetLoop(CDP);
 	if (r < 0) {
 		printf("cdp failed; perhaps not a CISCO switch?\n");
-		return CMD_RET_FAILURE;
+		return 1;
 	}
 
 	cdp_update_env();
 
-	return CMD_RET_SUCCESS;
+	return 0;
 }
 
 U_BOOT_CMD(
 	cdp,	1,	1,	do_cdp,
 	"Perform CDP network configuration",
-	"\n"
 );
 #endif
 
 #if defined(CONFIG_CMD_SNTP)
-int do_sntp(cmd_tbl_t *cmdtp, int flag, int argc, char * const argv[])
+int do_sntp (cmd_tbl_t *cmdtp, int flag, int argc, char *argv[])
 {
 	char *toff;
 
 	if (argc < 2) {
-		net_ntp_server = getenv_ip("ntpserverip");
-		if (net_ntp_server.s_addr == 0) {
-			printf("ntpserverip not set\n");
-			return CMD_RET_FAILURE;
+		NetNtpServerIP = getenv_IPaddr ("ntpserverip");
+		if (NetNtpServerIP == 0) {
+			printf ("ntpserverip not set\n");
+			return (1);
 		}
 	} else {
-		net_ntp_server = string_to_ip(argv[1]);
-		if (net_ntp_server.s_addr == 0) {
-			printf("Bad NTP server IP address\n");
-			return CMD_RET_FAILURE;
+		NetNtpServerIP = string_to_ip(argv[1]);
+		if (NetNtpServerIP == 0) {
+			printf ("Bad NTP server IP address\n");
+			return (1);
 		}
 	}
 
-	toff = getenv("timeoffset");
-	if (toff == NULL)
-		net_ntp_time_offset = 0;
-	else
-		net_ntp_time_offset = simple_strtol(toff, NULL, 10);
+	toff = getenv ("timeoffset");
+	if (toff == NULL) NetTimeOffset = 0;
+	else NetTimeOffset = simple_strtol (toff, NULL, 10);
 
-	if (net_loop(SNTP) < 0) {
-		printf("SNTP failed: host %pI4 not responding\n",
-		       &net_ntp_server);
-		return CMD_RET_FAILURE;
+	if (NetLoop(SNTP) < 0) {
+		printf("SNTP failed: host %s not responding\n", argv[1]);
+		return 1;
 	}
 
-	return CMD_RET_SUCCESS;
+	return 0;
 }
 
 U_BOOT_CMD(
@@ -370,10 +355,12 @@ U_BOOT_CMD(
 #endif
 
 #if defined(CONFIG_CMD_DNS)
-int do_dns(cmd_tbl_t *cmdtp, int flag, int argc, char * const argv[])
+int do_dns(cmd_tbl_t *cmdtp, int flag, int argc, char *argv[])
 {
-	if (argc == 1)
-		return CMD_RET_USAGE;
+	if (argc == 1) {
+		cmd_usage(cmdtp);
+		return -1;
+	}
 
 	/*
 	 * We should check for a valid hostname:
@@ -389,22 +376,22 @@ int do_dns(cmd_tbl_t *cmdtp, int flag, int argc, char * const argv[])
 	 */
 	if (strlen(argv[1]) >= 255) {
 		printf("dns error: hostname too long\n");
-		return CMD_RET_FAILURE;
+		return 1;
 	}
 
-	net_dns_resolve = argv[1];
+	NetDNSResolve = argv[1];
 
 	if (argc == 3)
-		net_dns_env_var = argv[2];
+		NetDNSenvvar = argv[2];
 	else
-		net_dns_env_var = NULL;
+		NetDNSenvvar = NULL;
 
-	if (net_loop(DNS) < 0) {
+	if (NetLoop(DNS) < 0) {
 		printf("dns lookup of %s failed, check setup\n", argv[1]);
-		return CMD_RET_FAILURE;
+		return 1;
 	}
 
-	return CMD_RET_SUCCESS;
+	return 0;
 }
 
 U_BOOT_CMD(
@@ -414,58 +401,3 @@ U_BOOT_CMD(
 );
 
 #endif	/* CONFIG_CMD_DNS */
-
-#if defined(CONFIG_CMD_LINK_LOCAL)
-static int do_link_local(cmd_tbl_t *cmdtp, int flag, int argc,
-			char * const argv[])
-{
-	char tmp[22];
-
-	if (net_loop(LINKLOCAL) < 0)
-		return CMD_RET_FAILURE;
-
-	net_gateway.s_addr = 0;
-	ip_to_string(net_gateway, tmp);
-	setenv("gatewayip", tmp);
-
-	ip_to_string(net_netmask, tmp);
-	setenv("netmask", tmp);
-
-	ip_to_string(net_ip, tmp);
-	setenv("ipaddr", tmp);
-	setenv("llipaddr", tmp); /* store this for next time */
-
-	return CMD_RET_SUCCESS;
-}
-
-U_BOOT_CMD(
-	linklocal,	1,	1,	do_link_local,
-	"acquire a network IP address using the link-local protocol",
-	""
-);
-
-#endif  /* CONFIG_CMD_LINK_LOCAL */
-
-#if defined(CONFIG_UIP_HTTPD)
-
-extern int g_web_start;
-extern int NetLoopHttpd(void);
-
-int do_httpd(cmd_tbl_t *cmdtp, int flag, int argc, char * const argv[])
-{
-	printf("Start web server.\n");
-
-	g_web_start = 1;
-	NetLoopHttpd();
-
-	printf("Exit web server\n");
-
-	return 0;
-}
-
-U_BOOT_CMD(
-	httpd, 1, 1, do_httpd,
-	"Start httpd server",
-);
-
-#endif /* CONFIG_UIP_HTTPD */

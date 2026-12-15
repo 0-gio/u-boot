@@ -9,7 +9,23 @@
  * (C) Copyright 2000
  * Wolfgang Denk, DENX Software Engineering, wd@denx.de.
  *
- * SPDX-License-Identifier:	GPL-2.0+
+ * See file CREDITS for list of people who contributed to this
+ * project.
+ *
+ * This program is free software; you can redistribute it and/or
+ * modify it under the terms of the GNU General Public License as
+ * published by the Free Software Foundation; either version 2 of
+ * the License, or (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU General Public License for more details.
+ *
+ * You should have received a copy of the GNU General Public License
+ * along with this program; if not, write to the Free Software
+ * Foundation, Inc., 59 Temple Place, Suite 330, Boston,
+ * MA 02111-1307 USA
  */
 
 /*
@@ -29,6 +45,15 @@ extern unsigned long search_exception_table(unsigned long);
 /* THIS NEEDS CHANGING to use the board info structure.
  */
 #define END_OF_MEM	(gd->bd->bi_memstart + gd->bd->bi_memsize)
+
+static __inline__ void set_tsr(unsigned long val)
+{
+#if defined(CONFIG_440)
+	asm volatile("mtspr 0x150, %0" : : "r" (val));
+#else
+	asm volatile("mttsr %0" : : "r" (val));
+#endif
+}
 
 static __inline__ unsigned long get_esr(void)
 {
@@ -58,7 +83,8 @@ extern void do_bedbug_breakpoint(struct pt_regs *);
  * Trap & Exception support
  */
 
-static void print_backtrace(unsigned long *sp)
+void
+print_backtrace(unsigned long *sp)
 {
 	int cnt = 0;
 	unsigned long i;
@@ -78,7 +104,7 @@ static void print_backtrace(unsigned long *sp)
 	printf("\n");
 }
 
-void show_regs(struct pt_regs *regs)
+void show_regs(struct pt_regs * regs)
 {
 	int i;
 
@@ -104,14 +130,16 @@ void show_regs(struct pt_regs *regs)
 }
 
 
-static void _exception(int signr, struct pt_regs *regs)
+void
+_exception(int signr, struct pt_regs *regs)
 {
 	show_regs(regs);
 	print_backtrace((unsigned long *)regs->gpr[1]);
 	panic("Exception");
 }
 
-void MachineCheckException(struct pt_regs *regs)
+void
+MachineCheckException(struct pt_regs *regs)
 {
 	unsigned long fixup, val;
 #if defined(CONFIG_440EPX) || defined(CONFIG_440GRX)
@@ -181,22 +209,6 @@ void MachineCheckException(struct pt_regs *regs)
 		/* Clear MCSR */
 		mtspr(SPRN_MCSR, val);
 	}
-
-#if defined(CONFIG_DDR_ECC) && defined(CONFIG_SDRAM_PPC4xx_IBM_DDR2)
-	/*
-	 * Read and print ECC status register/info:
-	 * The faulting address is only known upon uncorrectable ECC
-	 * errors.
-	 */
-	mfsdram(SDRAM_ECCES, val);
-	if (val & SDRAM_ECCES_CE)
-		printf("ECC: Correctable error\n");
-	if (val & SDRAM_ECCES_UE) {
-		printf("ECC: Uncorrectable error at 0x%02x%08x\n",
-		       mfdcr(SDRAM_ERRADDULL), mfdcr(SDRAM_ERRADDLLL));
-	}
-#endif /* CONFIG_DDR_ECC ... */
-
 #if defined(CONFIG_440EPX) || defined(CONFIG_440GRX)
 	mfsdram(DDR0_00, val) ;
 	printf("DDR0: DDR0_00 %lx\n", val);
@@ -293,7 +305,8 @@ void MachineCheckException(struct pt_regs *regs)
 	panic("machine check");
 }
 
-void AlignmentException(struct pt_regs *regs)
+void
+AlignmentException(struct pt_regs *regs)
 {
 #if defined(CONFIG_CMD_KGDB)
 	if (debugger_exception_handler && (*debugger_exception_handler)(regs))
@@ -305,7 +318,8 @@ void AlignmentException(struct pt_regs *regs)
 	panic("Alignment Exception");
 }
 
-void ProgramCheckException(struct pt_regs *regs)
+void
+ProgramCheckException(struct pt_regs *regs)
 {
 	long esr_val;
 
@@ -328,12 +342,13 @@ void ProgramCheckException(struct pt_regs *regs)
 	panic("Program Check Exception");
 }
 
-void DecrementerPITException(struct pt_regs *regs)
+void
+DecrementerPITException(struct pt_regs *regs)
 {
 	/*
 	 * Reset PIT interrupt
 	 */
-	mtspr(SPRN_TSR, 0x08000000);
+	set_tsr(0x08000000);
 
 	/*
 	 * Call timer_interrupt routine in interrupts.c
@@ -342,7 +357,8 @@ void DecrementerPITException(struct pt_regs *regs)
 }
 
 
-void UnknownException(struct pt_regs *regs)
+void
+UnknownException(struct pt_regs *regs)
 {
 #if defined(CONFIG_CMD_KGDB)
 	if (debugger_exception_handler && (*debugger_exception_handler)(regs))
@@ -354,7 +370,8 @@ void UnknownException(struct pt_regs *regs)
 	_exception(0, regs);
 }
 
-void DebugException(struct pt_regs *regs)
+void
+DebugException(struct pt_regs *regs)
 {
 	printf("Debugger trap at @ %lx\n", regs->nip );
 	show_regs(regs);

@@ -2,7 +2,27 @@
  * Copyright (c) 1995, 1996, 2001, 2002
  * Erik Theisen.  All rights reserved.
  *
- * SPDX-License-Identifier:	BSD-3-Clause
+ * Redistribution and use in source and binary forms, with or without
+ * modification, are permitted provided that the following conditions
+ * are met:
+ * 1. Redistributions of source code must retain the above copyright
+ *    notice, this list of conditions and the following disclaimer.
+ * 2. Redistributions in binary form must reproduce the above copyright
+ *    notice, this list of conditions and the following disclaimer in the
+ *    documentation and/or other materials provided with the distribution.
+ * 3. The name of the author may not be used to endorse or promote products
+ *    derived from this software without specific prior written permission
+ *
+ * THIS SOFTWARE IS PROVIDED BY THE AUTHOR ``AS IS'' AND ANY EXPRESS OR
+ * IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE IMPLIED WARRANTIES
+ * OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE DISCLAIMED.
+ * IN NO EVENT SHALL THE AUTHOR BE LIABLE FOR ANY DIRECT, INDIRECT,
+ * INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT
+ * NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE,
+ * DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY
+ * THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
+ * (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF
+ * THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
  */
 
 /*
@@ -27,16 +47,6 @@ typedef uint32_t	Elf32_Off;	/* Unsigned file offset */
 typedef int32_t		Elf32_Sword;	/* Signed large integer */
 typedef uint32_t	Elf32_Word;	/* Unsigned large integer */
 typedef uint16_t	Elf32_Half;	/* Unsigned medium integer */
-
-/* 64-bit ELF base types. */
-typedef uint64_t	Elf64_Addr;
-typedef uint16_t	Elf64_Half;
-typedef int16_t		Elf64_SHalf;
-typedef uint64_t	Elf64_Off;
-typedef int32_t		Elf64_Sword;
-typedef uint32_t	Elf64_Word;
-typedef uint64_t	Elf64_Xword;
-typedef int64_t		Elf64_Sxword;
 
 /* e_ident[] identification indexes */
 #define EI_MAG0		0		/* file ID */
@@ -112,25 +122,6 @@ typedef struct elfhdr{
 	Elf32_Half	e_shstrndx;	/* section header table's "section
 					   header string table" entry offset */
 } Elf32_Ehdr;
-
-/*ELF64 Header */
-typedef struct elf64hdr{
-	unsigned char   e_ident[EI_NIDENT]; /* ELF Identification */
-	Elf64_Half      e_type;         /* object file type */
-	Elf64_Half      e_machine;      /* machine */
-	Elf64_Word      e_version;      /* object file version */
-	Elf64_Addr      e_entry;        /* virtual entry point */
-	Elf64_Off       e_phoff;        /* program header table offset */
-	Elf64_Off       e_shoff;        /* section header table offset */
-	Elf64_Word      e_flags;        /* processor-specific flags */
-	Elf64_Half      e_ehsize;       /* ELF header size */
-	Elf64_Half      e_phentsize;    /* program header entry size */
-	Elf64_Half      e_phnum;        /* number of program header entries */
-	Elf64_Half      e_shentsize;    /* section header entry size */
-	Elf64_Half      e_shnum;        /* number of section header entries */
-	Elf64_Half      e_shstrndx;     /* section header table's "section
-                                   header string table" entry offset */
-} Elf64_Ehdr;
 
 /* e_type */
 #define ET_NONE		0		/* No file type */
@@ -408,11 +399,6 @@ typedef struct
 	Elf32_Sword	r_addend;
 } Elf32_Rela;
 
-typedef struct {
-	Elf64_Addr r_offset;	/* Location at which to apply the action */
-	Elf64_Xword r_info;	/* index and type of relocation */
-} Elf64_Rel;
-
 /* Extract relocation info - r_info */
 #define ELF32_R_SYM(i)		((i) >> 8)
 #define ELF32_R_TYPE(i)		((unsigned char) (i))
@@ -429,18 +415,6 @@ typedef struct {
 	Elf32_Word	p_flags;	/* flags */
 	Elf32_Word	p_align;	/* memory alignment */
 } Elf32_Phdr;
-
-/* Program Header Elf64*/
-typedef struct {
-	Elf64_Word      p_type;         /* segment type */
-	Elf64_Word      p_flags;        /* flags */
-	Elf64_Off       p_offset;       /* segment offset */
-	Elf64_Addr      p_vaddr;        /* virtual address of segment */
-	Elf64_Addr      p_paddr;        /* physical address - ignored? */
-	Elf64_Xword     p_filesz;       /* number of bytes in file for seg. */
-	Elf64_Xword     p_memsz;        /* number of bytes in mem. for seg. */
-	Elf64_Xword     p_align;        /* memory alignment */
-} Elf64_Phdr;
 
 /* Segment types - p_type */
 #define PT_NULL		0		/* unused */
@@ -476,17 +450,6 @@ typedef struct
 } Elf32_Dyn;
 
 extern Elf32_Dyn	_DYNAMIC[];
-
-typedef struct {
-	Elf64_Sxword d_tag;		/* entry tag value */
-	union {
-		Elf64_Xword d_val;
-		Elf64_Addr d_ptr;
-	} d_un;
-} Elf64_Dyn;
-
-#define ELF64_R_SYM(i)			((i) >> 32)
-#define ELF64_R_TYPE(i)			((i) & 0xffffffff)
 
 /* Dynamic Array Tags - d_tag */
 #define DT_NULL		0		/* marks end of _DYNAMIC array */
@@ -626,7 +589,5 @@ unsigned long elf_hash(const unsigned char *name);
 /* This is a phony reloc to handle any old fashioned TOC16 references
    that may still be in object files.  */
 #define R_PPC_TOC16             255
-
-int valid_elf_image(unsigned long addr);
 
 #endif /* _ELF_H */

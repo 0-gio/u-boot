@@ -44,15 +44,11 @@
 #ifdef __linux__
 # include <endian.h>
 # include <byteswap.h>
-#elif defined(__MACH__) || defined(__FreeBSD__)
+#elif defined(__MACH__)
 # include <machine/endian.h>
 typedef unsigned long ulong;
+typedef unsigned int  uint;
 #endif
-#ifdef __FreeBSD__
-# include <sys/endian.h> /* htole32 and friends */
-#endif
-
-#include <time.h>
 
 typedef uint8_t __u8;
 typedef uint16_t __u16;
@@ -112,31 +108,21 @@ typedef unsigned int uint;
 
 #else /* !USE_HOSTCC */
 
-#ifdef CONFIG_USE_STDINT
-/* Provided by gcc. */
-#include <stdint.h>
-#else
-/* Type for `void *' pointers. */
-typedef unsigned long int uintptr_t;
-#endif
-
 #include <linux/string.h>
 #include <linux/types.h>
 #include <asm/byteorder.h>
 
-#if __SIZEOF_LONG__ == 8
-# define __WORDSIZE	64
-#elif __SIZEOF_LONG__ == 4
-# define __WORDSIZE	32
+/* Types for `void *' pointers. */
+#if __WORDSIZE == 64
+typedef unsigned long int       uintptr_t;
 #else
-/*
- * Assume 32-bit for now - only newer toolchains support this feature and
- * this is only required for sandbox support at present.
- */
-#define __WORDSIZE	32
+typedef unsigned int            uintptr_t;
 #endif
 
-#endif /* USE_HOSTCC */
+#endif
+
+/* compiler options */
+#define uninitialized_var(x)		x = x
 
 #define likely(x)	__builtin_expect(!!(x), 1)
 #define unlikely(x)	__builtin_expect(!!(x), 0)

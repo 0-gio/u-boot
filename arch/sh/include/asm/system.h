@@ -8,7 +8,7 @@
  * from linux kernel code.
  */
 
-#include <asm/irqflags.h>
+#include <linux/irqflags.h>
 #include <asm/types.h>
 
 /*
@@ -271,15 +271,5 @@ void disable_hlt(void);
 void enable_hlt(void);
 
 #define arch_align_stack(x) (x)
-
-static inline void trigger_address_error(void)
-{
-	set_bl_bit();
-	__asm__ __volatile__ (
-		"mov.l @%1, %0"
-		:
-		: "r" (0x10000000), "r" (0x80000001)
-	);
-}
 
 #endif

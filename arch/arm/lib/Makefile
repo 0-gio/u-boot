@@ -2,86 +2,81 @@
 # (C) Copyright 2002-2006
 # Wolfgang Denk, DENX Software Engineering, wd@denx.de.
 #
-# SPDX-License-Identifier:	GPL-2.0+
+# See file CREDITS for list of people who contributed to this
+# project.
+#
+# This program is free software; you can redistribute it and/or
+# modify it under the terms of the GNU General Public License as
+# published by the Free Software Foundation; either version 2 of
+# the License, or (at your option) any later version.
+#
+# This program is distributed in the hope that it will be useful,
+# but WITHOUT ANY WARRANTY; without even the implied warranty of
+# MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+# GNU General Public License for more details.
+#
+# You should have received a copy of the GNU General Public License
+# along with this program; if not, write to the Free Software
+# Foundation, Inc., 59 Temple Place, Suite 330, Boston,
+# MA 02111-1307 USA
 #
 
-lib-$(CONFIG_USE_PRIVATE_LIBGCC) += _ashldi3.o _ashrdi3.o _divsi3.o \
-			_lshrdi3.o _modsi3.o _udivsi3.o _umodsi3.o div0.o \
-			_uldivmod.o
+include $(TOPDIR)/config.mk
 
-ifdef CONFIG_CPU_V7M
-obj-y	+= vectors_m.o crt0.o
-else ifdef CONFIG_ARM64
-obj-y	+= crt0_64.o
-else
-obj-y	+= vectors.o crt0.o
-endif
+LIB	= $(obj)lib$(ARCH).a
+LIBGCC	= $(obj)libgcc.a
 
-ifndef CONFIG_SPL_BUILD
-ifdef CONFIG_ARM64
-obj-y	+= relocate_64.o
-else
-obj-y	+= relocate.o
-endif
+GLSOBJS	+= _ashldi3.o
+GLSOBJS	+= _ashrdi3.o
+GLSOBJS	+= _divsi3.o
+GLSOBJS	+= _lshrdi3.o
+GLSOBJS	+= _modsi3.o
+GLSOBJS	+= _udivsi3.o
+GLSOBJS	+= _umodsi3.o
 
-obj-$(CONFIG_CPU_V7M) += cmd_boot.o
-obj-$(CONFIG_OF_LIBFDT) += bootm-fdt.o
-obj-$(CONFIG_CMD_BOOTM) += bootm.o
-obj-$(CONFIG_SYS_L2_PL310) += cache-pl310.o
-obj-$(CONFIG_USE_ARCH_MEMSET) += memset.o
-obj-$(CONFIG_USE_ARCH_MEMCPY) += memcpy.o
-else
-obj-$(CONFIG_SPL_FRAMEWORK) += spl.o
-endif
-obj-$(CONFIG_SEMIHOSTING) += semihosting.o
+GLCOBJS	+= div0.o
 
-obj-y	+= sections.o
-obj-y	+= stack.o
-ifdef CONFIG_CPU_V7M
-obj-y	+= interrupts_m.o
-else ifdef CONFIG_ARM64
-obj-y	+= ccn504.o
-obj-y	+= gic_64.o
-obj-y	+= interrupts_64.o
-else
-obj-y	+= interrupts.o
+COBJS-y	+= board.o
+COBJS-y	+= bootm.o
+COBJS-y	+= cache.o
+ifndef CONFIG_SYS_NO_CP15_CACHE
+COBJS-y	+= cache-cp15.o
 endif
-ifndef CONFIG_RESET
-obj-y	+= reset.o
-endif
+COBJS-y	+= interrupts.o
+COBJS-y	+= reset.o
 
-obj-y	+= cache.o
-ifndef CONFIG_ARM64
-obj-y	+= cache-cp15.o
-endif
+SRCS	:= $(GLSOBJS:.o=.S) $(GLCOBJS:.o=.c) \
+	   $(SOBJS-y:.o=.S) $(COBJS-y:.o=.c)
+OBJS	:= $(addprefix $(obj),$(SOBJS-y) $(COBJS-y))
+LGOBJS	:= $(addprefix $(obj),$(GLSOBJS)) \
+	   $(addprefix $(obj),$(GLCOBJS))
 
-obj-$(CONFIG_DEBUG_LL)	+= debug.o
+# Always build libarm.a
+TARGETS	:= $(LIB)
+
+# Build private libgcc only when asked for
+ifdef USE_PRIVATE_LIBGCC
+TARGETS	+= $(LIBGCC)
+endif
 
 # For EABI conformant tool chains, provide eabi_compat()
 ifneq (,$(findstring -mabi=aapcs-linux,$(PLATFORM_CPPFLAGS)))
-extra-y	+= eabi_compat.o
+TARGETS	+= $(obj)eabi_compat.o
 endif
 
-# some files can only build in ARM or THUMB2, not THUMB1
+all:	$(TARGETS)
 
-ifdef CONFIG_SYS_THUMB_BUILD
-ifndef CONFIG_HAS_THUMB2
+$(LIB):	$(obj).depend $(OBJS)
+	$(AR) $(ARFLAGS) $@ $(OBJS)
 
-# for C files, just apend -marm, which will override previous -mthumb*
+$(LIBGCC): $(obj).depend $(LGOBJS)
+	$(AR) $(ARFLAGS) $@ $(LGOBJS)
 
-CFLAGS_cache.o := -marm
-CFLAGS_cache-cp15.o := -marm
+#########################################################################
 
-# For .S, drop -mthumb* and other thumb-related options.
-# CFLAGS_REMOVE_* would not have an effet, so AFLAGS_REMOVE_*
-# was implemented and is used here.
-# Also, define ${target}_NO_THUMB_BUILD for these two targets
-# so that the code knows it should not use Thumb.
+# defines $(obj).depend target
+include $(SRCTREE)/rules.mk
 
-AFLAGS_REMOVE_memset.o := -mthumb -mthumb-interwork
-AFLAGS_REMOVE_memcpy.o := -mthumb -mthumb-interwork
-AFLAGS_memset.o := -DMEMSET_NO_THUMB_BUILD
-AFLAGS_memcpy.o := -DMEMCPY_NO_THUMB_BUILD
+sinclude $(obj).depend
 
-endif
-endif
+#########################################################################

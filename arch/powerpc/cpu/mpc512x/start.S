@@ -4,7 +4,23 @@
  * Copyright (C) 2000-2009 Wolfgang Denk <wd@denx.de>
  * Copyright Freescale Semiconductor, Inc. 2004, 2006.
  *
- * SPDX-License-Identifier:	GPL-2.0+
+ * See file CREDITS for list of people who contributed to this
+ * project.
+ *
+ * This program is free software; you can redistribute it and/or
+ * modify it under the terms of the GNU General Public License as
+ * published by the Free Software Foundation; either version 2 of
+ * the License, or (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU General Public License for more details.
+ *
+ * You should have received a copy of the GNU General Public License
+ * along with this program; if not, write to the Free Software
+ * Foundation, Inc., 59 Temple Place, Suite 330, Boston,
+ * MA 02111-1307 USA
  *
  * Based on the MPC83xx code.
  */
@@ -13,11 +29,8 @@
  *  U-Boot - Startup Code for MPC512x based Embedded Boards
  */
 
-#include <asm-offsets.h>
 #include <config.h>
-#ifndef  CONFIG_IDENT_STRING
-#define  CONFIG_IDENT_STRING "MPC512X"
-#endif
+#include <timestamp.h>
 #include <version.h>
 
 #define CONFIG_521X	1		/* needed for Linux kernel header files*/
@@ -30,7 +43,10 @@
 
 #include <asm/cache.h>
 #include <asm/mmu.h>
-#include <asm/u-boot.h>
+
+#ifndef  CONFIG_IDENT_STRING
+#define  CONFIG_IDENT_STRING "MPC512X"
+#endif
 
 /*
  * Floating Point enable, Machine Check and Recoverable Interr.
@@ -61,7 +77,7 @@
 	GOT_ENTRY(transfer_to_handler)
 
 	GOT_ENTRY(__init_end)
-	GOT_ENTRY(__bss_end)
+	GOT_ENTRY(_end)
 	GOT_ENTRY(__bss_start)
 	END_GOT
 
@@ -71,7 +87,9 @@
 	.long	0x27051956		/* U-Boot Magic Number */
 	.globl	version_string
 version_string:
-	.ascii U_BOOT_VERSION_STRING, "\0"
+	.ascii U_BOOT_VERSION
+	.ascii " (", U_BOOT_DATE, " - ", U_BOOT_TIME, ")"
+	.ascii " ", CONFIG_IDENT_STRING, "\0"
 
 /*
  * Vector Table
@@ -82,6 +100,7 @@ version_string:
 	.globl	_start
 	/* Start from here after reset/power on */
 _start:
+	li	r21, BOOTFLAG_COLD  /* Normal Power-On: Boot from FLASH */
 	b	boot_cold
 
 	.globl	_start_of_vectors
@@ -241,6 +260,8 @@ in_flash:
 	/* run low-level CPU init code (in Flash) */
 	bl	cpu_init_f
 
+	/* r3: BOOTFLAG */
+	mr	r3, r21
 	/* run 1st part of board init code (in Flash) */
 	bl	board_init_f
 
@@ -594,19 +615,17 @@ in_ram:
 	beq	4f
 3:	lwzu	r4,4(r3)
 	lwzux	r0,r4,r11
-	cmpwi	r0,0
 	add	r0,r0,r11
-	stw	r4,0(r3)
-	beq-	5f
+	stw	r10,0(r3)
 	stw	r0,0(r4)
-5:	bdnz	3b
+	bdnz	3b
 4:
 clear_bss:
 	/*
 	 * Now clear BSS segment
 	 */
 	lwz	r3,GOT(__bss_start)
-	lwz	r4,GOT(__bss_end)
+	lwz	r4,GOT(_end)
 
 	cmplw	0, r3, r4
 	beq	6f

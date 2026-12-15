@@ -1,31 +1,50 @@
 /*
  * Copyright (C) 2004-2006 Atmel Corporation
  *
- * Modified to support C structur SoC access by
- * Andreas Bießmann <biessmann@corscience.de>
+ * This program is free software; you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation; either version 2 of the License, or
+ * (at your option) any later version.
  *
- * SPDX-License-Identifier:	GPL-2.0+
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU General Public License for more details.
+ *
+ * You should have received a copy of the GNU General Public License
+ * along with this program; if not, write to the Free Software
+ * Foundation, Inc., 59 Temple Place, Suite 330, Boston, MA  02111-1307  USA
  */
 #include <common.h>
-#include <dm.h>
-#include <errno.h>
+#ifndef CONFIG_AT91_LEGACY
+#define CONFIG_AT91_LEGACY
+#warning Please update to use C structur SoC access !
+#endif
 #include <watchdog.h>
-#include <serial.h>
-#include <linux/compiler.h>
 
 #include <asm/io.h>
-#ifdef CONFIG_DM_SERIAL
-#include <asm/arch/atmel_serial.h>
-#endif
 #include <asm/arch/clk.h>
-#include <asm/arch/hardware.h>
+#include <asm/arch/memory-map.h>
+
+#if defined(CONFIG_USART0)
+# define USART_ID	0
+# define USART_BASE	USART0_BASE
+#elif defined(CONFIG_USART1)
+# define USART_ID	1
+# define USART_BASE	USART1_BASE
+#elif defined(CONFIG_USART2)
+# define USART_ID	2
+# define USART_BASE	USART2_BASE
+#elif defined(CONFIG_USART3)
+# define USART_ID	3
+# define USART_BASE	USART3_BASE
+#endif
 
 #include "atmel_usart.h"
 
 DECLARE_GLOBAL_DATA_PTR;
 
-static void atmel_serial_setbrg_internal(atmel_usart3_t *usart, int id,
-					 int baudrate)
+void serial_setbrg(void)
 {
 	unsigned long divisor;
 	unsigned long usart_hz;
@@ -35,175 +54,50 @@ static void atmel_serial_setbrg_internal(atmel_usart3_t *usart, int id,
 	 * Baud Rate = --------------
 	 *                16 * CD
 	 */
-	usart_hz = get_usart_clk_rate(id);
-	divisor = (usart_hz / 16 + baudrate / 2) / baudrate;
-	writel(USART3_BF(CD, divisor), &usart->brgr);
+	usart_hz = get_usart_clk_rate(USART_ID);
+	divisor = (usart_hz / 16 + gd->baudrate / 2) / gd->baudrate;
+	usart3_writel(BRGR, USART3_BF(CD, divisor));
 }
 
-static void atmel_serial_init_internal(atmel_usart3_t *usart)
+int serial_init(void)
 {
-	/*
-	 * Just in case: drain transmitter register
-	 * 1000us is enough for baudrate >= 9600
-	 */
-	if (!(readl(&usart->csr) & USART3_BIT(TXEMPTY)))
-		__udelay(1000);
+	usart3_writel(CR, USART3_BIT(RSTRX) | USART3_BIT(RSTTX));
 
-	writel(USART3_BIT(RSTRX) | USART3_BIT(RSTTX), &usart->cr);
-}
+	serial_setbrg();
 
-static void atmel_serial_activate(atmel_usart3_t *usart)
-{
-	writel((USART3_BF(USART_MODE, USART3_USART_MODE_NORMAL)
+	usart3_writel(CR, USART3_BIT(RXEN) | USART3_BIT(TXEN));
+	usart3_writel(MR, (USART3_BF(USART_MODE, USART3_USART_MODE_NORMAL)
 			   | USART3_BF(USCLKS, USART3_USCLKS_MCK)
 			   | USART3_BF(CHRL, USART3_CHRL_8)
 			   | USART3_BF(PAR, USART3_PAR_NONE)
-			   | USART3_BF(NBSTOP, USART3_NBSTOP_1)),
-			   &usart->mr);
-	writel(USART3_BIT(RXEN) | USART3_BIT(TXEN), &usart->cr);
-	/* 100us is enough for the new settings to be settled */
-	__udelay(100);
-}
-
-#ifndef CONFIG_DM_SERIAL
-static void atmel_serial_setbrg(void)
-{
-	atmel_serial_setbrg_internal((atmel_usart3_t *)CONFIG_USART_BASE,
-				     CONFIG_USART_ID, gd->baudrate);
-}
-
-static int atmel_serial_init(void)
-{
-	atmel_usart3_t *usart = (atmel_usart3_t *)CONFIG_USART_BASE;
-
-	atmel_serial_init_internal(usart);
-	serial_setbrg();
-	atmel_serial_activate(usart);
+			   | USART3_BF(NBSTOP, USART3_NBSTOP_1)));
 
 	return 0;
 }
 
-static void atmel_serial_putc(char c)
+void serial_putc(char c)
 {
-	atmel_usart3_t *usart = (atmel_usart3_t *)CONFIG_USART_BASE;
-
 	if (c == '\n')
 		serial_putc('\r');
 
-	while (!(readl(&usart->csr) & USART3_BIT(TXRDY)));
-	writel(c, &usart->thr);
+	while (!(usart3_readl(CSR) & USART3_BIT(TXRDY))) ;
+	usart3_writel(THR, c);
 }
 
-static int atmel_serial_getc(void)
+void serial_puts(const char *s)
 {
-	atmel_usart3_t *usart = (atmel_usart3_t *)CONFIG_USART_BASE;
+	while (*s)
+		serial_putc(*s++);
+}
 
-	while (!(readl(&usart->csr) & USART3_BIT(RXRDY)))
+int serial_getc(void)
+{
+	while (!(usart3_readl(CSR) & USART3_BIT(RXRDY)))
 		 WATCHDOG_RESET();
-	return readl(&usart->rhr);
+	return usart3_readl(RHR);
 }
 
-static int atmel_serial_tstc(void)
+int serial_tstc(void)
 {
-	atmel_usart3_t *usart = (atmel_usart3_t *)CONFIG_USART_BASE;
-	return (readl(&usart->csr) & USART3_BIT(RXRDY)) != 0;
+	return (usart3_readl(CSR) & USART3_BIT(RXRDY)) != 0;
 }
-
-static struct serial_device atmel_serial_drv = {
-	.name	= "atmel_serial",
-	.start	= atmel_serial_init,
-	.stop	= NULL,
-	.setbrg	= atmel_serial_setbrg,
-	.putc	= atmel_serial_putc,
-	.puts	= default_serial_puts,
-	.getc	= atmel_serial_getc,
-	.tstc	= atmel_serial_tstc,
-};
-
-void atmel_serial_initialize(void)
-{
-	serial_register(&atmel_serial_drv);
-}
-
-__weak struct serial_device *default_serial_console(void)
-{
-	return &atmel_serial_drv;
-}
-#endif
-
-#ifdef CONFIG_DM_SERIAL
-
-struct atmel_serial_priv {
-	atmel_usart3_t *usart;
-};
-
-int atmel_serial_setbrg(struct udevice *dev, int baudrate)
-{
-	struct atmel_serial_priv *priv = dev_get_priv(dev);
-
-	atmel_serial_setbrg_internal(priv->usart, 0 /* ignored */, baudrate);
-	atmel_serial_activate(priv->usart);
-
-	return 0;
-}
-
-static int atmel_serial_getc(struct udevice *dev)
-{
-	struct atmel_serial_priv *priv = dev_get_priv(dev);
-
-	if (!(readl(&priv->usart->csr) & USART3_BIT(RXRDY)))
-		return -EAGAIN;
-
-	return readl(&priv->usart->rhr);
-}
-
-static int atmel_serial_putc(struct udevice *dev, const char ch)
-{
-	struct atmel_serial_priv *priv = dev_get_priv(dev);
-
-	if (!(readl(&priv->usart->csr) & USART3_BIT(TXRDY)))
-		return -EAGAIN;
-
-	writel(ch, &priv->usart->thr);
-
-	return 0;
-}
-
-static int atmel_serial_pending(struct udevice *dev, bool input)
-{
-	struct atmel_serial_priv *priv = dev_get_priv(dev);
-	uint32_t csr = readl(&priv->usart->csr);
-
-	if (input)
-		return csr & USART3_BIT(RXRDY) ? 1 : 0;
-	else
-		return csr & USART3_BIT(TXEMPTY) ? 0 : 1;
-}
-
-static const struct dm_serial_ops atmel_serial_ops = {
-	.putc = atmel_serial_putc,
-	.pending = atmel_serial_pending,
-	.getc = atmel_serial_getc,
-	.setbrg = atmel_serial_setbrg,
-};
-
-static int atmel_serial_probe(struct udevice *dev)
-{
-	struct atmel_serial_platdata *plat = dev->platdata;
-	struct atmel_serial_priv *priv = dev_get_priv(dev);
-
-	priv->usart = (atmel_usart3_t *)plat->base_addr;
-	atmel_serial_init_internal(priv->usart);
-
-	return 0;
-}
-
-U_BOOT_DRIVER(serial_atmel) = {
-	.name	= "serial_atmel",
-	.id	= UCLASS_SERIAL,
-	.probe = atmel_serial_probe,
-	.ops	= &atmel_serial_ops,
-	.flags = DM_FLAG_PRE_RELOC,
-	.priv_auto_alloc_size	= sizeof(struct atmel_serial_priv),
-};
-#endif
