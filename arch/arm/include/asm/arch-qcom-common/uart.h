@@ -74,10 +74,20 @@ enum MSM_BOOT_UART_DM_BITS_PER_CHAR {
         MSM_BOOT_UART_DM_8_BPS
 };
 
+/* UART clock @ 7.3728 MHz */
+#ifdef CONFIG_IPQ806X
+#define UART_DM_CLK_RX_TX_BIT_RATE 0xCC
+#elif defined CONFIG_IPQ40XX
+#define UART_DM_CLK_RX_TX_BIT_RATE	0xff
+#endif
+
 /* 8-N-1 Configuration */
 #define MSM_BOOT_UART_DM_8_N_1_MODE          (MSM_BOOT_UART_DM_NO_PARITY | \
                                              (MSM_BOOT_UART_DM_SBL_1 << 2) | \
                                              (MSM_BOOT_UART_DM_8_BPS << 4))
+
+#define GCC_BLSP1_UART1_APPS_CBCR	0x0180203c
+#define GCC_BLSP1_UART2_APPS_CBCR	0x0180302C
 
 /* UART_DM Registers */
 
@@ -169,7 +179,6 @@ enum MSM_BOOT_UART_DM_BITS_PER_CHAR {
 #define MSM_BOOT_UART_DM_PAR_FRAME_ERR_IRQ   (1 << 12)
 
 #define MSM_BOOT_UART_DM_IMR_ENABLED         (MSM_BOOT_UART_DM_TX_READY | \
-                                              MSM_BOOT_UART_DM_TXLEV    | \
                                               MSM_BOOT_UART_DM_RXSTALE)
 
 /* UART Interrupt Programming Register */

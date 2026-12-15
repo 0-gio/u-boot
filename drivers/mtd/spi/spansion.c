@@ -115,7 +115,7 @@ static const struct spansion_spi_flash_params spansion_spi_flash_table[] = {
 		 * Refer to Table 11.1, tBE entry
 		 */
 		.bulkerase_timeout = 180,
-		.name = "S25FL128S",
+		.name = "S25FL129P_64K",
 	},
 	{
 		.idcode1 = 0x0219,
@@ -161,6 +161,7 @@ struct spi_flash *spi_flash_probe_spansion(struct spi_slave *spi, u8 *idcode)
 	const struct spansion_spi_flash_params *params;
 	struct spi_flash *flash;
 	unsigned int i;
+	int ret;
 	unsigned short jedec, ext_jedec;
 
 	jedec = idcode[1] << 8 | idcode[2];

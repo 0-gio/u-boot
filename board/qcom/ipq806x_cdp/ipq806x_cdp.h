@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2012-2016 The Linux Foundation. All rights reserved.
+ * Copyright (c) 2012-2014 The Linux Foundation. All rights reserved.
  *
  * This program is free software; you can redistribute it and/or modify
  * it under the terms of the GNU General Public License version 2 and
@@ -14,12 +14,12 @@
 
 #ifndef  _IPQ806X_CDP_H_
 #define  _IPQ806X_CDP_H_
-#define MAX_CONF_NAME		5
 
 #include <configs/ipq806x_cdp.h>
 #include <phy.h>
 #include <asm/arch-ipq806x/clock.h>
 #include <asm/u-boot.h>
+#include "../common/qca_common.h"
 
 unsigned int smem_get_board_machtype(void);
 
@@ -105,16 +105,7 @@ typedef struct {
 	const char phy_name[MDIO_NAME_LEN];
 } ipq_gmac_board_cfg_t;
 
-typedef struct {
-	uint base;
-	uint gsbi_base;
-	uint uart_dm_base;
-	clk_mnd_t uart_mnd_value;
-	gpio_func_data_t *dbg_uart_gpio;
-} uart_cfg_t;
-
 #define IPQ_GMAC_NMACS		4
-#define IPQ_UART_MAX		2
 
 #ifdef CONFIG_IPQ806X_PCI
 #define PCI_MAX_DEVICES		3
@@ -139,20 +130,20 @@ void board_pci_init(void);
 typedef struct {
 	unsigned int machid;
 	unsigned int ddr_size;
+	unsigned int uart_gsbi;
+	unsigned int uart_gsbi_base;
+	unsigned int uart_dm_base;
 	unsigned int clk_dummy;
+	clk_mnd_t uart_mnd_value;
 	clk_mnd_t usb_core_mnd_value;
 	clk_mnd_t usb_utmi_mnd_value;
 	unsigned int gmac_gpio_count;
 	gpio_func_data_t *gmac_gpio;
 	ipq_gmac_board_cfg_t gmac_cfg[IPQ_GMAC_NMACS];
-	uart_cfg_t uart_cfg[IPQ_UART_MAX];
-	uart_cfg_t *console_uart_cfg;
 	gpio_func_data_t *switch_gpio;
-	gpio_func_data_t *reset_switch_gpio;
-	gpio_func_data_t *reset_ak01_gmac_gpio;
-	gpio_func_data_t *ar8033_gpio;
 	flash_desc flashdesc;
 	spinorflash_params_t flash_param;
+	gpio_func_data_t dbg_uart_gpio[NO_OF_DBG_UART_GPIOS];
 #ifdef CONFIG_IPQ806X_I2C
 	unsigned int i2c_gsbi;
 	unsigned int i2c_gsbi_base;
@@ -161,14 +152,12 @@ typedef struct {
 #endif
 #ifdef CONFIG_IPQ806X_PCI
 	pcie_params_t	pcie_cfg[PCI_MAX_DEVICES];
-	unsigned int wifi_pcie_power_gpio_cnt;
-	gpio_func_data_t *wifi_pcie_power_gpio[PCI_MAX_DEVICES];
 #endif
 #ifdef CONFIG_IPQ_MMC
 	gpio_func_data_t *emmc_gpio;
 	unsigned int emmc_gpio_count;
 #endif
-	const char *dtb_config_name[MAX_CONF_NAME];
+
 } __attribute__ ((__packed__)) board_ipq806x_params_t;
 
 extern board_ipq806x_params_t *gboard_param;
@@ -193,16 +182,6 @@ void ipq_configure_gpio(gpio_func_data_t *gpio, uint count);
 
 #define MSM_SDC1_BASE      0x12400000
 
-typedef struct {
-	uint base;
-	uint clk_mode;
-	struct mmc *mmc;
-	int dev_num;
-} ipq_mmc;
-
-int mmc_initialize(bd_t *bis);
-extern ipq_mmc mmc_host;
-int ipq_mmc_init(bd_t *, ipq_mmc *);
-void board_mmc_deinit(void);
+extern qca_mmc mmc_host;
 #endif
 #endif

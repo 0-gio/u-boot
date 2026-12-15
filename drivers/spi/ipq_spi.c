@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2012-2016 The Linux Foundation. All rights reserved.
+ * Copyright (c) 2012-2014 The Linux Foundation. All rights reserved.
  */
 
 #include <common.h>
@@ -8,9 +8,9 @@
 #include <malloc.h>
 #include <asm/io.h>
 #include <asm/errno.h>
-#include <asm/arch-ipq806x/iomap.h>
 #include "ipq_spi.h"
-#include <asm/arch-ipq806x/gpio.h>
+#include <asm/arch-qcom-common/gpio.h>
+#include <asm/arch-ipq806x/iomap.h>
 
 #define SUCCESS		0
 
@@ -690,14 +690,8 @@ static int gsbi_spi_read(struct ipq_spi_slave *ds, u8 *data_buffer,
 	if (state_config)
 		return state_config;
 
-	/*
-	 * A count of zero implies read data as long as clock is
-	 * supplied. So configure it with zero and read as much
-	 * data as we want. This also helps us while reading data
-	 * that is not aligned to sector address and/or length.
-	 */
-	writel(0, ds->regs->qup_mx_output_count);
-	writel(0, ds->regs->qup_mx_input_count);
+	writel(bytes, ds->regs->qup_mx_output_count);
+	writel(bytes, ds->regs->qup_mx_input_count);
 
 	state_config = config_spi_state(ds, SPI_RUN_STATE);
 	if (state_config)
@@ -722,10 +716,6 @@ static int gsbi_spi_read(struct ipq_spi_slave *ds, u8 *data_buffer,
 					SPI_INPUT_BLOCK_SIZE : read_bytes);
 
 			for (i = 0; i < fifo_count; i++) {
-				if (ctrlc()) {
-					putc ('\n');
-					return 1;
-				}
 				*data_buffer = spi_read_byte(ds);
 				data_buffer++;
 				read_bytes--;
@@ -744,10 +734,6 @@ static int gsbi_spi_read(struct ipq_spi_slave *ds, u8 *data_buffer,
 					SPI_OUTPUT_BLOCK_SIZE : read_bytes);
 
 			for (i = 0; i < fifo_count; i++) {
-				if (ctrlc()) {
-					putc ('\n');
-					return 1;
-				}
 				/*
 				 * Write dummy data byte for the device
 				 * to shift in actual data. Most of the SPI devices
@@ -837,10 +823,6 @@ static int gsbi_spi_write(struct ipq_spi_slave *ds, const u8 *cmd_buffer,
 
 			for (i = 0; i < fifo_count; i++) {
 				/* Write actual data to output FIFO */
-				if (ctrlc()) {
-					putc ('\n');
-					return 1;
-				}
 				spi_write_byte(ds, *cmd_buffer);
 				cmd_buffer++;
 				write_len--;
@@ -860,10 +842,6 @@ static int gsbi_spi_write(struct ipq_spi_slave *ds, const u8 *cmd_buffer,
 				fifo_count = read_len;
 
 			for (i = 0; i < fifo_count; i++) {
-				if (ctrlc()) {
-					putc ('\n');
-					return 1;
-				}
 				/* Read dummy data for the data written */
 				(void)spi_read_byte(ds);
 

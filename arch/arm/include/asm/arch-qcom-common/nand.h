@@ -1,10 +1,12 @@
 /*
  * Copyright (c) 2012 The Linux Foundation. All rights reserved.
  */
-#ifndef HWIO_IPQ806X_NAND_H
-#define HWIO_IPQ806X_NAND_H
+#ifndef QCOM_NAND_H
+#define QCOM_NAND_H
 
-#define EBI2ND_BASE                                       (0x1ac00000)
+#define IPQ806x_EBI2ND_BASE				(0x1ac00000)
+#define IPQ40xx_EBI2ND_BASE				(0x079b0000)
+#define IPQ40xx_QPIC_BAM_CTRL				(0x07984000)
 
 struct ebi2nd_regs {
 	uint32_t flash_cmd;                               /* 0x00000000 */
@@ -25,7 +27,8 @@ struct ebi2nd_regs {
 	uint32_t sflashc_exec_cmd;                        /* 0x0000003C */
 	uint32_t flash_read_id;                           /* 0x00000040 */
 	uint32_t flash_read_status;                       /* 0x00000044 */
-	uint8_t reserved0[8];
+	uint32_t flash_read_id2;                          /* 0x00000048 */
+	uint8_t reserved0[4];
 	uint32_t flash_config_data;                       /* 0x00000050 */
 	uint32_t flash_config;                            /* 0x00000054 */
 	uint32_t flash_config_mode;                       /* 0x00000058 */
@@ -68,7 +71,27 @@ struct ebi2nd_regs {
 	uint32_t hw_profile_cfg;                          /* 0x000000F8 */
 	uint32_t hw_info;                                 /* 0x000000FC */
 	uint32_t buffn_acc[144];                          /* 0x00000100 */
+	uint8_t reserved5[3008];			  /* 0x00000340 */
+	uint32_t qpic_nand_ctrl;			  /* 0x00000f00 */
+	uint32_t qpic_nand_status;			  /* 0x00000f04 */
+	uint32_t qpic_nand_version;			  /* 0x00000f08 */
+	uint32_t qpic_nand_debug;			  /* 0x00000f0c */
+	uint32_t qpic_irq_stts;				  /* 0x00000f10 */
+	uint32_t qpic_irq_clr;				  /* 0x00000f14 */
+	uint32_t qpic_irq_en;				  /* 0x00000f18 */
+	uint32_t qpic_nand_mutex;			  /* 0x00000f1c */
+	uint32_t qpic_nand_read_location_0;		  /* 0x00000f20 */
+	uint32_t qpic_nand_read_location_1;		  /* 0x00000f24 */
+	uint32_t qpic_nand_read_location_2;		  /* 0x00000f28 */
+	uint32_t qpic_nand_read_location_3;		  /* 0x00000f2c */
+	uint32_t qpic_nand_read_location_4;		  /* 0x00000f30 */
+	uint8_t reserved6[12];				  /* 0x00000f34 */
+	uint32_t qpic_nand_config_bits;			  /* 0x00000f40 */
+	uint32_t qpic_nand_mpu_bypass;			  /* 0x00000f44 */
 };
+
+#define QCOM_NAND_IPQ				0
+#define QCOM_NAND_QPIC				1
 
 /* Register: NAND_DEVn_CFG0 */
 #define SET_RD_MODE_AFTER_STATUS_MASK            0x80000000
@@ -405,5 +428,13 @@ struct ebi2nd_regs {
 #define READ_ADDR_MASK                           0x000000ff
 #define READ_ADDR(i)                             ((i) << 0)
 
+/* Register: NAND_DEBUG */
+#define BAM_MODE_BIT_RESET			(1 << 31)
+
+/* Register: NAND_CTRL */
+#define BAM_MODE_EN				0x1
+
+/* Register: BAM_CTRL */
+#define BAM_CTRL_CGC				0x00020000
 
 #endif

@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2012-2015 The Linux Foundation. All rights reserved.
+ * Copyright (c) 2012-2014 The Linux Foundation. All rights reserved.
  *
  * This program is free software; you can redistribute it and/or modify
  * it under the terms of the GNU General Public License version 2 and
@@ -33,6 +33,7 @@
 #endif
 #endif /* !DO_DEPS_ONLY */
 
+#define CONFIG_IPQ806X
 #define CONFIG_BOARD_EARLY_INIT_F
 
 #define CONFIG_SYS_NO_FLASH
@@ -49,7 +50,7 @@
 #define CONFIG_USB_MAX_CONTROLLER_COUNT 2
 #endif
 
-#define CONFIG_IPQ806X_UART
+#define CONFIG_QCOM_UART
 #undef CONFIG_CMD_FLASH
 #undef CONFIG_CMD_FPGA		        /* FPGA configuration support */
 #undef CONFIG_CMD_IMI
@@ -100,7 +101,7 @@
 
 #define V_PROMPT                        "(IPQ) # "
 #define CONFIG_SYS_PROMPT               V_PROMPT
-#define CONFIG_SYS_CBSIZE               (512 * 2) /* Console I/O Buffer Size */
+#define CONFIG_SYS_CBSIZE               (256 * 2) /* Console I/O Buffer Size */
 
 #define CONFIG_SYS_INIT_SP_ADDR         CONFIG_SYS_SDRAM_BASE + GENERATED_IPQ_RESERVE_SIZE - GENERATED_GBL_DATA_SIZE
 #define CONFIG_SYS_MAXARGS              16
@@ -133,6 +134,7 @@
 #define CONFIG_IPQ_MMC
 
 #ifdef CONFIG_IPQ_MMC
+#define CONFIG_QCA_MMC
 #define CONFIG_CMD_MMC
 #define CONFIG_MMC
 #define CONFIG_EFI_PARTITION
@@ -146,7 +148,6 @@
 #include "../../board/qcom/ipq806x_cdp/ipq806x_cdp.h"
 extern loff_t board_env_offset;
 extern loff_t board_env_range;
-extern loff_t board_env_size;
 extern uint32_t flash_index;
 extern uint32_t flash_chip_select;
 extern uint32_t flash_block_size;
@@ -183,14 +184,12 @@ static uint32_t inline clk_is_dummy(void)
 typedef struct {
 	uint8_t	nss[16 * 1024 * 1024];
 	uint8_t	smem[2 * 1024 * 1024];
-#ifdef CONFIG_IPQ_APPSBL_DLOAD
 	uint8_t	uboot[1 * 1024 * 1024];
 	uint8_t	nsstcmdump[128 * 1024];
 	uint8_t sbl3[384 * 1024];
 	uint8_t plcfwdump[512*1024];
 	uint8_t wlanfwdump[(1 * 1024 * 1024) - GENERATED_GBL_DATA_SIZE];
 	uint8_t init_stack[GENERATED_GBL_DATA_SIZE];
-#endif
 } __attribute__ ((__packed__)) ipq_mem_reserve_t;
 
 /* Convenience macros for the above convenience structure :-) */
@@ -232,11 +231,6 @@ typedef struct {
 #define CONFIG_SYS_NULLDEV
 #define CONFIG_CMD_XIMG
 
-/*Support for Compressed DTB image*/
-#ifdef CONFIG_FIT
-#define CONFIG_DTB_COMPRESSION
-#define CONFIG_DTB_LOAD_MAXLEN 0x100000
-#endif
 
 /*
  * SPI Flash Configs
@@ -272,8 +266,6 @@ typedef struct {
 #define CONFIG_IPQ_NAND_NAND_INFO_IDX	0
 #define CONFIG_IPQ_SPI_NAND_INFO_IDX	1
 
-#define CONFIG_FDT_FIXUP_PARTITIONS
-
 /*
  * Expose SPI driver as a pseudo NAND driver to make use
  * of U-Boot's MTD framework.
@@ -298,8 +290,8 @@ typedef struct {
 #define CONFIG_ENV_OFFSET               board_env_offset
 #define CONFIG_ENV_SECT_SIZE            flash_block_size
 #define CONFIG_ENV_SPI_BUS              flash_index
-#define CONFIG_ENV_RANGE		board_env_size
-#define CONFIG_ENV_SIZE                 board_env_range
+#define CONFIG_ENV_RANGE		board_env_range
+#define CONFIG_ENV_SIZE                 CONFIG_ENV_RANGE
 #else
 
 #error "Unsupported env. type, should be NAND (even for SPI Flash)."
@@ -310,7 +302,6 @@ typedef struct {
 #define CONFIG_IPQ_FIRMWARE
 #define CONFIG_BOOTCOMMAND  "bootipq"
 #define CONFIG_BOOTARGS "console=ttyHSL1,115200n8"
-#define CONFIG_IPQ_FDT_HIGH	0x48000000
 
 #define CONFIG_CMD_ECHO
 #define CONFIG_BOOTDELAY	2
@@ -329,8 +320,6 @@ typedef struct {
 #define CONFIG_IPQ_MDIO
 #define CONFIG_MII
 #define CONFIG_CMD_MII
-#define CONFIG_BITBANGMII
-#define CONFIG_BITBANGMII_MULTI
 
 
 #define CONFIG_IPQ_SWITCH_ATHRS17
@@ -358,12 +347,6 @@ typedef struct {
 /* Enabling this flag will report any L2 errors.
  * By default we are disabling it */
 /*#define CONFIG_IPQ_REPORT_L2ERR*/
-
-/*
-* Location in IMEM which contains the physical address of
-* 4K page allocated from kernel for storing the crashdump data
-*/
-#define CONFIG_IPQ_KERNEL_CRASHDUMP_ADDRESS 0x2A03F658
 
 #endif /* _IPQCDP_H */
 

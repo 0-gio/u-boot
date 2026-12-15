@@ -77,7 +77,7 @@ struct ipq_xhci {
 };
 static struct ipq_xhci ipq;
 
-int __board_usb_init(int index, enum usb_init_type init)
+inline int __board_usb_init(int index, enum usb_init_type init)
 {
 	return 0;
 }

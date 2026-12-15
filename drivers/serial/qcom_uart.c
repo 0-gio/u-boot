@@ -33,19 +33,24 @@
 
 #include <common.h>
 #include <watchdog.h>
-#include <asm/arch-ipq806x/gsbi.h>
-#include <asm/arch-ipq806x/clock.h>
-#include <asm/arch-ipq806x/uart.h>
-#include <asm/arch-ipq806x/gpio.h>
-#include <asm/arch-ipq806x/iomap.h>
+#include <asm/arch-qcom-common/clk.h>
+#include <asm/arch-qcom-common/uart.h>
+#include <asm/arch-qcom-common/gsbi.h>
+#include "ipq40xx_cdp.h"
 
 #define FIFO_DATA_SIZE	4
 
-extern board_ipq806x_params_t board_params[];
+#if defined CONFIG_IPQ806X
 extern board_ipq806x_params_t *gboard_param;
+#elif defined CONFIG_IPQ40XX
+extern board_ipq40xx_params_t *gboard_param;
+#endif
 
 static unsigned int msm_boot_uart_dm_init(unsigned int  uart_dm_base);
 
+#define UART2_M  0x18
+#define UART2_N  625
+#define UART2_2D 313
 /* Received data is valid or not */
 static int valid_data = 0;
 static int uart_valid_data = 0;
@@ -91,7 +96,8 @@ static unsigned int msm_boot_uart_dm_init_rx_transfer(unsigned int uart_dm_base)
  * @wait is true, else returns %MSM_BOOT_UART_DM_E_RX_NOT_READY.
  */
 static unsigned int
-msm_boot_uart_dm_read(unsigned int *data, int *count, int wait, uart_cfg_t *uart_cfg)
+msm_boot_uart_dm_read(unsigned int *data, int *count, int wait,
+			uart_cfg_t *uart_cfg)
 {
 	static int total_rx_data = 0;
 	static int rx_data_read = 0;
@@ -194,7 +200,8 @@ msm_boot_uart_replace_lr_with_cr(char *data_in,
  * till space becomes available.
  */
 static unsigned int
-msm_boot_uart_dm_write(char *data, unsigned int num_of_chars, uart_cfg_t *uart_cfg)
+msm_boot_uart_dm_write(char *data, unsigned int num_of_chars,
+			uart_cfg_t *uart_cfg)
 {
 	unsigned int tx_word_count = 0;
 	unsigned int tx_char_left = 0, tx_char = 0;
@@ -334,8 +341,10 @@ static unsigned int msm_boot_uart_dm_init(unsigned int  uart_dm_base)
 	return 0;
 }
 
-static void configure_uart_dm(uart_cfg_t *uart_cfg)
+static void configure_uart_dm(unsigned int uart_index,
+				uart_cfg_t *uart_cfg)
 {
+#ifdef CONFIG_IPQ806X
 	ipq_configure_gpio(uart_cfg->dbg_uart_gpio, NO_OF_DBG_UART_GPIOS);
 
 	uart_clock_config(uart_cfg->base,
@@ -346,6 +355,17 @@ static void configure_uart_dm(uart_cfg_t *uart_cfg)
 	writel(GSBI_PROTOCOL_CODE_I2C_UART <<
 			GSBI_CTRL_REG_PROTOCOL_CODE_S,
 			GSBI_CTRL_REG(uart_cfg->gsbi_base));
+#elif defined CONFIG_IPQ40XX
+	qca_configure_gpio(uart_cfg->dbg_uart_gpio, NO_OF_DBG_UART_GPIOS);
+	/* Enable Clocks for UART2. UART1 clocks are initialized
+	   in Boot */
+	if (uart_index == 1) {
+		writel(1, GCC_BLSP1_UART1_APPS_CBCR);
+	} else if (uart_index == 2) {
+		uart2_clock_config(UART2_M, UART2_N, UART2_2D);
+		writel(1, GCC_BLSP1_UART2_APPS_CBCR);
+	}
+#endif
 	writel(UART_DM_CLK_RX_TX_BIT_RATE,
 			MSM_BOOT_UART_DM_CSR(uart_cfg->uart_dm_base));
 	/* Intialize UART_DM */
@@ -361,22 +381,14 @@ static void uart_dm_init(void)
 {
 	uart_cfg_t *console_uart_cfg = gboard_param->console_uart_cfg;
 	uart_cfg_t *uart_cfg = gboard_param->uart_cfg;
-	int i;
 
 	/* Configure console  UART */
-	if (console_uart_cfg->base > 0)
-		configure_uart_dm(console_uart_cfg);
+	configure_uart_dm(1, console_uart_cfg);
 
 	/* Configure Additional  UARTs */
-	for (i = 0; i < IPQ_UART_MAX; uart_cfg++, i++) {
-		if (uart_cfg->base > 0) {
-			configure_uart_dm(uart_cfg);
-		} else {
-			printf("uart is not enabled\n");
-		}
-	}
+	if (uart_cfg)
+		configure_uart_dm(2, uart_cfg);
 }
-
 
 /**
  * serial_putc - transmits a character
@@ -384,7 +396,7 @@ static void uart_dm_init(void)
  */
 void serial_putc(char c)
 {
-        uart_cfg_t *uart_tmp_cfg = gboard_param->console_uart_cfg;
+	uart_cfg_t *uart_tmp_cfg = gboard_param->console_uart_cfg;
 
         msm_boot_uart_dm_write(&c, 1, uart_tmp_cfg);
 }
@@ -462,28 +474,19 @@ int  serial_init(void)
  * @s: string to transmit
  */
 static int do_uartwr(cmd_tbl_t *cmdtp, int flag,
-				int argc, char * const argv[])
+			int argc, char * const argv[])
 {
-	char *s = argv[2];
-	int port_no, port_max = IPQ_UART_MAX;
+	char *s = argv[1];
 	uart_cfg_t *uart_tmp_cfg = gboard_param->uart_cfg;
 
-	if (argc < 3)
+	if (argc < 2)
 		goto usage;
 
-	port_no = (int)simple_strtoul(argv[1], NULL, 10);
-	if (port_no > port_max) {
-		printf("Invalid uart port for write: use port from 0 to %d\n",
-			(port_max - 1));
+	if (uart_tmp_cfg) {
+		while (*s != '\0')
+			msm_boot_uart_dm_write(s++, 1, uart_tmp_cfg);
 	} else {
-		uart_tmp_cfg = uart_tmp_cfg + port_no;
-		if (uart_tmp_cfg->base > 0) {
-			while (*s != '\0')
-				msm_boot_uart_dm_write(s++, 1, uart_tmp_cfg);
-		} else {
-			printf("This port %d is not suppported for additional uart write\n",
-				 port_no);
-		}
+		printf("Second UART not present \n");
 	}
 	return 0;
 usage:
@@ -498,60 +501,50 @@ static int uart_serial_tstc(uart_cfg_t *uart_tmp_cfg)
 
 	/* Read data from the FIFO */
 	if (msm_boot_uart_dm_read(&uart_word, &uart_valid_data, 0,
-			uart_tmp_cfg) != MSM_BOOT_UART_DM_E_SUCCESS)
+		uart_tmp_cfg) != MSM_BOOT_UART_DM_E_SUCCESS)
 		return 0;
 
 	return 1;
 }
 
 static int do_uartrd(cmd_tbl_t *cmdtp, int flag,
-				int argc, char * const argv[])
+			int argc, char * const argv[])
 {
 	int byte;
 	uart_cfg_t *uart_tmp_cfg = gboard_param->uart_cfg;
-	int port_no, port_max = IPQ_UART_MAX;
 
-	if (argc < 2)
+	if (argc > 1)
 		goto usage;
 
-	port_no = (int)simple_strtoul(argv[1], NULL, 10);
-
-	if (port_no > port_max) {
-		printf("Invalid uart port for read: use port from 0 to %d\n",
-			(port_max - 1));
-	} else {
-		uart_tmp_cfg = uart_tmp_cfg + port_no;
-		if (uart_tmp_cfg->base > 0) {
-			for (;;) {
-				while (!uart_serial_tstc(uart_tmp_cfg)) {
-					/* wait for incoming data */
-				}
-				byte = (int)uart_word & 0xff;
-				switch (byte) {
-					case 0x03:
-						uart_word = uart_word >> 8;
-						uart_valid_data--;
-						return (-1);
-					default:
-						serial_putc(byte);
-				}
+	if (uart_tmp_cfg) {
+		for (;;) {
+			while (!uart_serial_tstc(uart_tmp_cfg)) {
+				/* wait for incoming data */
+			}
+			byte = (int)uart_word & 0xff;
+			switch (byte) {
+			case 0x03:
 				uart_word = uart_word >> 8;
 				uart_valid_data--;
+				return (-1);
+			default:
+				serial_putc(byte);
 			}
-		} else {
-			printf("This port %d is not suppported for additional uart read\n",
-				port_no);
+			uart_word = uart_word >> 8;
+			uart_valid_data--;
 		}
+	} else {
+		printf("Second UART not present \n");
 	}
 	return 0;
 usage:
 	return CMD_RET_USAGE;
 }
 
-U_BOOT_CMD(uartwr, 3, 1, do_uartwr,
-	   "uartwr from flash device",
+U_BOOT_CMD(uartwr, 2, 1, do_uartwr,
+	   "uartwr to second UART",
 	   "uartwr - write strings to uart\n");
 
-U_BOOT_CMD(uartrd, 2, 1, do_uartrd,
-	   "uartrd from flash device",
+U_BOOT_CMD(uartrd, 1, 1, do_uartrd,
+	   "uartrd read from second UART",
 	   "uartrd - read strings from uart\n");

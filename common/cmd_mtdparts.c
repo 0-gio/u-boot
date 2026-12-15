@@ -1549,10 +1549,7 @@ static int parse_mtdparts(const char *const mtdparts)
 	}
 
 	/* re-read 'mtdparts' variable, mtd_devices_init may be updating env */
-	if (!(p = getenv("mtdparts"))) {
-		printf("mtdparts not found \n");
-		return err;
-	}
+	p = getenv("mtdparts");
 
 	if (strncmp(p, "mtdparts=", 9) != 0) {
 		printf("mtdparts variable doesn't start with 'mtdparts='\n");

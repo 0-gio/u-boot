@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2012-2016 The Linux Foundation. All rights reserved.
+ * Copyright (c) 2012-2014 The Linux Foundation. All rights reserved.
  *
  * This program is free software; you can redistribute it and/or modify
  * it under the terms of the GNU General Public License version 2 and
@@ -13,14 +13,13 @@
 
 #include <common.h>
 #include <linux/mtd/ipq_nand.h>
-#include <mtd_node.h>
-#include <jffs2/load_kernel.h>
-#include <asm/arch-ipq806x/gpio.h>
+#include <asm/arch-qcom-common/gpio.h>
 #include <asm/global_data.h>
 #include <asm/io.h>
 #include <asm/arch-ipq806x/clock.h>
-#include <asm/arch-ipq806x/ebi2.h>
 #include <asm/arch-ipq806x/smem.h>
+#include <asm/arch-qcom-common/ebi2.h>
+#include <asm/arch-qcom-common/nand.h>
 #include <asm/errno.h>
 #include "ipq806x_board_param.h"
 #include "ipq806x_cdp.h"
@@ -32,11 +31,10 @@
 #include <mmc.h>
 #include <environment.h>
 #include <watchdog.h>
-#include <malloc.h>
+#include <asm/arch-qcom-common/clk.h>
 
 DECLARE_GLOBAL_DATA_PTR;
 
-#define MTDPARTS_BUF_LEN	256
 
 /* Watchdog bite time set to default reset value */
 #define RESET_WDT_BITE_TIME 0x31F3
@@ -71,10 +69,9 @@ DECLARE_GLOBAL_DATA_PTR;
 
 loff_t board_env_offset;
 loff_t board_env_range;
-loff_t board_env_size;
 extern int nand_env_device;
 #ifdef CONFIG_IPQ_MMC
-ipq_mmc mmc_host;
+qca_mmc mmc_host;
 #endif
 char *env_name_spec;
 extern char *mmc_env_name_spec;
@@ -90,8 +87,6 @@ extern void mmc_env_relocate_spec(void);
 extern int nand_env_init(void);
 extern int nand_saveenv(void);
 extern void nand_env_relocate_spec(void);
-extern int fdt_node_set_part_info(void *blob,
-			int parent_offset, struct mtd_device *dev);
 /*
  * Don't have this as a '.bss' variable. The '.bss' and '.rel.dyn'
  * sections seem to overlap.
@@ -177,6 +172,7 @@ int board_init()
 	int ret;
 	uint32_t start_blocks;
 	uint32_t size_blocks;
+	loff_t board_env_size;
 
 #ifdef CONFIG_IPQ_REPORT_L2ERR
 	u32 l2esr;
@@ -225,10 +221,6 @@ int board_init()
 	} else if (sfi->flash_type == SMEM_BOOT_SPI_FLASH) {
 		nand_env_device = CONFIG_IPQ_SPI_NAND_INFO_IDX;
 #ifdef CONFIG_IPQ_MMC
-		if (gd->bd->bi_arch_number == MACH_TYPE_IPQ806X_AP145_1XX ) {
-			gboard_param->emmc_gpio = emmc1_gpio;
-			gboard_param->emmc_gpio_count = ARRAY_SIZE(emmc1_gpio);
-		}
 	} else if (sfi->flash_type == SMEM_BOOT_MMC_FLASH) {
 		gboard_param->emmc_gpio = emmc1_gpio;
 		gboard_param->emmc_gpio_count = ARRAY_SIZE(emmc1_gpio);
@@ -399,13 +391,6 @@ int checkboard(void)
 
 void reset_cpu(ulong addr)
 {
-	gpio_func_data_t *gpio = gboard_param->reset_switch_gpio;
-
-	if (gpio) {
-		gpio_tlmm_config(gpio->gpio, gpio->func, gpio->out,
-				gpio->pull, gpio->drvstr, gpio->oe);
-	};
-
 	printf("\nResetting with watch dog!\n");
 
 	writel(0, APCS_WDT0_EN);
@@ -449,7 +434,7 @@ void board_nand_init(void)
 	if ((gboard_param->flashdesc == ONLY_NAND) ||
 	    (gboard_param->flashdesc == NAND_NOR)) {
 
-		ebi2_regs = (struct ebi2cr_regs *) EBI2CR_BASE;
+		ebi2_regs = (struct ebi2cr_regs *) IPQ806x_EBI2CR_BASE;
 
 		nand_clock_config();
 		configure_nand_gpio();
@@ -458,7 +443,7 @@ void board_nand_init(void)
 		clrsetbits_le32(&ebi2_regs->chip_select_cfg0, CS0_CFG_MASK,
 				CS0_CFG_SERIAL_FLASH_DEVICE);
 
-		ipq_nand_init(IPQ_NAND_LAYOUT_LINUX);
+		ipq_nand_init(IPQ_NAND_LAYOUT_LINUX, QCOM_NAND_IPQ);
 	}
 
 	ipq_spi_init();
@@ -469,9 +454,6 @@ void ipq_get_part_details(void)
 	int ret, i;
 	uint32_t start;		/* block number */
 	uint32_t size;		/* no. of blocks */
-#ifdef CONFIG_IPQ_MMC
-	struct mmc *mmc;
-#endif
 
 	ipq_smem_flash_info_t *smem = &ipq_smem_flash_info;
 
@@ -487,16 +469,6 @@ void ipq_get_part_details(void)
 	for (i = 0; i < ARRAY_SIZE(entries); i++) {
 		ret = smem_getpart(entries[i].name, &start, &size);
 		if (ret < 0) {
-#ifdef CONFIG_IPQ_MMC
-			mmc = find_mmc_device(mmc_host.dev_num);
-
-			if (mmc) {
-				smem->flash_secondary_type = SMEM_BOOT_MMC_FLASH;
-				continue;
-			}
-#endif
-			smem->flash_secondary_type = SMEM_BOOT_NAND_FLASH;
-
 			ipq_part_entry_t *part = entries[i].part;
 			printf("cdp: get part failed for %s\n", entries[i].name);
 			part->offset = 0xBAD0FF5E;
@@ -562,8 +534,6 @@ int get_eth_mac_address(uchar *enetaddr, uint no_of_macs)
 	block_dev_desc_t *blk_dev;
 	disk_partition_t disk_info;
 	struct mmc *mmc;
-	u8 *tmp_block_buf;
-	u32 blks_cnt;
 #endif
 
 	if (sfi->flash_type != SMEM_BOOT_MMC_FLASH) {
@@ -603,22 +573,8 @@ int get_eth_mac_address(uchar *enetaddr, uint no_of_macs)
 		 */
 		if (ret > 0) {
 			mmc = mmc_host.mmc;
-			blks_cnt = (length / disk_info.blksz) + 1;
-			if (blks_cnt > disk_info.size)
-				blks_cnt = disk_info.size;
-
-			tmp_block_buf = malloc(blks_cnt * disk_info.blksz);
-
-			if (NULL == tmp_block_buf) {
-				printf("memory allocation failed..\n");
-				return -ENOMEM;
-			}
-
-			ret = mmc->block_dev.block_read(mmc_host.dev_num,
-					disk_info.start, blks_cnt,
-					tmp_block_buf);
-			memcpy(enetaddr, tmp_block_buf, length);
-			free(tmp_block_buf);
+			ret = mmc->block_dev.block_read(mmc_host.dev_num, disk_info.start, disk_info.size,
+										enetaddr);
 		}
 
 		if (ret < 0)
@@ -643,7 +599,6 @@ int board_eth_init(bd_t *bis)
 {
 	int status;
 	gpio_func_data_t *gpio = gboard_param->switch_gpio;
-	gpio_func_data_t *ak01_gpio = gboard_param->reset_ak01_gmac_gpio;
 
 	if (gpio) {
 		gpio_tlmm_config(gpio->gpio, gpio->func, gpio->out,
@@ -662,15 +617,6 @@ int board_eth_init(bd_t *bis)
 	case MACH_TYPE_IPQ806X_AP160_2XX:
 		ipq_register_switch(ipq_qca8511_init);
 		break;
-	case MACH_TYPE_IPQ806X_AK01_1XX:
-		if (ak01_gpio) {
-			gpio_tlmm_config(ak01_gpio->gpio, 0, 0, 0, 0, 0);
-			mdelay(100);
-			gpio_tlmm_config(ak01_gpio->gpio, ak01_gpio->func, ak01_gpio->out,
-				ak01_gpio->pull, ak01_gpio->drvstr, ak01_gpio->oe);
-		};
-		ipq_register_switch(NULL);
-		break;
 	default:
 		ipq_register_switch(ipq_athrs17_init);
 		break;
@@ -686,6 +632,7 @@ int board_mmc_env_init(void)
 {
 	block_dev_desc_t *blk_dev;
 	disk_partition_t disk_info;
+	loff_t board_env_size;
 	int ret;
 
 	if (mmc_init(mmc_host.mmc)) {
@@ -713,6 +660,7 @@ int board_mmc_env_init(void)
 
 int board_mmc_init(bd_t *bis)
 {
+	int ret = 0;
 	gpio_func_data_t *gpio = gboard_param->emmc_gpio;
 
 	if (gpio) {
@@ -722,10 +670,13 @@ int board_mmc_init(bd_t *bis)
 		mmc_host.clk_mode = MMC_IDENTIFY_MODE;
 		emmc_clock_config(mmc_host.clk_mode);
 
-		ipq_mmc_init(bis, &mmc_host);
-		board_mmc_env_init();
+		ret = qca_mmc_init(bis, &mmc_host);
+		if (ret) {
+			return ret;
+                }
+		ret = board_mmc_env_init();
 	}
-	return 0;
+	return ret;
 }
 
 void board_mmc_deinit(void)
@@ -744,56 +695,6 @@ void board_mmc_deinit(void)
 #endif
 
 #ifdef CONFIG_OF_BOARD_SETUP
-void ipq_fdt_fixup_mtdparts(void *blob, struct node_info *ni)
-{
-	struct mtd_device *dev;
-	char *parts;
-	int noff;
-
-	parts = getenv("mtdparts");
-	if (!parts)
-		return;
-
-	if (mtdparts_init() != 0)
-		return;
-
-	for (; ni->compat; ni++) {
-		noff = fdt_node_offset_by_compatible(blob, -1, ni->compat);
-
-		while (noff != -FDT_ERR_NOTFOUND) {
-			dev = device_find(ni->type, ni->idx);
-			if (dev) {
-				if (fdt_node_set_part_info(blob, noff, dev)) {
-					return; /* return on error */
-				}
-			}
-
-			/* Jump to next flash node */
-			noff = fdt_node_offset_by_compatible(blob, noff,
-								ni->compat);
-		}
-	}
-}
-
-int ipq_fdt_fixup_socinfo(void *blob)
-{
-	uint32_t cpu_type;
-	int ret;
-
-	ret = ipq_smem_get_socinfo_cpu_type(&cpu_type);
-	if (ret) {
-		printf("ipq: fdt fixup cannot get socinfo\n");
-		return ret;
-	}
-
-	/* Add "cpu_type" to root node of the devicetree*/
-	ret = fdt_setprop(blob, 0, "cpu_type",
-				&cpu_type, sizeof(cpu_type));
-	if (ret)
-		printf("%s: cannot set cpu type %d\n", __func__, ret);
-	return ret;
-}
-
 /*
  * For newer kernel that boot with device tree (3.14+), all of memory is
  * described in the /memory node, including areas that the kernel should not be
@@ -806,66 +707,12 @@ void ft_board_setup(void *blob, bd_t *bd)
 {
 	u64 memory_start = CONFIG_SYS_SDRAM_BASE;
 	u64 memory_size = gboard_param->ddr_size;
-	ipq_smem_flash_info_t *sfi = &ipq_smem_flash_info;
-	char *mtdparts = NULL;
-	char parts_str[MTDPARTS_BUF_LEN];
 
-	struct node_info nodes[] = {
-		{ "qcom,qcom_nand", MTD_DEV_TYPE_NAND, 0 },
-		{ "s25fl256s1", MTD_DEV_TYPE_NAND, 1 },
-		{ NULL, 0, -1 },
-	};
-
-	if (sfi->flash_type == SMEM_BOOT_NAND_FLASH) {
-		mtdparts = "mtdparts=nand0";
-	} else if (sfi->flash_type == SMEM_BOOT_SPI_FLASH) {
-
-		ipq_get_part_details();
-		if (sfi->rootfs.offset == 0xBAD0FF5E ) {
-			if (!get_rootfs_active_partition()) {
-				snprintf(parts_str, sizeof(parts_str),
-						"mtdparts=nand0:0x%x@0(rootfs),0x%x@0x%x(rootfs_1);nand1",
-						IPQ_NAND_ROOTFS_SIZE, IPQ_NAND_ROOTFS_SIZE, IPQ_NAND_ROOTFS_SIZE);
-			} else {
-				snprintf(parts_str, sizeof(parts_str),
-						"mtdparts=nand0:0x%x@0x%x(rootfs),0x%x@0(rootfs_1);nand1",
-						IPQ_NAND_ROOTFS_SIZE, IPQ_NAND_ROOTFS_SIZE, IPQ_NAND_ROOTFS_SIZE);
-			}
-			mtdparts = parts_str;
-		} else {
-			mtdparts = "mtdparts=nand1";
-		}
-	}
-	mtdparts = ipq_smem_part_to_mtdparts(mtdparts);
 	fdt_fixup_memory_banks(blob, &memory_start, &memory_size, 1);
-
-	if(mtdparts != NULL)
-		printf("mtdparts = %s\n", mtdparts);
-
-	setenv("mtdids", "nand0=nand0,nand1=nand1");
-	setenv("mtdparts", mtdparts);
-
-	ipq_fdt_fixup_mtdparts(blob, nodes);
-	if (0 != ipq_fdt_fixup_socinfo(blob))
-		printf("ipq: fdt fixup failed for socinfo\n");
-
-	fdt_fixup_ethernet(blob);
 }
 #endif /* CONFIG_OF_BOARD_SETUP */
 
 #ifdef CONFIG_IPQ806X_PCI
-
-static inline void ipq_pci_gpio_set(uint32_t gpio, uint32_t set)
-{
-	uint32_t addr;
-	uint32_t val;
-
-	addr = GPIO_IN_OUT_ADDR(gpio);
-	val = readl(addr);
-	val |= (1 << set);
-	writel(val, addr);
-}
-
 static void ipq_pci_gpio_fixup(void)
 {
 	unsigned int machid;
@@ -951,35 +798,6 @@ static void ipq_pcie_config_controller(int id)
 
 }
 
-static void ipq_wifi_pci_power_enable(void)
-{
-	unsigned int i;
-	gpio_func_data_t	*gpio_data;
-
-	for (i=0; i < gboard_param->wifi_pcie_power_gpio_cnt; i++) {
-		gpio_data = gboard_param->wifi_pcie_power_gpio[i];
-		if (gpio_data->gpio != -1) {
-			gpio_tlmm_config(gpio_data->gpio, gpio_data->func,
-					gpio_data->out,	gpio_data->pull,
-					gpio_data->drvstr, gpio_data->oe);
-			ipq_pci_gpio_set(gpio_data->gpio, 1);
-		}
-	}
-}
-
-static void ipq_wifi_pci_power_disable(void)
-{
-	unsigned int i;
-	gpio_func_data_t	*gpio_data;
-
-	for (i=0; i < gboard_param->wifi_pcie_power_gpio_cnt; i++) {
-		gpio_data = gboard_param->wifi_pcie_power_gpio[i];
-		if (gpio_data->gpio != -1) {
-			ipq_pci_gpio_set(gpio_data->gpio, 0);
-		}
-	}
-}
-
 void board_pci_init()
 {
 	int i,j;
@@ -988,21 +806,16 @@ void board_pci_init()
 	uint32_t val;
 
 	ipq_pci_gpio_fixup();
-	ipq_wifi_pci_power_enable();
 
 	for (i = 0; i < PCI_MAX_DEVICES; i++) {
 		cfg = &gboard_param->pcie_cfg[i];
 		gpio_data = cfg->pci_rst_gpio;
 		cfg->axi_conf = cfg->axi_bar_start +
 					cfg->axi_bar_size - PCIE_AXI_CONF_SIZE;
-		if (gpio_data->gpio != -1) {
+		if (gpio_data->gpio != -1)
 			gpio_tlmm_config(gpio_data->gpio, gpio_data->func,
 					gpio_data->out,	gpio_data->pull,
 					gpio_data->drvstr, gpio_data->oe);
-			ipq_pci_gpio_set(gpio_data->gpio, 1);
-			udelay(3000);
-		}
-
 
 		/* assert PCIe PARF reset while powering the core */
 		ipq_pcie_parf_reset(cfg->pcie_rst, BIT(6), 0);
@@ -1015,24 +828,19 @@ void board_pci_init()
 		*/
 		ipq_pcie_parf_reset(cfg->pcie_rst, BIT(2), 0);
 		udelay(1);
-
-		/* enable PCIe clocks and resets */
-		val = (readl(cfg->parf + PCIE20_PARF_PHY_CTRL) & ~BIT(0));
-		writel(val, cfg->parf + PCIE20_PARF_PHY_CTRL);
-
 		/* Set Tx Termination Offset */
 		val = readl(cfg->parf + PCIE20_PARF_PHY_CTRL) |
-				PCIE20_PARF_PHY_CTRL_PHY_TX0_TERM_OFFST(0);
+				PCIE20_PARF_PHY_CTRL_PHY_TX0_TERM_OFFST(7);
 		writel(val, cfg->parf + PCIE20_PARF_PHY_CTRL);
 
 		/* PARF programming */
-		writel(PCIE20_PARF_PCS_DEEMPH_TX_DEEMPH_GEN1(0x18) |
-			PCIE20_PARF_PCS_DEEMPH_TX_DEEMPH_GEN2_3_5DB(0x18) |
-			PCIE20_PARF_PCS_DEEMPH_TX_DEEMPH_GEN2_6DB(0x22),
+		writel(PCIE20_PARF_PCS_DEEMPH_TX_DEEMPH_GEN1(0x28) |
+			PCIE20_PARF_PCS_DEEMPH_TX_DEEMPH_GEN2_3_5DB(0x28) |
+			PCIE20_PARF_PCS_DEEMPH_TX_DEEMPH_GEN2_6DB(0x28),
 			 cfg->parf + PCIE20_PARF_PCS_DEEMPH);
 
-		writel(PCIE20_PARF_PCS_SWING_TX_SWING_FULL(0x78) |
-			PCIE20_PARF_PCS_SWING_TX_SWING_LOW(0x78),
+		writel(PCIE20_PARF_PCS_SWING_TX_SWING_FULL(0x7F) |
+			PCIE20_PARF_PCS_SWING_TX_SWING_LOW(0x7F),
 			cfg->parf + PCIE20_PARF_PCS_SWING);
 
 		writel((4<<24), cfg->parf + PCIE20_PARF_CONFIG_BITS);
@@ -1053,19 +861,20 @@ void board_pci_init()
 		ipq_pcie_parf_reset(cfg->pcie_rst, BIT(3), 0);
 		ipq_pcie_parf_reset(cfg->pcie_rst, BIT(0), 0);
 
+
 		/* enable link training */
 		ipq_pcie_write_mask(cfg->elbi + PCIE20_ELBI_SYS_CTRL, 0,
 								BIT(0));
 		udelay(500);
 
-		for (j = 0; j < 10; j++) {
+		for (j = 0; j < 400; j++) {
 			val = readl(cfg->pcie20 + PCIE20_CAP_LINKCTRLSTATUS);
 			if (val & BIT(29)) {
 				printf("PCI%d Link Intialized\n", i);
 				cfg->linkup = 1;
 				break;
 			}
-			udelay(10000);
+			udelay(35);
 		}
 		ipq_pcie_config_controller(i);
 	}
@@ -1090,6 +899,5 @@ void board_pci_deinit()
 		pcie_clock_shutdown(cfg->pci_clks);
 	}
 
-	ipq_wifi_pci_power_disable();
 }
 #endif /* CONFIG_IPQ806X_PCI */

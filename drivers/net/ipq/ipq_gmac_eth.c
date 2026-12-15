@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2012 - 2015 The Linux Foundation. All rights reserved.
+ * Copyright (c) 2012 - 2014 The Linux Foundation. All rights reserved.
  */
 
 #include <common.h>
@@ -8,14 +8,12 @@
 #include <asm/io.h>
 #include <asm/arch-ipq806x/nss/msm_ipq806x_gmac.h>
 #include <asm/arch-ipq806x/nss/ipq_mdio.h>
-#include <asm/arch-ipq806x/gpio.h>
 #include <malloc.h>
 #include <phy.h>
 #include <miiphy.h>
-#include <linux/compat.h>
 #include <asm/arch-ipq806x/nss/clock.h>
 #include <asm/arch-ipq806x/nss/nss_reg.h>
-#include <asm/arch-ipq806x/gpio.h>
+#include <asm/arch-qcom-common/gpio.h>
 #include <asm/arch-ipq806x/clock.h>
 #include "ipq_gmac.h"
 
@@ -27,10 +25,6 @@
 			(CONFIG_SYS_CACHELINE_SIZE))
 static struct ipq_eth_dev *ipq_gmac_macs[IPQ_GMAC_NMACS];
 static int (*ipq_switch_init)(ipq_gmac_board_cfg_t *cfg);
-static struct ipq_forced_mode get_params;
-static struct bitbang_nodes *bb_nodes[IPQ_GMAC_NMACS];
-static void ipq_gmac_mii_clk_init(struct ipq_eth_dev *priv, uint clk_div,
-				ipq_gmac_board_cfg_t *gmac_cfg);
 
 void ipq_register_switch(int(*sw_init)(ipq_gmac_board_cfg_t *cfg))
 {
@@ -40,28 +34,9 @@ void ipq_register_switch(int(*sw_init)(ipq_gmac_board_cfg_t *cfg))
 static void config_auto_neg(struct eth_device *dev)
 {
 	struct ipq_eth_dev *priv = dev->priv;
-	u8  phy_addr;
 
-	if (priv->forced_params->is_forced) {
-		if (priv->forced_params->miiwrite_done) {
-			phy_addr = priv->forced_params->phy_addr;
-			if (priv->forced_params->speed == SPEED_10M) {
-				miiphy_write(priv->phy_name, phy_addr,
-					PHY_CONTROL_REG, FORCE_RATE_10);
-			} else if (priv->forced_params->speed == SPEED_100M) {
-				miiphy_write(priv->phy_name, phy_addr,
-					PHY_CONTROL_REG, FORCE_RATE_100);
-			} else if (priv->forced_params->speed == SPEED_1000M) {
-				miiphy_write(priv->phy_name, phy_addr,
-					PHY_CONTROL_REG, AUTO_NEG_ENABLE);
-			}
-			priv->forced_params->miiwrite_done = 0;
-			mdelay(200);
-		}
-	} else {
-		miiphy_write(priv->phy_name, priv->phy_address[0],
+	miiphy_write(priv->phy_name, priv->phy_address[0],
 			PHY_CONTROL_REG, AUTO_NEG_ENABLE);
-	}
 }
 
 static int ipq_phy_link_status(struct eth_device *dev)
@@ -321,95 +296,15 @@ static inline u32 ipq_gmac_is_desc_empty(ipq_gmac_desc_t *fr)
 	return ((fr->length & DescSize1Mask) == 0);
 }
 
-static int ipq_eth_update(struct eth_device *dev, bd_t *this)
-{
-	struct ipq_eth_dev *priv = dev->priv;
-	uint clk_div_val;
-	uint phy_status;
-	uint cur_speed;
-	uint cur_duplex;
-
-	phy_status = readl(QSGMII_REG_BASE +
-				PCS_QSGMII_MAC_STAT);
-
-	if (PCS_QSGMII_MAC_LINK(phy_status, priv->mac_unit)) {
-		cur_speed = PCS_QSGMII_MAC_SPEED(phy_status,
-				priv->mac_unit);
-		cur_duplex = PCS_QSGMII_MAC_DUPLEX(phy_status,
-				priv->mac_unit);
-
-		if (cur_speed != priv->speed || cur_duplex != priv->duplex) {
-			ipq_info("Link %x status changed\n", priv->mac_unit);
-			if (priv->duplex)
-				ipq_info("Full duplex link\n");
-			else
-				ipq_info("Half duplex link\n");
-
-			ipq_info("Link %x up, Phy_status = %x\n",
-					priv->mac_unit, phy_status);
-
-			switch (cur_speed) {
-			case SPEED_1000M:
-				ipq_info("Port:%d speed 1000Mbps\n",
-					priv->mac_unit);
-				priv->mac_ps = GMII_PORT_SELECT;
-				clk_div_val = (CLK_DIV_SGMII_1000M - 1);
-				break;
-
-			case SPEED_100M:
-				ipq_info("Port:%d speed 100Mbps\n",
-					priv->mac_unit);
-				priv->mac_ps = MII_PORT_SELECT;
-				clk_div_val = (CLK_DIV_SGMII_100M - 1);
-				break;
-
-			case SPEED_10M:
-				ipq_info("Port:%d speed 10Mbps\n",
-					priv->mac_unit);
-				priv->mac_ps = MII_PORT_SELECT;
-				clk_div_val = (CLK_DIV_SGMII_10M - 1);
-				break;
-
-			default:
-				ipq_info("Port speed unknown\n");
-				return -1;
-			}
-
-			priv->speed = cur_speed;
-			priv->duplex = cur_duplex;
-
-			ipq_gmac_mii_clk_init(priv, clk_div_val,
-				priv->gmac_board_cfg);
-		}
-	} else {
-		return -1;
-	}
-
-	return 0;
-}
-
-int ipq_eth_init(struct eth_device *dev, bd_t *this)
+static int ipq_eth_init(struct eth_device *dev, bd_t *this)
 {
 	struct ipq_eth_dev *priv = dev->priv;
 	struct eth_dma_regs *dma_reg = (struct eth_dma_regs *)priv->dma_regs_p;
 	u32 data;
 
-	if (!(priv->forced_params->is_forced && (priv->mac_unit == GMAC_UNIT2 ||
-						 priv->mac_unit == GMAC_UNIT3))) {
-		if (ipq_phy_link_status(dev) != 0) {
-			ipq_info("Mac%x unit failed\n", priv->mac_unit);
-			return -1;
-		}
-
-		if (priv->gmac_board_cfg->mac_conn_to_phy) {
-			/* Check the current speed and duplex mode and change
-			   the MAC settings according to it */
-			if (ipq_eth_update(dev, this) != 0) {
-				ipq_info("Mac%x settings update failed\n",
-					priv->mac_unit);
-				return -1;
-			}
-		}
+	if (ipq_phy_link_status(dev) != 0) {
+		ipq_info("Mac%x unit failed\n", priv->mac_unit);
+		return -1;
 	}
 
 	priv->next_rx = 0;
@@ -620,14 +515,14 @@ gmac_sgmii_clk_init(uint mac_unit, uint clk_div, ipq_gmac_board_cfg_t *gmac_cfg)
 		break;
 	case GMAC_UNIT2:
 	case GMAC_UNIT3:
-		setbits_le32((NSS_REG_BASE + NSS_ETH_CLK_SRC_CTL),
-			(1 << mac_unit));
 		if (gmac_cfg->mac_conn_to_phy) {
 
 			setbits_le32((QSGMII_REG_BASE + PCS_ALL_CH_CTL),
 				(PCS_CHn_SPEED_FORCE_OUTSIDE(mac_unit) |
 				PCS_DEBUG_SELECT));
 
+			setbits_le32((NSS_REG_BASE + NSS_ETH_CLK_SRC_CTL),
+				(1 << mac_unit));
 
 			if (clk_div == 0) {
 				clrbits_le32((NSS_REG_BASE +
@@ -709,9 +604,6 @@ int ipq_gmac_init(ipq_gmac_board_cfg_t *gmac_cfg)
 	struct eth_device *dev[IPQ_GMAC_NMACS];
 	uint clk_div_val;
 	uchar enet_addr[IPQ_GMAC_NMACS * 6];
-	uchar *mac_addr;
-	char ethaddr[32] = "ethaddr";
-	char mac[64];
 	int i;
 	int ret;
 
@@ -741,32 +633,20 @@ int ipq_gmac_init(ipq_gmac_board_cfg_t *gmac_cfg)
 		dev[i]->write_hwaddr = ipq_eth_wr_macaddr;
 		dev[i]->priv = (void *) ipq_gmac_macs[i];
 
-		snprintf(dev[i]->name, sizeof(dev[i]->name), "eth%d", i);
+		sprintf(dev[i]->name, "eth%d", i);
 
 		/*
 		 * Setting the Default MAC address if the MAC read from ART partition
 		 * is invalid.
 		 */
 		if ((ret < 0) ||
-		    (!is_valid_ether_addr(&enet_addr[i * 6]))) {
+		    (!is_valid_ether_addr(&enet_addr[gmac_cfg->unit * 6]))) {
 			memcpy(&dev[i]->enetaddr[0], ipq_def_enetaddr, 6);
 			dev[i]->enetaddr[5] = gmac_cfg->unit & 0xff;
 		} else {
-			memcpy(&dev[i]->enetaddr[0], &enet_addr[i * 6], 6);
-
-			/*
-			 * Populate the environment with these MAC addresses.
-			 * U-Boot uses these to patch the 'local-mac-address'
-			 * dts entry for the ethernet entries, which in turn
-			 * will be picked up by the HLOS driver
-			 */
-			snprintf(mac, sizeof(mac), "%x:%x:%x:%x:%x:%x",
-					dev[i]->enetaddr[0], dev[i]->enetaddr[1],
-					dev[i]->enetaddr[2], dev[i]->enetaddr[3],
-					dev[i]->enetaddr[4], dev[i]->enetaddr[5]);
-
-			setenv(ethaddr, mac);
-
+			memcpy(&dev[i]->enetaddr[0],
+			       &enet_addr[gmac_cfg->unit * 6],
+			       6);
 		}
 
 		ipq_info("MAC%x addr:%x:%x:%x:%x:%x:%x\n",
@@ -777,9 +657,6 @@ int ipq_gmac_init(ipq_gmac_board_cfg_t *gmac_cfg)
 			dev[i]->enetaddr[4],
 			dev[i]->enetaddr[5]);
 
-
-		snprintf(ethaddr, sizeof(ethaddr), "eth%daddr", (i + 1));
-
 		ipq_gmac_macs[i]->dev = dev[i];
 		ipq_gmac_macs[i]->mac_unit = gmac_cfg->unit;
 		ipq_gmac_macs[i]->mac_regs_p =
@@ -789,11 +666,7 @@ int ipq_gmac_init(ipq_gmac_board_cfg_t *gmac_cfg)
 		ipq_gmac_macs[i]->interface = gmac_cfg->phy;
 		ipq_gmac_macs[i]->phy_address = gmac_cfg->phy_addr.addr;
 		ipq_gmac_macs[i]->no_of_phys = gmac_cfg->phy_addr.count;
-		ipq_gmac_macs[i]->gmac_board_cfg = gmac_cfg;
 
-		if (get_params.gmac_port == gmac_cfg->unit) {
-			ipq_gmac_macs[i]->forced_params = &get_params;
-		}
 		/* tx/rx Descriptor initialization */
 		if (ipq_gmac_tx_rx_desc_ring(dev[i]->priv) == -1)
 			goto failed;
@@ -801,11 +674,9 @@ int ipq_gmac_init(ipq_gmac_board_cfg_t *gmac_cfg)
 		if ((gmac_cfg->unit == GMAC_UNIT2 ||
 		    gmac_cfg->unit == GMAC_UNIT3) &&
 		    (gmac_cfg->mac_conn_to_phy)) {
-			if (ipq_gmac_macs[i]->forced_params->is_forced) {
-				ipq_gmac_macs[i]->speed = ipq_gmac_macs[i]->forced_params->speed;
-			} else {
-				get_phy_speed_duplexity(dev[i]);
-			}
+
+			get_phy_speed_duplexity(dev[i]);
+
 			switch (ipq_gmac_macs[i]->speed) {
 			case SPEED_1000M:
 				ipq_info("Port:%d speed 1000Mbps\n",
@@ -836,22 +707,13 @@ int ipq_gmac_init(ipq_gmac_board_cfg_t *gmac_cfg)
 
 		ipq_gmac_mii_clk_init(ipq_gmac_macs[i], clk_div_val, gmac_cfg);
 
-		strncpy((char *)ipq_gmac_macs[i]->phy_name, gmac_cfg->phy_name,
-					sizeof(ipq_gmac_macs[i]->phy_name));
-		bb_nodes[i] = malloc(sizeof(struct bitbang_nodes));
-		if (bb_nodes[i] == NULL)
-			goto failed;
-		memset(bb_nodes[i], 0, sizeof(struct bitbang_nodes));
-		bb_nodes[i]->mdio = gboard_param->gmac_gpio[0].gpio;
-		bb_nodes[i]->mdc = gboard_param->gmac_gpio[1].gpio;
-		bb_miiphy_buses[i].priv = bb_nodes[i];
-		strncpy(bb_miiphy_buses[i].name, gmac_cfg->phy_name,
-					sizeof(bb_miiphy_buses[i].name));
-		miiphy_register(bb_miiphy_buses[i].name, bb_miiphy_read, bb_miiphy_write);
+		strcpy(ipq_gmac_macs[i]->phy_name, gmac_cfg->phy_name);
+
+		ipq_phy_mdio_init(gmac_cfg->phy_name);
 
 		eth_register(dev[i]);
 
-		if (!sw_init_done && ipq_switch_init) {
+		if (!sw_init_done) {
 			if (ipq_switch_init(gmac_cfg) == 0) {
 				sw_init_done = 1;
 			} else {
@@ -860,44 +722,10 @@ int ipq_gmac_init(ipq_gmac_board_cfg_t *gmac_cfg)
 			}
 		}
 	}
-
-	/* set the mac address in environment for unconfigured GMAC */
-	if (ret >= 0) {
-		for (; i < IPQ_GMAC_NMACS; i++) {
-			mac_addr = &enet_addr[i * 6];
-			if (is_valid_ether_addr(mac_addr)) {
-				/*
-				 * U-Boot uses these to patch the 'local-mac-address'
-				 * dts entry for the ethernet entries, which in turn
-				 * will be picked up by the HLOS driver
-				 */
-				sprintf(mac, "%x:%x:%x:%x:%x:%x",
-						mac_addr[0], mac_addr[1],
-						mac_addr[2], mac_addr[3],
-						mac_addr[4], mac_addr[5]);
-				setenv(ethaddr, mac);
-			}
-			sprintf(ethaddr, "eth%daddr", (i + 1));
-		}
-	}
-
-	if (gboard_param->ar8033_gpio) {
-		bb_nodes[i] = malloc(sizeof(struct bitbang_nodes));
-		memset(bb_nodes[i], 0, sizeof(struct bitbang_nodes));
-		bb_nodes[i]->mdio = gboard_param->ar8033_gpio[0].gpio;
-		bb_nodes[i]->mdc = gboard_param->ar8033_gpio[1].gpio;
-		bb_miiphy_buses[i].priv = bb_nodes[i];
-		strncpy(bb_miiphy_buses[i].name, "8033",
-				sizeof(bb_miiphy_buses[i].name));
-		miiphy_register(bb_miiphy_buses[i].name, bb_miiphy_read, bb_miiphy_write);
-	}
-
 	return 0;
 
 failed:
 	for (i = 0; i < IPQ_GMAC_NMACS; i++) {
-		if (bb_nodes[i])
-			free(bb_nodes[i]);
 		if (dev[i]) {
 			eth_unregister(dev[i]);
 			free(dev[i]);
@@ -989,182 +817,3 @@ void ipq_gmac_common_init(ipq_gmac_board_cfg_t *gmac_cfg)
 	 */
 	ipq_gmac_core_reset(gmac_cfg);
 }
-
-static int ipq_eth_bb_init(struct bb_miiphy_bus *bus)
-{
-	return 0;
-}
-
-static int ipq_eth_bb_mdio_active(struct bb_miiphy_bus *bus)
-{
-	struct bitbang_nodes *bb_node = bus->priv;
-
-	gpio_tlmm_config(bb_node->mdio, 0,
-			GPIO_OUTPUT, GPIO_NO_PULL, GPIO_8MA, 1);
-	gpio_tlmm_config(bb_node->mdc, 0,
-			GPIO_OUTPUT, GPIO_NO_PULL, GPIO_8MA, 1);
-
-	return 0;
-}
-
-static int ipq_eth_bb_mdio_tristate(struct bb_miiphy_bus *bus)
-{
-	struct bitbang_nodes *bb_node = bus->priv;
-
-	gpio_tlmm_config(bb_node->mdio, 0,
-			GPIO_INPUT, GPIO_NO_PULL, GPIO_8MA, 0);
-	gpio_tlmm_config(bb_node->mdc, 0,
-			GPIO_OUTPUT, GPIO_NO_PULL, GPIO_8MA, 1);
-
-	return 0;
-}
-
-static int ipq_eth_bb_set_mdio(struct bb_miiphy_bus *bus, int v)
-{
-	struct bitbang_nodes *bb_node = bus->priv;
-
-	gpio_set_value(bb_node->mdio, v);
-
-	return 0;
-}
-
-static int ipq_eth_bb_get_mdio(struct bb_miiphy_bus *bus, int *v)
-{
-	struct bitbang_nodes *bb_node = bus->priv;
-
-	*v = gpio_get_value(bb_node->mdio);
-
-	return 0;
-}
-
-static int ipq_eth_bb_set_mdc(struct bb_miiphy_bus *bus, int v)
-{
-	struct bitbang_nodes *bb_node = bus->priv;
-
-	gpio_set_value(bb_node->mdc, v);
-
-	return 0;
-}
-
-static int ipq_eth_bb_delay(struct bb_miiphy_bus *bus)
-{
-	ndelay(350);
-
-	return 0;
-}
-
-struct bb_miiphy_bus bb_miiphy_buses[] = {
-	{
-		.init		= ipq_eth_bb_init,
-		.mdio_active	= ipq_eth_bb_mdio_active,
-		.mdio_tristate	= ipq_eth_bb_mdio_tristate,
-		.set_mdio	= ipq_eth_bb_set_mdio,
-		.get_mdio	= ipq_eth_bb_get_mdio,
-		.set_mdc	= ipq_eth_bb_set_mdc,
-		.delay		= ipq_eth_bb_delay,
-	},
-	{
-		.init		= ipq_eth_bb_init,
-		.mdio_active	= ipq_eth_bb_mdio_active,
-		.mdio_tristate	= ipq_eth_bb_mdio_tristate,
-		.set_mdio	= ipq_eth_bb_set_mdio,
-		.get_mdio	= ipq_eth_bb_get_mdio,
-		.set_mdc	= ipq_eth_bb_set_mdc,
-		.delay		= ipq_eth_bb_delay,
-	},
-	{
-		.init		= ipq_eth_bb_init,
-		.mdio_active	= ipq_eth_bb_mdio_active,
-		.mdio_tristate	= ipq_eth_bb_mdio_tristate,
-		.set_mdio	= ipq_eth_bb_set_mdio,
-		.get_mdio	= ipq_eth_bb_get_mdio,
-		.set_mdc	= ipq_eth_bb_set_mdc,
-		.delay		= ipq_eth_bb_delay,
-	},
-	{
-		.init		= ipq_eth_bb_init,
-		.mdio_active	= ipq_eth_bb_mdio_active,
-		.mdio_tristate	= ipq_eth_bb_mdio_tristate,
-		.set_mdio	= ipq_eth_bb_set_mdio,
-		.get_mdio	= ipq_eth_bb_get_mdio,
-		.set_mdc	= ipq_eth_bb_set_mdc,
-		.delay		= ipq_eth_bb_delay,
-	},
-};
-int bb_miiphy_buses_num = ARRAY_SIZE(bb_miiphy_buses);
-
-static int ipq_eth_unregister(void)
-{
-	int i;
-	struct eth_device *dev;
-
-	for (i = 0; i < IPQ_GMAC_NMACS; i++) {
-		if (bb_nodes[i])
-			free(bb_nodes[i]);
-		if (ipq_gmac_macs[i]) {
-			dev = ipq_gmac_macs[i]->dev;
-			eth_unregister(dev);
-		}
-		if (ipq_gmac_macs[i])
-			free(ipq_gmac_macs[i]);
-	}
-
-	return 0;
-}
-
-static int do_force_eth_speed(cmd_tbl_t *cmdtp, int flag, int argc,
-				char *const argv[])
-{
-	int status;
-	int i;
-	int j;
-	int phyaddrfound = 0;
-	int phy_addr;
-
-	if (argc != 3)
-		return CMD_RET_USAGE;
-
-	ipq_gmac_board_cfg_t *gmac_tmp_cfg = gboard_param->gmac_cfg;
-
-	if (strict_strtoul(argv[1], 16, (unsigned long *)&phy_addr) < 0) {
-		ipq_info("Invalid Phy addr configured\n");
-		return CMD_RET_USAGE;
-	}
-	get_params.phy_addr = phy_addr;
-	for (i = 0; gmac_cfg_is_valid(gmac_tmp_cfg); gmac_tmp_cfg++, i++) {
-		for (j = 0; j < gmac_tmp_cfg->phy_addr.count; j++) {
-			if (gmac_tmp_cfg->phy_addr.addr[j] == get_params.phy_addr) {
-				get_params.gmac_port = gmac_tmp_cfg->unit;
-				phyaddrfound = 1;
-				break;
-			}
-		}
-	}
-	if (phyaddrfound == 0) {
-		ipq_info("Invalid Phy addr configured\n");
-		return CMD_RET_USAGE;
-	}
-
-	if (strcmp(argv[2], "10") == 0) {
-		get_params.speed = SPEED_10M;
-	} else if (strcmp(argv[2], "100") == 0) {
-		get_params.speed = SPEED_100M;
-	} else if (strcmp(argv[2], "autoneg") == 0) {
-		get_params.speed = SPEED_1000M;
-	} else {
-		ipq_info("Invalid speed settings configured\n");
-		return CMD_RET_USAGE;
-	}
-
-	get_params.is_forced = 1;
-	get_params.miiwrite_done = 1;
-	ipq_eth_unregister();
-	status = ipq_gmac_init(gboard_param->gmac_cfg);
-
-	return status;
-}
-
-U_BOOT_CMD(ethspeed, 3, 0, do_force_eth_speed,
-	   "Force ethernet speed to 10/100/autoneg",
-	   "ethspeed {phy addr} {10|100|autoneg} - Force ethernet speed to 10/100/autoneg\n");
-
