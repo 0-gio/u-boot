@@ -17,7 +17,7 @@
  *    along with this program; if not, write to the Free Software
  *    Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA 02111-1307, USA
  */
-#ident "$Id: //depot/sw/releases/9.5.2/boot/u-boot/board/jse/host_bridge.c#1 $"
+#ident "$Id:$"
 
 # include  <common.h>
 # include  <pci.h>

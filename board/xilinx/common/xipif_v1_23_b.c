@@ -1,4 +1,4 @@
-/* $Id: //depot/sw/releases/9.5.2/boot/u-boot/board/xilinx/common/xipif_v1_23_b.c#1 $ */
+/* $Id: xipif_v1_23_b.c,v 1.1 2002/03/18 23:24:52 linnj Exp $ */
 /******************************************************************************
 *
 *       XILINX IS PROVIDING THIS DESIGN, CODE, OR INFORMATION "AS IS"

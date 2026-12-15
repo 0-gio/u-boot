@@ -1,4 +1,4 @@
-/* $Id: //depot/sw/releases/9.5.2/boot/u-boot/include/bedbug/bedbug.h#1 $ */
+/* $Id$ */
 
 #ifndef _BEDBUG_H
 #define _BEDBUG_H

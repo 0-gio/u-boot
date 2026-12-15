@@ -1,4 +1,4 @@
-/* $Id: //depot/sw/releases/9.5.2/boot/u-boot/include/linux_logo.h#1 $
+/* $Id: linux_logo.h,v 1.5 1998/07/30 16:30:58 jj Exp $
  * include/linux/linux_logo.h: This is a linux logo
  *                             to be displayed on boot.
  *

@@ -3,7 +3,7 @@
  * Copyright (C) 2004 by FS Forth-Systeme GmbH.
  * All rights reserved.
  *
- * $Id: //depot/sw/releases/9.5.2/boot/u-boot/include/ns9750_bbus.h#1 $
+ * $Id: ns9750_bbus.h,v 1.1 2004/02/16 10:37:20 mpietrek Exp $
  * @Author: Markus Pietrek
  * @Descr: Definitions for BBus usage
  * @References: [1] NS9750 Hardware Reference Manual/December 2003 Chap. 10
@@ -44,7 +44,7 @@
    They should be wrapped by cli()/sti() */
 #define set_gpio_cfg_reg_val(pin,cfg) \
 	*get_gpio_cfg_reg_addr(pin)=(*get_gpio_cfg_reg_addr((pin)) & \
-				 	~NS9750_GPIO_CFG_MASK((pin))) |\
+					~NS9750_GPIO_CFG_MASK((pin))) |\
 				NS9750_GPIO_CFG_VAL((pin),(cfg));
 
 #define NS9750_GPIO_CFG_MASK(pin)	(NS9750_GPIO_CFG_VAL(pin, \
@@ -93,16 +93,16 @@
 #define NS9750_BBUS_DMA_INT_BINT12	(0x00001000)
 #define NS9750_BBUS_DMA_INT_BINT11	(0x00000800)
 #define NS9750_BBUS_DMA_INT_BINT10	(0x00000400)
-#define NS9750_BBUS_DMA_INT_BINT9 	(0x00000200)
-#define NS9750_BBUS_DMA_INT_BINT8 	(0x00000100)
-#define NS9750_BBUS_DMA_INT_BINT7 	(0x00000080)
-#define NS9750_BBUS_DMA_INT_BINT6 	(0x00000040)
-#define NS9750_BBUS_DMA_INT_BINT5 	(0x00000020)
-#define NS9750_BBUS_DMA_INT_BINT4 	(0x00000010)
-#define NS9750_BBUS_DMA_INT_BINT3 	(0x00000008)
-#define NS9750_BBUS_DMA_INT_BINT2 	(0x00000004)
-#define NS9750_BBUS_DMA_INT_BINT1 	(0x00000002)
-#define NS9750_BBUS_DMA_INT_BINT0 	(0x00000001)
+#define NS9750_BBUS_DMA_INT_BINT9	(0x00000200)
+#define NS9750_BBUS_DMA_INT_BINT8	(0x00000100)
+#define NS9750_BBUS_DMA_INT_BINT7	(0x00000080)
+#define NS9750_BBUS_DMA_INT_BINT6	(0x00000040)
+#define NS9750_BBUS_DMA_INT_BINT5	(0x00000020)
+#define NS9750_BBUS_DMA_INT_BINT4	(0x00000010)
+#define NS9750_BBUS_DMA_INT_BINT3	(0x00000008)
+#define NS9750_BBUS_DMA_INT_BINT2	(0x00000004)
+#define NS9750_BBUS_DMA_INT_BINT1	(0x00000002)
+#define NS9750_BBUS_DMA_INT_BINT0	(0x00000001)
 
 #define NS9750_BBUS_USB_CFG_OUTEN	(0x00000008)
 #define NS9750_BBUS_USB_CFG_SPEED	(0x00000004)
