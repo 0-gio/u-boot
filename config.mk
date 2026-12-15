@@ -1,132 +1,183 @@
-#####################################################################
-# Please executes 'make menuconfig' to config your own uboot
-#####################################################################
--include $(TOPDIR)/.config
+#
+# (C) Copyright 2000-2006
+# Wolfgang Denk, DENX Software Engineering, wd@denx.de.
+#
+# See file CREDITS for list of people who contributed to this
+# project.
+#
+# This program is free software; you can redistribute it and/or
+# modify it under the terms of the GNU General Public License as
+# published by the Free Software Foundation; either version 2 of
+# the License, or (at your option) any later version.
+#
+# This program is distributed in the hope that it will be useful,
+# but WITHOUT ANY WARRANTY; without even the implied warranty of
+# MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.	See the
+# GNU General Public License for more details.
+#
+# You should have received a copy of the GNU General Public License
+# along with this program; if not, write to the Free Software
+# Foundation, Inc., 59 Temple Place, Suite 330, Boston,
+# MA 02111-1307 USA
+#
 
-#################<< Test function option Configuration >>###################
-#----------------------------------------
-#If your GPIO14 connect to hardware reset circuit,
-#you can turn on the definition to reset whole board
-#if cpu_reset, system_reset or wdg_reset occured
-#----------------------------------------
-#BOARD_RESET_MODE = GPIO14_RESET_MODE
+#########################################################################
 
-#----------------------------------------
-#If using an 32MB flash on RT3052_MP2, you might try to turn this on.
-#----------------------------------------
-#ON_BOARD_32M_FLASH_COMPONENT = y
+# Set shell to bash if possible, otherwise fall back to sh
+SHELL := $(shell if [ -x "$$BASH" ]; then echo $$BASH; \
+	else if [ -x /bin/bash ]; then echo /bin/bash; \
+	else echo sh; fi; fi)
 
-#----------------------------------------
-# PCI pin config to GPIO mode
-#----------------------------------------
-#PCI_MODE = PCI_FUNC
-#UARTF_MODE = UARTF_FUNC
+export	SHELL
 
-######## RT2880 test function option configuration ##########################
-RALINK_DDR_CONTROLLER_OPTIMIZATION = OFF
-RALINK_CPU_AUTO_FREQUENCY = OFF
-RALINK_SDR_PRECHARGE_POWER_DOWN = OFF		   # for mt7620, it is already enabled by default.
-RALINK_DDR_SELF_REFRESH_POWER_SAVE_MODE = OFF	   # for mt7620, it is already enabled by default.
-RALINK_SPI_UPGRADE_CHECK = ON
-RALINK_NAND_UPGRADE_CHECK = OFF
-RALINK_HTTP_UPGRADE_FUN = OFF
-ifeq ($(ON_BOARD_NAND_FLASH_COMPONENT),y)
-ifeq ($(MT7621_ASIC_BOARD),y)
-RALINK_RW_RF_REG_FUN = OFF
+ifeq ($(CURDIR),$(SRCTREE))
+dir :=
 else
-RALINK_RW_RF_REG_FUN = ON
+dir := $(subst $(SRCTREE)/,,$(CURDIR))
 endif
+
+ifneq ($(OBJTREE),$(SRCTREE))
+# Create object files for SPL in a separate directory
+ifeq ($(CONFIG_SPL_BUILD),y)
+obj := $(if $(dir),$(SPLTREE)/$(dir)/,$(SPLTREE)/)
 else
-RALINK_RW_RF_REG_FUN = ON
+obj := $(if $(dir),$(OBJTREE)/$(dir)/,$(OBJTREE)/)
 endif
-RALINK_USB = OFF
-MTK_XHCI = OFF
-RALINK_EHCI = OFF
-RALINK_OHCI = OFF
-RALINK_SSO_TEST_FUN = OFF
-RALINK_VITESSE_SWITCH_CONNECT_SPI_CS1 = OFF
-RALINK_SPI_CS0_HIGH_ACTIVE = OFF
-RALINK_SPI_CS1_HIGH_ACTIVE = OFF
-MTK_MSDC = OFF
-EMMC_8BIT = OFF
+src := $(if $(dir),$(SRCTREE)/$(dir)/,$(SRCTREE)/)
 
-#Only for built-in 10/100/1000 Embedded Switch
-RALINK_EPHY_TESTER = OFF
-
-#Only for built-in 10/100 Embedded Switch
-RALINK_SWITCH_DEBUG_FUN = OFF
-
-###################################
-# Optimized for Size flag
-###################################
-ifeq ($(ON_BOARD_NAND_FLASH_COMPONENT),y)
-RALINK_UPGRADE_BY_SERIAL = ON
+$(shell mkdir -p $(obj))
 else
-RALINK_UPGRADE_BY_SERIAL = ON
-endif
-RALINK_CMDLINE = ON
-RALINK_MDIO_ACCESS_FUN = ON
-RALINK_EPHY_INIT = ON
+# Create object files for SPL in a separate directory
+ifeq ($(CONFIG_SPL_BUILD),y)
+obj := $(if $(dir),$(SPLTREE)/$(dir)/,$(SPLTREE)/)
 
-ifeq ($(CONFIG_TINY_UBOOT), y)
-RALINK_SPI_UPGRADE_CHECK = OFF
-RALINK_UPGRADE_BY_SERIAL = OFF
-ifeq ($(MT7620_ASIC_BOARD),y)
-RALINK_RW_RF_REG_FUN = ON
+$(shell mkdir -p $(obj))
 else
-RALINK_RW_RF_REG_FUN = OFF
+obj :=
 endif
-RALINK_CMDLINE = OFF
+src :=
 endif
-
-##############################
-# Decompression Algorithm
-##############################
-CONFIG_GZIP = OFF
-CONFIG_BZIP2 = OFF
-CONFIG_LZMA = ON
-CONFIG_XZ = OFF
-
-##########################################################################
 
 # clean the slate ...
 PLATFORM_RELFLAGS =
 PLATFORM_CPPFLAGS =
 PLATFORM_LDFLAGS =
 
+#########################################################################
+
+HOSTCFLAGS	= -m32 -Wall -Wstrict-prototypes -O2 -fomit-frame-pointer \
+		  $(HOSTCPPFLAGS)
+HOSTSTRIP	= strip
+
 #
-# When cross-compiling on NetBSD, we have to define __PPC__ or else we
-# will pick up a va_list declaration that is incompatible with the
-# actual argument lists emitted by the compiler.
+# Mac OS X / Darwin's C preprocessor is Apple specific.  It
+# generates numerous errors and warnings.  We want to bypass it
+# and use GNU C's cpp.	To do this we pass the -traditional-cpp
+# option to the compiler.  Note that the -traditional-cpp flag
+# DOES NOT have the same semantics as GNU C's flag, all it does
+# is invoke the GNU preprocessor in stock ANSI/ISO C fashion.
 #
-# [Tested on NetBSD/i386 1.5 + cross-powerpc-netbsd-1.3]
+# Apple's linker is similar, thanks to the new 2 stage linking
+# multiple symbol definitions are treated as errors, hence the
+# -multiply_defined suppress option to turn off this error.
+#
 
-ifeq ($(ARCH),ppc)
-ifeq ($(CROSS_COMPILE),powerpc-netbsd-)
-PLATFORM_CPPFLAGS+= -D__PPC__
-endif
-ifeq ($(CROSS_COMPILE),powerpc-openbsd-)
-PLATFORM_CPPFLAGS+= -D__PPC__
-endif
+ifeq ($(HOSTOS),darwin)
+# get major and minor product version (e.g. '10' and '6' for Snow Leopard)
+DARWIN_MAJOR_VERSION	= $(shell sw_vers -productVersion | cut -f 1 -d '.')
+DARWIN_MINOR_VERSION	= $(shell sw_vers -productVersion | cut -f 2 -d '.')
+
+os_x_before	= $(shell if [ $(DARWIN_MAJOR_VERSION) -le $(1) -a \
+	$(DARWIN_MINOR_VERSION) -le $(2) ] ; then echo "$(3)"; else echo "$(4)"; fi ;)
+
+# Snow Leopards build environment has no longer restrictions as described above
+HOSTCC		 = $(call os_x_before, 10, 5, "cc", "gcc")
+HOSTCFLAGS	+= $(call os_x_before, 10, 4, "-traditional-cpp")
+HOSTLDFLAGS	+= $(call os_x_before, 10, 5, "-multiply_defined suppress")
+else
+HOSTCC		= gcc
 endif
 
-ifeq ($(ARCH),arm)
-ifeq ($(CROSS_COMPILE),powerpc-netbsd-)
-PLATFORM_CPPFLAGS+= -D__ARM__
-endif
-ifeq ($(CROSS_COMPILE),powerpc-openbsd-)
-PLATFORM_CPPFLAGS+= -D__ARM__
-endif
+ifeq ($(HOSTOS),cygwin)
+HOSTCFLAGS	+= -ansi
 endif
 
-ifdef	ARCH
-sinclude $(TOPDIR)/$(ARCH)_config.mk	# include architecture dependend rules
+# We build some files with extra pedantic flags to try to minimize things
+# that won't build on some weird host compiler -- though there are lots of
+# exceptions for files that aren't complaint.
+
+HOSTCFLAGS_NOPED = $(filter-out -pedantic,$(HOSTCFLAGS))
+HOSTCFLAGS	+= -pedantic
+
+#########################################################################
+#
+# Option checker, gcc version (courtesy linux kernel) to ensure
+# only supported compiler options are used
+#
+CC_OPTIONS_CACHE_FILE := $(OBJTREE)/include/generated/cc_options.mk
+CC_TEST_OFILE := $(OBJTREE)/include/generated/cc_test_file.o
+
+-include $(CC_OPTIONS_CACHE_FILE)
+
+cc-option-sys = $(shell mkdir -p $(dir $(CC_TEST_OFILE)); \
+		if $(CC) $(CFLAGS) $(1) -S -xc /dev/null -o $(CC_TEST_OFILE) \
+		> /dev/null 2>&1; then \
+		echo 'CC_OPTIONS += $(strip $1)' >> $(CC_OPTIONS_CACHE_FILE); \
+		echo "$(1)"; fi)
+
+ifeq ($(CONFIG_CC_OPT_CACHE_DISABLE),y)
+cc-option = $(strip $(if $(call cc-option-sys,$1),$1,$2))
+else
+cc-option = $(strip $(if $(findstring $1,$(CC_OPTIONS)),$1,\
+		$(if $(call cc-option-sys,$1),$1,$2)))
 endif
-ifdef	CPU
-sinclude $(TOPDIR)/cpu/$(CPU)/config.mk	# include  CPU	specific rules
+
+# cc-version
+# Usage gcc-ver := $(call cc-version)
+cc-version = $(shell $(SHELL) $(SRCTREE)/tools/gcc-version.sh $(CC))
+binutils-version = $(shell $(SHELL) $(SRCTREE)/tools/binutils-version.sh $(AS))
+
+#
+# Include the make variables (CC, etc...)
+#
+AS	= $(CROSS_COMPILE)as
+
+# Always use GNU ld
+LD	= $(shell if $(CROSS_COMPILE)ld.bfd -v > /dev/null 2>&1; \
+		then echo "$(CROSS_COMPILE)ld.bfd"; else echo "$(CROSS_COMPILE)ld"; fi;)
+
+CC	= $(CROSS_COMPILE)gcc
+CPP	= $(CC) -E
+AR	= $(CROSS_COMPILE)ar
+NM	= $(CROSS_COMPILE)nm
+LDR	= $(CROSS_COMPILE)ldr
+STRIP	= $(CROSS_COMPILE)strip
+OBJCOPY = $(CROSS_COMPILE)objcopy
+OBJDUMP = $(CROSS_COMPILE)objdump
+RANLIB	= $(CROSS_COMPILE)RANLIB
+DTC	= dtc
+CHECK	= sparse
+
+#########################################################################
+
+# Load generated board configuration
+sinclude $(OBJTREE)/include/autoconf.mk
+sinclude $(OBJTREE)/include/config.mk
+
+# Some architecture config.mk files need to know what CPUDIR is set to,
+# so calculate CPUDIR before including ARCH/SOC/CPU config.mk files.
+# Check if arch/$ARCH/cpu/$CPU exists, otherwise assume arch/$ARCH/cpu contains
+# CPU-specific code.
+CPUDIR=arch/$(ARCH)/cpu/$(CPU)
+ifneq ($(SRCTREE)/$(CPUDIR),$(wildcard $(SRCTREE)/$(CPUDIR)))
+CPUDIR=arch/$(ARCH)/cpu
 endif
+
+sinclude $(TOPDIR)/arch/$(ARCH)/config.mk	# include architecture dependend rules
+sinclude $(TOPDIR)/$(CPUDIR)/config.mk		# include  CPU	specific rules
+
 ifdef	SOC
-sinclude $(TOPDIR)/cpu/$(CPU)/$(SOC)/config.mk	# include  SoC	specific rules
+sinclude $(TOPDIR)/$(CPUDIR)/$(SOC)/config.mk	# include  SoC	specific rules
 endif
 ifdef	VENDOR
 BOARDDIR = $(VENDOR)/$(BOARD)
@@ -139,750 +190,113 @@ endif
 
 #########################################################################
 
-CONFIG_SHELL	:= $(shell if [ -x "$$BASH" ]; then echo $$BASH; \
-		    else if [ -x /bin/bash ]; then echo /bin/bash; \
-		    else echo sh; fi ; fi)
-
-ifeq ($(HOSTOS)-$(HOSTARCH),darwin-ppc)
-HOSTCC		= cc
-else
-HOSTCC		= gcc
-endif
-HOSTCFLAGS	= -Wall -Wstrict-prototypes -g -fomit-frame-pointer
-HOSTSTRIP	= strip
-
-#########################################################################
-
-#
-# Include the make variables (CC, etc...)
-#
-AS	= $(CROSS_COMPILE)as
-LD	= $(CROSS_COMPILE)ld
-CC	= $(CROSS_COMPILE)gcc
-CPP	= $(CC) -E
-AR	= $(CROSS_COMPILE)ar
-NM	= $(CROSS_COMPILE)nm
-STRIP	= $(CROSS_COMPILE)strip
-OBJCOPY = $(CROSS_COMPILE)objcopy
-OBJDUMP = $(CROSS_COMPILE)objdump
-RANLIB	= $(CROSS_COMPILE)RANLIB
-
+# We don't actually use $(ARFLAGS) anywhere anymore, so catch people
+# who are porting old code to latest mainline but not updating $(AR).
+ARFLAGS = $(error update your Makefile to use cmd_link_o_target and not AR)
 RELFLAGS= $(PLATFORM_RELFLAGS)
-DBGFLAGS= -gdwarf-2 -DDEBUG
+DBGFLAGS= -g # -DDEBUG
 OPTFLAGS= -Os #-fomit-frame-pointer
-ifndef LDSCRIPT
-#LDSCRIPT := $(TOPDIR)/board/$(BOARDDIR)/u-boot.lds.debug
-LDSCRIPT := $(TOPDIR)/board/$(BOARDDIR)/u-boot.lds
-endif
+
 OBJCFLAGS += --gap-fill=0xff
 
 gccincdir := $(shell $(CC) -print-file-name=include)
 
-
 CPPFLAGS := $(DBGFLAGS) $(OPTFLAGS) $(RELFLAGS)		\
-	-D__KERNEL__ -DTEXT_BASE=$(TEXT_BASE) 		\
-	-I$(TOPDIR)/include				\
-	-fno-builtin -ffreestanding -nostdinc -isystem	\
-	$(gccincdir) -pipe $(PLATFORM_CPPFLAGS)
-#	-DROUTER100					\
+	-D__KERNEL__
 
-ifeq ($(UN_NECESSITY_U_BOOT_CMD_OPEN),ON)
-CPPFLAGS += -DRT2880_U_BOOT_CMD_OPEN
+# Enable garbage collection of un-used sections for SPL
+ifeq ($(CONFIG_SPL_BUILD),y)
+CPPFLAGS += -ffunction-sections -fdata-sections
+LDFLAGS_FINAL += --gc-sections
 endif
 
-ifeq ($(RALINK_MDIO_ACCESS_FUN),ON)
-CPPFLAGS += -DRALINK_MDIO_ACCESS_FUN
+ifneq ($(CONFIG_SYS_TEXT_BASE),)
+CPPFLAGS += -DCONFIG_SYS_TEXT_BASE=$(CONFIG_SYS_TEXT_BASE)
 endif
 
-ifeq ($(RALINK_SWITCH_DEBUG_FUN),ON)
-CPPFLAGS += -DRALINK_SWITCH_DEBUG_FUN
+ifneq ($(CONFIG_SPL_TEXT_BASE),)
+CPPFLAGS += -DCONFIG_SPL_TEXT_BASE=$(CONFIG_SPL_TEXT_BASE)
 endif
 
-ifeq ($(RALINK_DUAL_CORE_FUN),y)
-CPPFLAGS += -DRALINK_DUAL_CORE_FUN
+ifneq ($(CONFIG_SPL_PAD_TO),)
+CPPFLAGS += -DCONFIG_SPL_PAD_TO=$(CONFIG_SPL_PAD_TO)
 endif
 
-ifeq ($(RALINK_DUAL_VPE_FUN),y)
-CPPFLAGS += -DRALINK_DUAL_VPE_FUN
+ifneq ($(CONFIG_UBOOT_PAD_TO),)
+CPPFLAGS += -DCONFIG_UBOOT_PAD_TO=$(CONFIG_UBOOT_PAD_TO)
 endif
 
-ifeq ($(RALINK_DDR_CONTROLLER_OPTIMIZATION),ON)
-CPPFLAGS += -DRALINK_DDR_OPTIMIZATION
+ifeq ($(CONFIG_SPL_BUILD),y)
+CPPFLAGS += -DCONFIG_SPL_BUILD
 endif
 
-ifeq ($(RALINK_CPU_AUTO_FREQUENCY),ON)
-CPPFLAGS += -DRALINK_CPU_AUTOFREQUENCY
+# Does this architecture support generic board init?
+ifeq ($(__HAVE_ARCH_GENERIC_BOARD),)
+ifneq ($(CONFIG_SYS_GENERIC_BOARD),)
+CHECK_GENERIC_BOARD = $(error Your architecture does not support generic board. \
+Please undefined CONFIG_SYS_GENERIC_BOARD in your board config file)
 endif
-
-ifeq ($(RALINK_SDR_PRECHARGE_POWER_DOWN),ON)
-CPPFLAGS += -DRALINK_SDR_POWERSAVE
-endif
-
-ifeq ($(RALINK_DDR_SELF_REFRESH_POWER_SAVE_MODE),ON)
-CPPFLAGS += -DRALINK_DDR_POWERSAVE
-endif
-
-# for MT7620, enable sdr/ddr1/ddr2 power saving by default.
-ifeq ($(MT7620_ASIC_BOARD),y)
-ifeq ($(ON_BOARD_SDR),y)
-CPPFLAGS += -DRALINK_SDR_POWERSAVE
-endif
-ifeq ($(ON_BOARD_DDR1),y)
-CPPFLAGS += -DRALINK_DDR_POWERSAVE
-endif
-ifeq ($(ON_BOARD_DDR2),y)
-CPPFLAGS += -DRALINK_DDR_POWERSAVE
-endif
-endif
-
-ifeq ($(MT7628_ASIC_BOARD),y)
-ifeq ($(ON_BOARD_DDR1),y)
-CPPFLAGS += -DRALINK_DDR_POWERSAVE -DCONFIG_DDR_CAL
-endif
-ifeq ($(ON_BOARD_DDR2),y)
-CPPFLAGS += -DRALINK_DDR_POWERSAVE -DCONFIG_DDR_CAL
-endif
-endif
-
-ifeq ($(MT7621_MP),y)
-CPPFLAGS += -EL -mmt -mips32r2
-else
-CPPFLAGS += -march=4kc -mtune=4kc
-endif
-
-ifeq ($(RALINK_SPI_UPGRADE_CHECK),ON)
-CPPFLAGS += -DRALINK_SPI_UPGRADE_CHECK
-endif
-
-ifeq ($(RALINK_NAND_UPGRADE_CHECK),ON)
-CPPFLAGS += -DRALINK_NAND_UPGRADE_CHECK
-endif
-
-ifeq ($(RALINK_HTTP_UPGRADE_FUN),ON)
-CPPFLAGS += -DRALINK_HTTP_UPGRADE_FUN
-endif
-
-ifeq ($(RALINK_RW_RF_REG_FUN),ON)
-CPPFLAGS += -DRALINK_RW_RF_REG_FUN
-endif
-
-ifeq ($(RALINK_VITESSE_SWITCH_CONNECT_SPI_CS1),ON)
-CPPFLAGS += -DRALINK_VITESSE_SWITCH_CONNECT_SPI_CS1
-endif
-
-ifeq ($(RALINK_SPI_CS0_HIGH_ACTIVE),ON)
-CPPFLAGS += -DRALINK_SPI_CS0_HIGH_ACTIVE
-endif
-
-ifeq ($(RALINK_SPI_CS1_HIGH_ACTIVE),ON)
-CPPFLAGS += -DRALINK_SPI_CS1_HIGH_ACTIVE
-endif
-
-ifeq ($(RALINK_EPHY_TESTER),ON)
-CPPFLAGS += -DRALINK_EPHY_TESTER
-endif
-
-ifeq ($(RALINK_UPGRADE_BY_SERIAL),ON)
-CPPFLAGS += -DRALINK_UPGRADE_BY_SERIAL
-endif
-
-ifeq ($(RALINK_CMDLINE),ON)
-CPPFLAGS += -DRALINK_CMDLINE
-endif
-
-ifeq ($(RALINK_EPHY_INIT),ON)
-CPPFLAGS += -DRALINK_EPHY_INIT
-endif
-
-ifeq ($(CONFIG_GZIP),ON)
-CPPFLAGS += -DCONFIG_GZIP
-endif
-
-ifeq ($(CONFIG_BZIP2),ON)
-CPPFLAGS += -DCONFIG_BZIP2
-endif
-
-ifeq ($(CONFIG_LZMA),ON)
-CPPFLAGS += -DCONFIG_LZMA
-endif
-
-ifeq ($(CONFIG_XZ),ON)
-CPPFLAGS += -DCONFIG_XZ
-endif
-
-ifeq ($(RALINK_OHCI),ON)
-CPPFLAGS += -DRALINK_USB -DRALINK_OHCI
-RALINK_USB = ON
-endif
-
-ifeq ($(RALINK_EHCI),ON)
-CPPFLAGS += -DRALINK_USB -DRALINK_EHCI
-RALINK_USB = ON
-endif
-
-ifeq ($(MTK_XHCI),ON)
-CPPFLAGS += -DMTK_USB -DCONFIG_RALINK_MT7621 -DCONFIG_USB_XHCI
-MTK_USB = ON
-# save size for XHCI code
-RALINK_SPI_UPGRADE_CHECK = OFF
-RALINK_UPGRADE_BY_SERIAL = OFF
-RALINK_RW_RF_REG_FUN = OFF
-endif
-
-ifeq ($(RALINK_SSO_TEST_FUN),ON)
-CPPFLAGS += -DRALINK_SSO_TEST_FUN
-endif
-
-ifeq ($(P5_MAC_TO_NONE_MODE),y)
-CPPFLAGS += -DP5_MAC_TO_NONE_MODE
-endif
-
-ifeq ($(P5_MAC_TO_PHY_MODE),y)
-CPPFLAGS += -DP5_MAC_TO_PHY_MODE
-endif
-
-ifeq ($(P5_RGMII_TO_MAC_MODE),y)
-CPPFLAGS += -DP5_RGMII_TO_MAC_MODE
-endif
-
-ifeq ($(P5_MII_TO_MAC_MODE),y)
-CPPFLAGS += -DP5_MII_TO_MAC_MODE
-endif
-
-ifeq ($(P5_RMII_TO_MAC_MODE),y)
-CPPFLAGS += -DP5_RMII_TO_MAC_MODE
-endif
-
-ifeq ($(P4_MAC_TO_NONE_MODE),y)
-CPPFLAGS += -DP4_MAC_TO_NONE_MODE
-endif
-
-ifeq ($(P4_MAC_TO_PHY_MODE),y)
-CPPFLAGS += -DP4_MAC_TO_PHY_MODE
-endif
-
-ifeq ($(P4_RGMII_TO_MAC_MODE),y)
-CPPFLAGS += -DP4_RGMII_TO_MAC_MODE
-endif
-
-ifeq ($(P4_MII_TO_MAC_MODE),y)
-CPPFLAGS += -DP4_MII_TO_MAC_MODE
-endif
-
-ifeq ($(P4_RMII_TO_MAC_MODE),y)
-CPPFLAGS += -DP4_RMII_TO_MAC_MODE
-endif
-
-ifeq ($(MTK_MSDC),ON)
-CPPFLAGS += -DMTK_MSDC
-endif
-
-ifeq ($(EMMC_8BIT),ON)
-CPPFLAGS += -DEMMC_8BIT
-endif
-
-ifeq ($(ASIC_BOARD),y)
-CPPFLAGS += -DASIC_BOARD
-endif
-
-ifeq ($(FPGA_BOARD),y)
-CPPFLAGS += -DFPGA_BOARD
-endif
-
-ifeq ($(RT2880_FPGA_BOARD),y)
-CPPFLAGS += -DRT2880_FPGA_BOARD
-endif
-
-ifeq ($(RT2880_ASIC_BOARD),y)
-CPPFLAGS += -DRT2880_ASIC_BOARD
-endif
-
-ifeq ($(RT2883_FPGA_BOARD),y)  
-CPPFLAGS += -DRT2883_FPGA_BOARD
-endif
-
-ifeq ($(RT2883_ASIC_BOARD),y)  
-CPPFLAGS += -DRT2883_ASIC_BOARD
-endif
-
-ifeq ($(RT3350_ASIC_BOARD),y)
-CPPFLAGS += -DRT3350_ASIC_BOARD
-endif
-
-ifeq ($(RT5350_FPGA_BOARD),y)
-CPPFLAGS += -DRT5350_FPGA_BOARD
-endif
-
-ifeq ($(RT5350_ASIC_BOARD),y)
-CPPFLAGS += -DRT5350_ASIC_BOARD
-endif
-
-ifeq ($(RT3352_FPGA_BOARD),y)
-CPPFLAGS += -DRT3352_FPGA_BOARD
-endif
-
-ifeq ($(RT3352_ASIC_BOARD),y)
-CPPFLAGS += -DRT3352_ASIC_BOARD
-endif
-
-ifeq ($(RT6855_FPGA_BOARD),y)
-CPPFLAGS += -DRT6855_FPGA_BOARD
-endif
-
-ifeq ($(RT6855_ASIC_BOARD),y)
-CPPFLAGS += -DRT6855_ASIC_BOARD
-endif
-
-ifeq ($(MT7620_FPGA_BOARD),y)
-CPPFLAGS += -DMT7620_FPGA_BOARD
-endif
-
-ifeq ($(MT7620_ASIC_BOARD),y)
-CPPFLAGS += -DMT7620_ASIC_BOARD
-endif
-
-ifeq ($(MT7628_FPGA_BOARD),y)
-CPPFLAGS += -DMT7628_FPGA_BOARD
-endif
-
-ifeq ($(MT7628_ASIC_BOARD),y)
-CPPFLAGS += -DMT7628_ASIC_BOARD
-endif
-
-ifeq ($(MT7621_FPGA_BOARD),y)
-CPPFLAGS += -DMT7621_FPGA_BOARD
-endif
-
-ifeq ($(MT7621_ASIC_BOARD),y)
-CPPFLAGS += -DMT7621_ASIC_BOARD
-endif
-
-
-ifeq ($(RT3052_FPGA_BOARD),y)
-CPPFLAGS += -DRT3052_FPGA_BOARD
-endif
-
-ifeq ($(RT3052_ASIC_BOARD),y)
-CPPFLAGS += -DRT3052_ASIC_BOARD
-endif
-
-ifeq ($(RT3883_FPGA_BOARD),y)  
-CPPFLAGS += -DRT3883_FPGA_BOARD
-endif
-
-ifeq ($(RT3883_ASIC_BOARD),y)  
-CPPFLAGS += -DRT3883_ASIC_BOARD
-endif
-
-ifeq ($(RT6855A_FPGA_BOARD),y)  
-CPPFLAGS += -DRT6855A_FPGA_BOARD
-endif
-
-ifeq ($(RT6855A_ASIC_BOARD),y)  
-CPPFLAGS += -DRT6855A_ASIC_BOARD
-endif
-
-ifeq ($(CONFIG_ASUS_PRODUCT),y)  
-CPPFLAGS += -DASUS_PRODUCT
-endif
-
-ifeq ($(CONFIG_RTN14U),y)  
-CPPFLAGS += -DASUS_RTN14U -DHWNAT_FIX -DBAUDRATE=57600
-endif
-
-ifeq ($(CONFIG_RTAC52U),y)
-CPPFLAGS += -DASUS_RTAC52U -DDUAL_BAND -DBAUDRATE=115200
-endif
-
-ifeq ($(CONFIG_RTAC51U),y)
-CPPFLAGS += -DASUS_RTAC51U -DDUAL_BAND -DBAUDRATE=115200
-endif
-
-ifeq ($(CONFIG_RTAC51UP),y)
-CPPFLAGS += -DASUS_RTAC51UP -DDUAL_BAND -DBAUDRATE=115200
-endif
-
-ifeq ($(CONFIG_RTN54U),y)
-CPPFLAGS += -DASUS_RTN54U -DDUAL_BAND -DBAUDRATE=115200
-endif
-
-ifeq ($(CONFIG_RTAC54U),y)
-CPPFLAGS += -DASUS_RTAC54U -DDUAL_BAND -DBAUDRATE=115200
-endif
-
-ifeq ($(CONFIG_RTN56UB1),y)
-CPPFLAGS += -DASUS_RTN56UB1 -DDUAL_BAND -DBAUDRATE=115200
-endif
-
-ifeq ($(CONFIG_SHRINK),y)
-CPPFLAGS += -DSHRINK_UBOOT
-CFLAGS += -DSHRINK_UBOOT
-endif
-
-ifeq ($(CONFIG_RPAC56),y)
-CPPFLAGS += -DASUS_RPAC56 -DDUAL_BAND -DBAUDRATE=57600
-endif
-
-ifeq ($(CONFIG_RTAC1200),y)
-CPPFLAGS += -DASUS_RTAC1200 -DDUAL_BAND -DBAUDRATE=57600
-endif
-
-ifeq ($(CONFIG_RTAC1200GA1),y)
-CPPFLAGS += -DASUS_RTAC1200GA1 -DDUAL_BAND -DBAUDRATE=57600
-endif
-
-ifeq ($(CONFIG_RTAC1200GU),y)
-CPPFLAGS += -DASUS_RTAC1200GU -DDUAL_BAND -DBAUDRATE=57600
-endif
-
-ifeq ($(CONFIG_RTAC1200HP),y)
-CPPFLAGS += -DASUS_RTAC1200HP -DDUAL_BAND -DBAUDRATE=115200
-endif
-
-ifeq ($(CONFIG_RTN11P),y)
-CPPFLAGS += -DASUS_RTN11P -DBAUDRATE=115200
-endif
-
-ifeq ($(CONFIG_RPAC87),y)
-CPPFLAGS += -DASUS_RPAC87 -DDUAL_BAND -DBAUDRATE=57600
-endif
-
-ifeq ($(CONFIG_RTAC85U),y)
-CPPFLAGS += -DASUS_RTAC85U -DDUAL_BAND -DBAUDRATE=57600
-endif
-
-ifeq ($(CONFIG_RTN800HP),y)
-CPPFLAGS += -DASUS_RTN800HP -DBAUDRATE=57600
-endif
-
-ifeq ($(RT2880_MP),y)
-CPPFLAGS += -DRT2880_MP
-endif
-
-ifeq ($(RT2883_MP),y)
-CPPFLAGS += -DRT2883_MP
-endif
-
-ifeq ($(RT3052_MP2),y)
-CPPFLAGS += -DRT3052_MP2
-endif
-
-ifeq ($(RT3352_MP),y)
-CPPFLAGS += -DRT3352_MP
-endif
-
-ifeq ($(RT6855_MP),y)
-CPPFLAGS += -DRT6855_MP
-endif
-
-ifeq ($(MT7620_MP),y)
-CPPFLAGS += -DMT7620_MP
-endif
-
-ifeq ($(MT7628_MP),y)
-CPPFLAGS += -DMT7628_MP
-endif
-
-ifeq ($(MT7621_MP),y)
-CPPFLAGS += -DMT7621_MP
-endif
-
-ifeq ($(RT3883_MP),y)
-CPPFLAGS += -DRT3883_MP
-endif
-
-ifeq ($(RT5350_MP),y)
-CPPFLAGS += -DRT5350_MP
-endif
-
-ifeq ($(RT6855A_MP),y)
-CPPFLAGS += -DRT6855A_MP
-endif
-
-ifeq ($(MAC_TO_VITESSE_MODE),y)
-CPPFLAGS += -DMAC_TO_VITESSE_MODE
-endif
-
-ifeq ($(MAC_TO_MT7530_MODE),y)
-CPPFLAGS += -DMAC_TO_MT7530_MODE
-endif
-
-ifeq ($(MAC_TO_GIGAPHY_MODE),y)
-CPPFLAGS += -DMAC_TO_GIGAPHY_MODE
-endif
-
-ifdef MAC_TO_GIGAPHY_MODE_ADDR
-CPPFLAGS += -DMAC_TO_GIGAPHY_MODE_ADDR=$(MAC_TO_GIGAPHY_MODE_ADDR)
-endif 
-
-ifdef MAC_TO_GIGAPHY_MODE_ADDR2
-CPPFLAGS += -DMAC_TO_GIGAPHY_MODE_ADDR2=$(MAC_TO_GIGAPHY_MODE_ADDR2)
-endif 
-
-ifeq ($(MAC_TO_100SW_MODE),y)
-CPPFLAGS += -DMAC_TO_100SW_MODE
-endif
-
-ifeq ($(MAC_TO_100PHY_MODE),y)
-CPPFLAGS += -DMAC_TO_100PHY_MODE
-endif
-
-ifeq ($(SWITCH_CHIP_RTL8367RB),y)
-CPPFLAGS += -DCHIP_RTL8367RB
-endif
-
-ifeq ($(SWITCH_CTRLIF_SMI_SCK2_SDA1),y)
-CPPFLAGS += -DSMI_SCK_GPIO=2 -DSMI_SDA_GPIO=1
-endif
- 
-ifeq ($(SWITCH_CTRLIF_SMI_MDC_MDIO),y)
-CPPFLAGS += -DSMI_SCK_GPIO=23 -DSMI_SDA_GPIO=22
-endif
- 
-ifeq ($(SWITCH_CTRLIF_MDIO),y)
-CPPFLAGS += -DMDC_MDIO_OPERATION
-endif
-
-ifeq ($(GPIOx_RESET_MODE),y)
-CPPFLAGS += -DGPIOx_RESET_MODE
-endif
-
-ifeq ($(BOARD_RESET_MODE),GPIO14_RESET_MODE)
-CPPFLAGS += -DGPIO14_RESET_MODE
-endif
-
-ifeq ($(RT3883_USE_GE2),y)
-CPPFLAGS += -DRT3883_USE_GE2
-endif
-
-ifeq ($(MT7621_USE_GE2),y)
-CPPFLAGS += -DMT7621_USE_GE2
-endif
-
-ifeq ($(MT7621_USE_GE1),y)
-CPPFLAGS += -DMT7621_USE_GE1
-endif
-
-ifeq ($(GE_RGMII_INTERNAL_P0_AN),y)
-CPPFLAGS += -DGE_RGMII_INTERNAL_P0_AN
-endif
-
-ifeq ($(GE_RGMII_INTERNAL_P4_AN),y)
-CPPFLAGS += -DGE_RGMII_INTERNAL_P4_AN
-endif
-
-ifeq ($(BYPASS_MTK_DDR_CAL),y)
-CPPFLAGS += -DBYPASS_MTK_DDR_CAL
-endif
-
-ifeq ($(GE_MII_FORCE_100),y)
-CPPFLAGS += -DGE_MII_FORCE_100
-endif
-
-ifeq ($(GE_RVMII_FORCE_100),y)
-CPPFLAGS += -DGE_RVMII_FORCE_100
-endif
-
-ifeq ($(GE_MII_AN),y)
-CPPFLAGS += -DGE_MII_AN
-endif
-
-ifeq ($(GE_RGMII_FORCE_1000),y)
-CPPFLAGS += -DGE_RGMII_FORCE_1000
-endif
-
-ifeq ($(GE_RGMII_AN),y)
-CPPFLAGS += -DGE_RGMII_AN
-endif
-
-ifeq ($(PCI_MODE),PCI_FUNC)
-CPPFLAGS += -DPCI_AT_GPIO_FUNC
-endif
-
-ifeq ($(UARTF_MODE),UARTF_FUNC)
-CPPFLAGS += -DUARTF_AT_GPIO_FUNC
-endif
-
-ifeq ($(RALINK_DEMO_BOARD_PVLAN),y)
-CPPFLAGS += -DRALINK_DEMO_BOARD_PVLAN
-endif
-ifeq ($(RALINK_EV_BOARD_PVLAN),y)
-CPPFLAGS += -DRALINK_EV_BOARD_PVLAN
-endif
-
-ifeq ($(DUAL_IMAGE_SUPPORT),y)
-CPPFLAGS += -DDUAL_IMAGE_SUPPORT
-endif
-
-ifeq ($(PDMA_OLD),y)
-CPPFLAGS += -DPDMA_OLD
-endif
-
-ifeq ($(PDMA_NEW),y)
-CPPFLAGS += -DPDMA_NEW
-endif
-
-ifeq ($(RX_SCATTER_GATTER_DMA),y)
-CPPFLAGS += -DRX_SCATTER_GATTER_DMA
-endif
-
-ifeq ($(UBOOT_RAM),y)
-CPPFLAGS += -DUBOOT_RAM
-endif
-
-ifeq ($(UBOOT_ROM),y)
-CPPFLAGS += -DUBOOT_ROM
-endif
-
-ifeq ($(SMALL_UBOOT_PARTITION),y)
-CPPFLAGS += -DSMALL_UBOOT_PARTITION
-endif
-
-ifeq ($(ON_BOARD_SDR),y)
-CPPFLAGS += -DON_BOARD_SDR
 endif
-ifeq ($(ON_BOARD_DDR1),y)
-CPPFLAGS += -DON_BOARD_DDR1
-endif
-ifeq ($(ON_BOARD_DDR2),y)
-CPPFLAGS += -DON_BOARD_DDR2
-endif
-ifeq ($(ON_BOARD_DDR3),y)
-CPPFLAGS += -DON_BOARD_DDR3
-endif
-
-ifeq ($(ON_BOARD_DDR_WIDTH_16),y)
-CPPFLAGS += -DON_BOARD_DDR_WIDTH_16
-endif
-ifeq ($(ON_BOARD_DDR_WIDTH_8),y)
-CPPFLAGS += -DON_BOARD_DDR_WIDTH_8
-endif
-
-ifeq ($(ON_BOARD_16BIT_DRAM_BUS),y)
-CPPFLAGS += -DON_BOARD_16BIT_DRAM_BUS
-else
-ifeq ($(ON_BOARD_32BIT_DRAM_BUS),y)
-CPPFLAGS += -DON_BOARD_32BIT_DRAM_BUS
-endif
-endif
-
-ifeq ($(ON_BOARD_16M_DRAM_COMPONENT),y)
-CPPFLAGS += -DON_BOARD_16M_DRAM_COMPONENT
-else
-ifeq ($(ON_BOARD_64M_DRAM_COMPONENT),y)
-CPPFLAGS += -DON_BOARD_64M_DRAM_COMPONENT
-else
-ifeq ($(ON_BOARD_128M_DRAM_COMPONENT),y)
-CPPFLAGS += -DON_BOARD_128M_DRAM_COMPONENT
-else
-ifeq ($(ON_BOARD_256M_DRAM_COMPONENT),y)
-CPPFLAGS += -DON_BOARD_256M_DRAM_COMPONENT
-else
-ifeq ($(ON_BOARD_512M_DRAM_COMPONENT),y)
-CPPFLAGS += -DON_BOARD_512M_DRAM_COMPONENT
-else
-ifeq ($(ON_BOARD_1024M_DRAM_COMPONENT),y)
-CPPFLAGS += -DON_BOARD_1024M_DRAM_COMPONENT
-else
-ifeq ($(ON_BOARD_2048M_DRAM_COMPONENT),y)
-CPPFLAGS += -DON_BOARD_2048M_DRAM_COMPONENT
-else
-ifeq ($(ON_BOARD_4096M_DRAM_COMPONENT),y)
-CPPFLAGS += -DON_BOARD_4096M_DRAM_COMPONENT
-endif
-endif
-endif
-endif
-endif
-endif
-endif
-endif
 
-ifeq ($(CPU_PLL_PARAMETERS),y)
-CPPFLAGS += -DCPU_PLL_PARAMETERS
+ifneq ($(RESET_VECTOR_ADDRESS),)
+CPPFLAGS += -DRESET_VECTOR_ADDRESS=$(RESET_VECTOR_ADDRESS)
 endif
 
-ifeq ($(ON_BOARD_2M_FLASH_COMPONENT),y)
-CPPFLAGS += -DON_BOARD_2M_FLASH_COMPONENT
+ifneq ($(OBJTREE),$(SRCTREE))
+CPPFLAGS += -I$(OBJTREE)/include2 -I$(OBJTREE)/include
 endif
 
-ifeq ($(ON_BOARD_4M_FLASH_COMPONENT),y)
-CPPFLAGS += -DON_BOARD_4M_FLASH_COMPONENT
-endif
-
-ifeq ($(ON_BOARD_8M_FLASH_COMPONENT),y)
-CPPFLAGS += -DON_BOARD_8M_FLASH_COMPONENT
-endif
-
-ifeq ($(ON_BOARD_16M_FLASH_COMPONENT),y)
-CPPFLAGS += -DON_BOARD_16M_FLASH_COMPONENT
-endif
-
-ifeq ($(ON_BOARD_32M_FLASH_COMPONENT),y)
-CPPFLAGS += -DON_BOARD_32M_FLASH_COMPONENT
-endif
-
-ifeq ($(ON_BOARD_NAND_FLASH_COMPONENT),y)
-CFG_ENV_IS := IN_NAND
-ifeq ($(MT7621_MP), y)
-CPPFLAGS += -DMTK_NAND
-endif	
-else
-ifeq ($(ON_BOARD_SPI_FLASH_COMPONENT),y)
-CFG_ENV_IS := IN_SPI
-else
-CFG_ENV_IS := IN_FLASH
-endif
-endif
-CPPFLAGS += -DCFG_ENV_IS_$(CFG_ENV_IS)
-
-
-ifeq ($(NAND_FLASH_BMT_MTK),y)
-CPPFLAGS += -DMTK_NAND_BMT
-endif
+CPPFLAGS += -I$(TOPDIR)/include
+CPPFLAGS += -fno-builtin -ffreestanding -nostdinc	\
+	-isystem $(gccincdir) -pipe $(PLATFORM_CPPFLAGS)
 
-ifeq ($(ALL_LED_OFF_RXD_GPIONR10),y)
-CPPFLAGS += -DALL_LED_OFF -DALL_LED_OFF_GPIO_NR=10
-endif
-
-ifeq ($(ALL_LED_OFF_RXD_GPIONR4),y)
-CPPFLAGS += -DALL_LED_OFF -DALL_LED_OFF_GPIO_NR=4
-endif
-
-ifeq ($(UBI_SUPPORT),y)
-CONFIG_CMD_UBI = y
-CPPFLAGS += -DCONFIG_MTD_PARTITIONS
-endif
+CFLAGS := $(CPPFLAGS) -Wall -Wstrict-prototypes
 
 ifdef BUILD_TAG
-CFLAGS := $(CPPFLAGS) -Wall -Wstrict-prototypes \
-	-DBUILD_TAG='"$(BUILD_TAG)"'
-else
-CFLAGS := $(CPPFLAGS) -Wall -Wstrict-prototypes
+CFLAGS += -DBUILD_TAG='"$(BUILD_TAG)"'
 endif
 
-# avoid trigraph warnings while parsing pci.h (produced by NIOS gcc-2.9)
-# this option have to be placed behind -Wall -- that's why it is here
-ifeq ($(ARCH),nios)
-ifeq ($(findstring 2.9,$(shell $(CC) --version)),2.9)
-CFLAGS := $(CPPFLAGS) -Wall -Wno-trigraphs
+CFLAGS_SSP := $(call cc-option,-fno-stack-protector)
+CFLAGS += $(CFLAGS_SSP)
+# Some toolchains enable security related warning flags by default,
+# but they don't make much sense in the u-boot world, so disable them.
+CFLAGS_WARN := $(call cc-option,-Wno-format-nonliteral) \
+	       $(call cc-option,-Wno-format-security)
+CFLAGS += $(CFLAGS_WARN)
+
+# Report stack usage if supported
+CFLAGS_STACK := $(call cc-option,-fstack-usage)
+CFLAGS += $(CFLAGS_STACK)
+
+# $(CPPFLAGS) sets -g, which causes gcc to pass a suitable -g<format>
+# option to the assembler.
+AFLAGS_DEBUG :=
+
+# turn jbsr into jsr for m68k
+ifeq ($(ARCH),m68k)
+ifeq ($(findstring 3.4,$(shell $(CC) --version)),3.4)
+AFLAGS_DEBUG := -Wa,-gstabs,-S
 endif
 endif
 
-AFLAGS_DEBUG := -Wa,-gstabs
 AFLAGS := $(AFLAGS_DEBUG) -D__ASSEMBLY__ $(CPPFLAGS)
-ifeq ($(CONFIG_TINY_UBOOT), y)
-CONFIG_CROSS_COMPILER_PATH = /opt/buildroot-gcc463/usr/bin
-CFLAGS +=-fpic -G0 -mips16 -fomit-frame-pointer -mno-long-calls -DCONFIG_TINY_UBOOT -DCONFIG_MIPS16
-AFLAGS += -fpic -mabicalls
+
+LDFLAGS += $(PLATFORM_LDFLAGS)
+LDFLAGS_FINAL += -Bstatic
+
+LDFLAGS_u-boot += -T $(obj)u-boot.lds $(LDFLAGS_FINAL)
+ifneq ($(CONFIG_SYS_TEXT_BASE),)
+LDFLAGS_u-boot += -Ttext $(CONFIG_SYS_TEXT_BASE)
 endif
 
-#ifeq ($(MT7621_MP), y)
-#CFLAGS += -fpic
-#AFLAGS += -fno-pic
-#endif
+LDFLAGS_u-boot-spl += -T $(obj)u-boot-spl.lds $(LDFLAGS_FINAL)
+ifneq ($(CONFIG_SPL_TEXT_BASE),)
+LDFLAGS_u-boot-spl += -Ttext $(CONFIG_SPL_TEXT_BASE)
+endif
 
-LDFLAGS += -Bstatic -T $(LDSCRIPT) -Ttext $(TEXT_BASE) $(PLATFORM_LDFLAGS)
+# Linus' kernel sanity checking tool
+CHECKFLAGS     := -D__linux__ -Dlinux -D__STDC__ -Dunix -D__unix__ \
+                  -Wbitwise -Wno-return-void -D__CHECK_ENDIAN__ $(CF)
 
 # Location of a usable BFD library, where we define "usable" as
 # "built for ${HOST}, supports ${TARGET}".  Sensible values are
@@ -894,7 +308,7 @@ LDFLAGS += -Bstatic -T $(LDSCRIPT) -Ttext $(TEXT_BASE) $(PLATFORM_LDFLAGS)
 #
 # So far, this is used only by tools/gdb/Makefile.
 
-ifeq ($(HOSTOS)-$(HOSTARCH),darwin-ppc)
+ifeq ($(HOSTOS),darwin)
 BFD_ROOT_DIR =		/usr/local/tools
 else
 ifeq ($(HOSTARCH),$(ARCH))
@@ -909,17 +323,42 @@ endif
 
 #########################################################################
 
-export	CONFIG_SHELL HPATH HOSTCC HOSTCFLAGS CROSS_COMPILE \
-	AS LD CC CPP AR NM STRIP OBJCOPY OBJDUMP \
-	MAKE
-export	TEXT_BASE PLATFORM_CPPFLAGS PLATFORM_RELFLAGS CPPFLAGS CFLAGS AFLAGS
+export	HOSTCC HOSTCFLAGS HOSTLDFLAGS PEDCFLAGS HOSTSTRIP CROSS_COMPILE \
+	AS LD CC CPP AR NM STRIP OBJCOPY OBJDUMP MAKE
+export	CONFIG_SYS_TEXT_BASE PLATFORM_CPPFLAGS PLATFORM_RELFLAGS CPPFLAGS CFLAGS AFLAGS
+
 #########################################################################
 
-%.s:	%.S
-	$(CPP) $(AFLAGS) -o $@ $(CURDIR)/$<
-%.o:	%.S
-	$(CC) $(AFLAGS) -c -o $@ $(CURDIR)/$<
-%.o:	%.c
-	$(CC) $(CFLAGS) -c -o $@ $<
+# Allow boards to use custom optimize flags on a per dir/file basis
+BCURDIR = $(subst $(SRCTREE)/,,$(CURDIR:$(obj)%=%))
+ALL_AFLAGS = $(AFLAGS) $(AFLAGS_$(BCURDIR)/$(@F)) $(AFLAGS_$(BCURDIR))
+ALL_CFLAGS = $(CFLAGS) $(CFLAGS_$(BCURDIR)/$(@F)) $(CFLAGS_$(BCURDIR))
+EXTRA_CPPFLAGS = $(CPPFLAGS_$(BCURDIR)/$(@F)) $(CPPFLAGS_$(BCURDIR))
+ALL_CFLAGS += $(EXTRA_CPPFLAGS)
+
+# The _DEP version uses the $< file target (for dependency generation)
+# See rules.mk
+EXTRA_CPPFLAGS_DEP = $(CPPFLAGS_$(BCURDIR)/$(addsuffix .o,$(basename $<))) \
+		$(CPPFLAGS_$(BCURDIR))
+$(obj)%.s:	%.S
+	$(CPP) $(ALL_AFLAGS) -o $@ $<
+$(obj)%.o:	%.S
+	$(CC)  $(ALL_AFLAGS) -o $@ $< -c
+$(obj)%.o:	%.c
+ifneq ($(CHECKSRC),0)
+	$(CHECK) $(CHECKFLAGS) $(ALL_CFLAGS) $<
+endif
+	$(CC)  $(ALL_CFLAGS) -o $@ $< -c
+$(obj)%.i:	%.c
+	$(CPP) $(ALL_CFLAGS) -o $@ $< -c
+$(obj)%.s:	%.c
+	$(CC)  $(ALL_CFLAGS) -o $@ $< -c -S
+
+#########################################################################
+
+# If the list of objects to link is empty, just create an empty built-in.o
+cmd_link_o_target = $(if $(strip $1),\
+		      $(LD) $(LDFLAGS) -r -o $@ $1,\
+		      rm -f $@; $(AR) rcs $@ )
 
 #########################################################################
