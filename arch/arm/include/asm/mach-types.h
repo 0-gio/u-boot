@@ -223,7 +223,6 @@ extern unsigned int __machine_arch_type;
 #define MACH_TYPE_MIOA701              1257
 #define MACH_TYPE_ARMADILLO5X0         1260
 #define MACH_TYPE_CC9P9360JS           1264
-#define MACH_TYPE_SMDK6400             1270
 #define MACH_TYPE_NOKIA_N800           1271
 #define MACH_TYPE_EP80219              1281
 #define MACH_TYPE_GORAMO_MLR           1292
@@ -1104,36 +1103,10 @@ extern unsigned int __machine_arch_type;
 #define MACH_TYPE_THALES_ADC           3492
 #define MACH_TYPE_UBISYS_P9D_EVP       3493
 #define MACH_TYPE_ATDGP318             3494
-#define MACH_TYPE_IPQ806X_RUMI3        3961
-#define MACH_TYPE_IPQ806X_TB726        3962
-#define MACH_TYPE_IPQ806X_AP144        3963
-#define MACH_TYPE_IPQ806X_DB149        4699
-#define MACH_TYPE_IPQ806X_DB149_1XX    4811
-#define MACH_TYPE_IPQ806X_DB147        4703
-#define MACH_TYPE_IPQ806X_AP148        4704
-#define MACH_TYPE_IPQ806X_AP145        4810
-#define MACH_TYPE_IPQ806X_AP145_1XX    4812
-#define MACH_TYPE_IPQ806X_AP148_1XX    4913
-#define MACH_TYPE_IPQ806X_DB149_2XX    4917
-#define MACH_TYPE_IPQ806X_STORM        4936
-#define MACH_TYPE_IPQ806X_AP160        4971
-#define MACH_TYPE_IPQ806X_AP160_2XX    4991
-#define MACH_TYPE_IPQ806X_AP161        4972
-#define MACH_TYPE_IPQ806X_AK01_1XX     5020
 #define MACH_TYPE_OMAP5_SEVM           3777
-#define MACH_TYPE_IPQ40XX_AP_DK01_1_S1	0x8010200
-#define MACH_TYPE_IPQ40XX_AP_DK01_1_C1	0x8010000
-#define MACH_TYPE_IPQ40XX_AP_DK01_1_C2	0x8010100
-#define MACH_TYPE_IPQ40XX_AP_DK04_1_C1	0x8010001
-#define MACH_TYPE_IPQ40XX_AP_DK04_1_C4	0x8010301
-#define MACH_TYPE_IPQ40XX_AP_DK04_1_C2	0x8010101
-#define MACH_TYPE_IPQ40XX_AP_DK04_1_C3	0x8010201
-#define MACH_TYPE_IPQ40XX_AP_DK05_1_C1	0x8010007
-#define MACH_TYPE_IPQ40XX_AP_DK06_1_C1	0x8010005
-#define MACH_TYPE_IPQ40XX_AP_DK07_1_C1	0x8010006
-#define MACH_TYPE_IPQ40XX_DB_DK01_1_C1	0x1010002
-#define MACH_TYPE_IPQ40XX_DB_DK02_1_C1	0x1010003
-#define MACH_TYPE_IPQ40XX_TB832		0x1010004
+#define MACH_TYPE_ARMADILLO_800EVA     3863
+#define MACH_TYPE_KZM9G                4140
+#define MACH_TYPE_COLIBRI_T30          4493
 
 #ifdef CONFIG_ARCH_EBSA110
 # ifdef machine_arch_type
@@ -3665,18 +3638,6 @@ extern unsigned int __machine_arch_type;
 # define machine_is_cc9p9360js()	(machine_arch_type == MACH_TYPE_CC9P9360JS)
 #else
 # define machine_is_cc9p9360js()	(0)
-#endif
-
-#ifdef CONFIG_MACH_SMDK6400
-# ifdef machine_arch_type
-#  undef machine_arch_type
-#  define machine_arch_type	__machine_arch_type
-# else
-#  define machine_arch_type	MACH_TYPE_SMDK6400
-# endif
-# define machine_is_smdk6400()	(machine_arch_type == MACH_TYPE_SMDK6400)
-#else
-# define machine_is_smdk6400()	(0)
 #endif
 
 #ifdef CONFIG_MACH_NOKIA_N800
@@ -14249,6 +14210,42 @@ extern unsigned int __machine_arch_type;
 # define machine_is_omap5_sevm()      (machine_arch_type == MACH_TYPE_OMAP5_SEVM)
 #else
 # define machine_is_omap5_sevm()      (0)
+#endif
+
+#ifdef CONFIG_MACH_ARMADILLO800EVA
+# ifdef machine_arch_type
+#  undef machine_arch_type
+#  define machine_arch_type __machine_arch_type
+# else
+#  define machine_arch_type MACH_TYPE_ARMADILLO800EVA
+# endif
+# define machine_is_armadillo800eva()	(machine_arch_type == MACH_TYPE_ARMADILLO800EVA)
+#else
+# define machine_is_armadillo800eva()	(0)
+#endif
+
+#ifdef CONFIG_MACH_KZM9G
+# ifdef machine_arch_type
+#  undef machine_arch_type
+#  define machine_arch_type __machine_arch_type
+# else
+#  define machine_arch_type MACH_TYPE_KZM9G
+# endif
+# define machine_is_kzm9g()	(machine_arch_type == MACH_TYPE_KZM9G)
+#else
+# define machine_is_kzm9g()	(0)
+#endif
+
+#ifdef CONFIG_MACH_COLIBRI_T30
+# ifdef machine_arch_type
+#  undef machine_arch_type
+#  define machine_arch_type	__machine_arch_type
+# else
+#  define machine_arch_type	MACH_TYPE_COLIBRI_T30
+# endif
+# define machine_is_colibri_t30()	(machine_arch_type == MACH_TYPE_COLIBRI_T30)
+#else
+# define machine_is_colibri_t30()	(0)
 #endif
 
 /*

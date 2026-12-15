@@ -17,11 +17,13 @@
 
 /* tftp.c */
 void TftpStart(enum proto_t protocol);	/* Begin TFTP get/put */
-extern void     TftpServerStart (void);
 
 #ifdef CONFIG_CMD_TFTPSRV
 extern void TftpStartServer(void);	/* Wait for incoming TFTP put */
 #endif
+
+extern ulong TftpRRQTimeoutMSecs;
+extern int TftpRRQTimeoutCountMax;
 
 /**********************************************************************/
 

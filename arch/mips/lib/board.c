@@ -2,28 +2,13 @@
  * (C) Copyright 2003
  * Wolfgang Denk, DENX Software Engineering, wd@denx.de.
  *
- * See file CREDITS for list of people who contributed to this
- * project.
- *
- * This program is free software; you can redistribute it and/or
- * modify it under the terms of the GNU General Public License as
- * published by the Free Software Foundation; either version 2 of
- * the License, or (at your option) any later version.
- *
- * This program is distributed in the hope that it will be useful,
- * but WITHOUT ANY WARRANTY; without even the implied warranty of
- * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
- * GNU General Public License for more details.
- *
- * You should have received a copy of the GNU General Public License
- * along with this program; if not, write to the Free Software
- * Foundation, Inc., 59 Temple Place, Suite 330, Boston,
- * MA 02111-1307 USA
+ * SPDX-License-Identifier:	GPL-2.0+
  */
 
 #include <common.h>
 #include <command.h>
 #include <malloc.h>
+#include <serial.h>
 #include <stdio_dev.h>
 #include <version.h>
 #include <net.h>
@@ -41,27 +26,6 @@ DECLARE_GLOBAL_DATA_PTR;
 ulong monitor_flash_len;
 
 static char *failed = "*** failed ***\n";
-
-#ifdef FIRMWARE_RECOVER_FROM_TFTP_SERVER
-static int factory_default = 0;
-extern ulong timeStart;
-extern ulong timeDelta;
-
-extern thand_f *timeHandler;
-
-void start_tftp_recovery_mode()
-{
-    board_power_led(0);
-    printf("\b\b\b\b\b\b\b\b\b\b\b\b\b\b\b\b\b\b");
-    StartTftpServerToRecoveFirmware ();/*Enter recovery mode when press reset button to upgrade mode*/
-}
-#endif
-
-/*
- * mips_io_port_base is the begin of the address space to which x86 style
- * I/O ports are mapped.
- */
-unsigned long mips_io_port_base = -1;
 
 int __board_early_init_f(void)
 {
@@ -139,9 +103,6 @@ init_fnc_t *init_sequence[] = {
 	board_early_init_f,
 	timer_init,
 	env_init,		/* initialize environment */
-#ifdef CONFIG_INCA_IP
-	incaip_set_cpuclk,	/* set cpu clock according to env. variable */
-#endif
 	init_baudrate,		/* initialize baudrate settings */
 	serial_init,		/* serial communications setup */
 	console_init_f,
@@ -157,7 +118,7 @@ void board_init_f(ulong bootflag)
 	gd_t gd_data, *id;
 	bd_t *bd;
 	init_fnc_t **init_fnc_ptr;
-	ulong addr, addr_sp, len = (ulong)&uboot_end - CONFIG_SYS_MONITOR_BASE;
+	ulong addr, addr_sp, len;
 	ulong *s;
 
 	/* Pointer is writable since we allocated a register for it.
@@ -190,6 +151,7 @@ void board_init_f(ulong bootflag)
 	/* Reserve memory for U-Boot code, data & bss
 	 * round down to next 16 kB limit
 	 */
+	len = bss_end() - CONFIG_SYS_MONITOR_BASE;
 	addr -= len;
 	addr &= ~(16 * 1024 - 1);
 
@@ -242,7 +204,6 @@ void board_init_f(ulong bootflag)
 	 */
 	bd->bi_memstart	= CONFIG_SYS_SDRAM_BASE;	/* start of DRAM */
 	bd->bi_memsize	= gd->ram_size;		/* size of DRAM in bytes */
-	bd->bi_baudrate	= gd->baudrate;		/* Console Baudrate */
 
 	memcpy(id, (void *)gd, sizeof(gd_t));
 
@@ -263,10 +224,6 @@ void board_init_r(gd_t *id, ulong dest_addr)
 #ifndef CONFIG_SYS_NO_FLASH
 	ulong size;
 #endif
-	extern void malloc_bin_reloc(void);
-#ifndef CONFIG_ENV_IS_NOWHERE
-	extern char *env_name_spec;
-#endif
 	bd_t *bd;
 
 	gd = id;
@@ -276,27 +233,15 @@ void board_init_r(gd_t *id, ulong dest_addr)
 
 	gd->reloc_off = dest_addr - CONFIG_SYS_MONITOR_BASE;
 
-	monitor_flash_len = (ulong)&uboot_end_data - dest_addr;
+	monitor_flash_len = image_copy_end() - dest_addr;
 
-#if defined(CONFIG_NEEDS_MANUAL_RELOC)
-	/*
-	 * We have to relocate the command table manually
-	 */
-	fixup_cmdtable(&__u_boot_cmd_start,
-		(ulong)(&__u_boot_cmd_end - &__u_boot_cmd_start));
-#endif /* defined(CONFIG_NEEDS_MANUAL_RELOC) */
-
-	/* there are some other pointer constants we must deal with */
-#ifndef CONFIG_ENV_IS_NOWHERE
-	env_name_spec += gd->reloc_off;
-#endif
+	serial_initialize();
 
 	bd = gd->bd;
 
 	/* The Malloc area is immediately below the monitor copy in DRAM */
 	mem_malloc_init(CONFIG_SYS_MONITOR_BASE + gd->reloc_off -
 			TOTAL_MALLOC_LEN, TOTAL_MALLOC_LEN);
-	malloc_bin_reloc();
 
 #ifndef CONFIG_SYS_NO_FLASH
 	/* configure available FLASH banks */
@@ -368,65 +313,8 @@ void board_init_r(gd_t *id, ulong dest_addr)
 #endif
 
 	/* main_loop() can return to retry autoboot, if so just run it again. */
-	for (;;) {
-#ifdef FIRMWARE_RECOVER_FROM_TFTP_SERVER
-		int i,j;
-
-		NetSetTimeout (CONFIG_SYS_HZ/10,board_reset_default_LedSet);
-		for (j = 0;j < 12; j++) {
-			if(j >= 5) {
-				if( (j % 2) ==1)
-					printf("Factory Reset Mode\b\b\b\b\b\b\b\b\b\b\b\b\b\b\b\b\b\b");
-				else
-					printf("                  \b\b\b\b\b\b\b\b\b\b\b\b\b\b\b\b\b\b");
-
-				factory_default = 1;
-			}
-			/*each cycle delay 1 s (100 * 10000 us)*/
-			for (i = 0;i< 100;i++) {
-				//reset button isn't pressed
-				if(!board_reset_button_is_press())
-				{
-					goto next;
-				}
-				/*first cycle power on test led*/
-				if(!i)
-				{
-					board_test_led(0);
-				}
-
-				if(j >= 5) {
-					if (timeHandler && ((get_timer(0) - timeStart) > timeDelta)) {
-						thand_f *x;
-						x = timeHandler;
-						timeHandler = (thand_f *)0;
-						(*x)();
-					}
-				}
-				udelay(10000);
-			}
-		}
-		factory_default = 0;
-		start_tftp_recovery_mode();
-next:
-		if(!factory_default)
-			goto Normal;
-
-		board_reset_default();
-Normal:
-#endif
-#if defined(CONFIG_SYS_NMRP) && !defined(CONFIG_CMD_NMRP)
-		StartNmrpClient();
-#endif
+	for (;;)
 		main_loop();
-	}
 
 	/* NOTREACHED - no way out of command loop except booting */
-}
-
-void hang(void)
-{
-	puts("### ERROR ### Please RESET the board ###\n");
-	for (;;)
-		;
 }

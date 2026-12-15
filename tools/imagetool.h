@@ -18,8 +18,12 @@
 #include <sys/stat.h>
 #include <time.h>
 #include <unistd.h>
-#include <u-boot-sha1.h>
+#include <u-boot/sha1.h>
 #include "fdt_host.h"
+
+#define ARRAY_SIZE(x)		(sizeof(x) / sizeof((x)[0]))
+
+#define IH_ARCH_DEFAULT		IH_ARCH_INVALID
 
 /*
  * This structure defines all such variables those are initialized by
@@ -49,6 +53,10 @@ struct image_tool_params {
 	char *imagefile;
 	char *cmdname;
 	const char *outfile;	/* Output filename */
+	const char *keydir;	/* Directory holding private keys */
+	const char *keydest;	/* Destination .dtb for public key */
+	const char *comment;	/* Comment to add to signature node */
+	int require_keys;	/* 1 to mark signing keys as 'required' */
 };
 
 /*
@@ -151,11 +159,18 @@ void register_image_type(struct image_type_params *tparams);
  * Supported image types init functions
  */
 void init_default_image_type(void);
+void init_atmel_image_type(void);
+void init_pbl_image_type(void);
 void init_ais_image_type(void);
 void init_kwb_image_type(void);
 void init_imx_image_type(void);
+void init_mxs_image_type(void);
 void init_fit_image_type(void);
 void init_ubl_image_type(void);
 void init_omap_image_type(void);
+void init_socfpga_image_type(void);
+void init_gpimage_type(void);
+
+void pbl_load_uboot(int fd, struct image_tool_params *mparams);
 
 #endif /* _IMAGETOOL_H_ */
