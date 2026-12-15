@@ -2,7 +2,23 @@
  * (C) Copyright 2011 Freescale Semiconductor, Inc
  * Andy Fleming
  *
- * SPDX-License-Identifier:	GPL-2.0+
+ * See file CREDITS for list of people who contributed to this
+ * project.
+ *
+ * This program is free software; you can redistribute it and/or
+ * modify it under the terms of the GNU General Public License as
+ * published by the Free Software Foundation; either version 2 of
+ * the License, or (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU General Public License for more details.
+ *
+ * You should have received a copy of the GNU General Public License
+ * along with this program; if not, write to the Free Software
+ * Foundation, Inc., 59 Temple Place, Suite 330, Boston,
+ * MA 02111-1307 USA
  */
 
 /*
@@ -41,11 +57,9 @@ static int extract_range(char *input, int *plo, int *phi)
 	return 0;
 }
 
-static int mdio_write_ranges(struct phy_device *phydev, struct mii_dev *bus,
-			     int addrlo,
-			     int addrhi, int devadlo, int devadhi,
-			     int reglo, int reghi, unsigned short data,
-			     int extended)
+int mdio_write_ranges(struct mii_dev *bus, int addrlo,
+			int addrhi, int devadlo, int devadhi,
+			int reglo, int reghi, unsigned short data)
 {
 	int addr, devad, reg;
 	int err = 0;
@@ -53,12 +67,7 @@ static int mdio_write_ranges(struct phy_device *phydev, struct mii_dev *bus,
 	for (addr = addrlo; addr <= addrhi; addr++) {
 		for (devad = devadlo; devad <= devadhi; devad++) {
 			for (reg = reglo; reg <= reghi; reg++) {
-				if (!extended)
-					err = bus->write(bus, addr, devad,
-							 reg, data);
-				else
-					err = phydev->drv->writeext(phydev,
-							addr, devad, reg, data);
+				err = bus->write(bus, addr, devad, reg, data);
 
 				if (err)
 					goto err_out;
@@ -70,10 +79,9 @@ err_out:
 	return err;
 }
 
-static int mdio_read_ranges(struct phy_device *phydev, struct mii_dev *bus,
-			    int addrlo,
-			    int addrhi, int devadlo, int devadhi,
-			    int reglo, int reghi, int extended)
+int mdio_read_ranges(struct mii_dev *bus, int addrlo,
+			int addrhi, int devadlo, int devadhi,
+			int reglo, int reghi)
 {
 	int addr, devad, reg;
 
@@ -85,12 +93,7 @@ static int mdio_read_ranges(struct phy_device *phydev, struct mii_dev *bus,
 			for (reg = reglo; reg <= reghi; reg++) {
 				int val;
 
-				if (!extended)
-					val = bus->read(bus, addr, devad, reg);
-				else
-					val = phydev->drv->readext(phydev, addr,
-						devad, reg);
-
+				val = bus->read(bus, addr, devad, reg);
 				if (val < 0) {
 					printf("Error\n");
 
@@ -109,8 +112,8 @@ static int mdio_read_ranges(struct phy_device *phydev, struct mii_dev *bus,
 }
 
 /* The register will be in the form [a[-b].]x[-y] */
-static int extract_reg_range(char *input, int *devadlo, int *devadhi,
-			     int *reglo, int *reghi)
+int extract_reg_range(char *input, int *devadlo, int *devadhi,
+		int *reglo, int *reghi)
 {
 	char *regstr;
 
@@ -138,11 +141,10 @@ static int extract_reg_range(char *input, int *devadlo, int *devadhi,
 	return extract_range(regstr, reglo, reghi);
 }
 
-static int extract_phy_range(char *const argv[], int argc, struct mii_dev **bus,
-			     struct phy_device **phydev,
-			     int *addrlo, int *addrhi)
+int extract_phy_range(char *const argv[], int argc, struct mii_dev **bus,
+		int *addrlo, int *addrhi)
 {
-	struct phy_device *dev = *phydev;
+	struct phy_device *phydev;
 
 	if ((argc < 1) || (argc > 2))
 		return -1;
@@ -168,11 +170,11 @@ static int extract_phy_range(char *const argv[], int argc, struct mii_dev **bus,
 	 * device by the given name.  If none are found, we call
 	 * extract_range() on the string, and see if it's an address range.
 	 */
-	dev = mdio_phydev_for_ethname(argv[0]);
+	phydev = mdio_phydev_for_ethname(argv[0]);
 
-	if (dev) {
-		*addrlo = *addrhi = dev->addr;
-		*bus = dev->bus;
+	if (phydev) {
+		*addrlo = *addrhi = phydev->addr;
+		*bus = phydev->bus;
 
 		return 0;
 	}
@@ -189,8 +191,6 @@ static int do_mdio(cmd_tbl_t *cmdtp, int flag, int argc, char * const argv[])
 	unsigned short	data;
 	int pos = argc - 1;
 	struct mii_dev *bus;
-	struct phy_device *phydev = NULL;
-	int extended = 0;
 
 	if (argc < 2)
 		return CMD_RET_USAGE;
@@ -213,29 +213,6 @@ static int do_mdio(cmd_tbl_t *cmdtp, int flag, int argc, char * const argv[])
 	if (flag & CMD_FLAG_REPEAT)
 		op[0] = last_op[0];
 
-	if (strlen(argv[1]) > 1) {
-		op[1] = argv[1][1];
-		if (op[1] == 'x') {
-			phydev = mdio_phydev_for_ethname(argv[2]);
-
-			if (phydev) {
-				addrlo = phydev->addr;
-				addrhi = addrlo;
-				bus = phydev->bus;
-				extended = 1;
-			} else {
-				return -1;
-			}
-
-			if (!phydev->drv ||
-			    (!phydev->drv->writeext && (op[0] == 'w')) ||
-			    (!phydev->drv->readext && (op[0] == 'r'))) {
-				puts("PHY does not have extended functions\n");
-				return -1;
-			}
-		}
-	}
-
 	switch (op[0]) {
 	case 'w':
 		if (pos > 1)
@@ -249,7 +226,7 @@ static int do_mdio(cmd_tbl_t *cmdtp, int flag, int argc, char * const argv[])
 	default:
 		if (pos > 1)
 			if (extract_phy_range(&(argv[2]), pos - 1, &bus,
-					&phydev, &addrlo, &addrhi))
+					&addrlo, &addrhi))
 				return -1;
 
 		break;
@@ -266,13 +243,13 @@ static int do_mdio(cmd_tbl_t *cmdtp, int flag, int argc, char * const argv[])
 
 	switch (op[0]) {
 	case 'w':
-		mdio_write_ranges(phydev, bus, addrlo, addrhi, devadlo, devadhi,
-				  reglo, reghi, data, extended);
+		mdio_write_ranges(bus, addrlo, addrhi, devadlo, devadhi,
+				reglo, reghi, data);
 		break;
 
 	case 'r':
-		mdio_read_ranges(phydev, bus, addrlo, addrhi, devadlo, devadhi,
-				 reglo, reghi, extended);
+		mdio_read_ranges(bus, addrlo, addrhi, devadlo, devadhi,
+				reglo, reghi);
 		break;
 	}
 
@@ -301,10 +278,6 @@ U_BOOT_CMD(
 		"read PHY's register at <devad>.<reg>\n"
 	"mdio write <phydev> [<devad>.]<reg> <data> - "
 		"write PHY's register at <devad>.<reg>\n"
-	"mdio rx <phydev> [<devad>.]<reg> - "
-		"read PHY's extended register at <devad>.<reg>\n"
-	"mdio wx <phydev> [<devad>.]<reg> <data> - "
-		"write PHY's extended register at <devad>.<reg>\n"
 	"<phydev> may be:\n"
 	"   <busname>  <addr>\n"
 	"   <addr>\n"

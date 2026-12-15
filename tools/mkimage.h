@@ -3,7 +3,20 @@
  * DENX Software Engineering
  * Wolfgang Denk, wd@denx.de
  *
- * SPDX-License-Identifier:	GPL-2.0+
+ * This program is free software; you can redistribute it and/or
+ * modify it under the terms of the GNU General Public License as
+ * published by the Free Software Foundation; either version 2 of
+ * the License, or (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU General Public License for more details.
+ *
+ * You should have received a copy of the GNU General Public License
+ * along with this program; if not, write to the Free Software
+ * Foundation, Inc., 59 Temple Place, Suite 330, Boston,
+ * MA 02111-1307 USA
  */
 
 #ifndef _MKIIMAGE_H_
@@ -18,7 +31,7 @@
 #include <sys/stat.h>
 #include <time.h>
 #include <unistd.h>
-#include <u-boot/sha1.h>
+#include <u-boot-sha1.h>
 #include "fdt_host.h"
 #include "imagetool.h"
 
@@ -29,16 +42,6 @@
 #else
 #define debug(fmt,args...)
 #endif /* MKIMAGE_DEBUG */
-
-static inline void *map_sysmem(ulong paddr, unsigned long len)
-{
-	return (void *)(uintptr_t)paddr;
-}
-
-static inline ulong map_to_sysmem(void *ptr)
-{
-	return (ulong)(uintptr_t)ptr;
-}
 
 #define MKIMAGE_TMPFILE_SUFFIX		".tmp"
 #define MKIMAGE_MAX_TMPFILE_LEN		256

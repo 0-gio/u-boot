@@ -1,17 +1,28 @@
 /*
- * Copyright (C) 2009 Sergey Kubushyn <ksi@koi8.net>
- *
- * Changes for multibus/multiadapter I2C support.
- *
  * (C) Copyright 2000
  * Paolo Scaffardi, AIRVENT SAM s.p.a - RIMINI(ITALY), arsenio@tin.it
  *
- * SPDX-License-Identifier:	GPL-2.0+
+ * See file CREDITS for list of people who contributed to this
+ * project.
+ *
+ * This program is free software; you can redistribute it and/or
+ * modify it under the terms of the GNU General Public License as
+ * published by the Free Software Foundation; either version 2 of
+ * the License, or (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU General Public License for more details.
+ *
+ * You should have received a copy of the GNU General Public License
+ * along with this program; if not, write to the Free Software
+ * Foundation, Inc., 59 Temple Place, Suite 330, Boston,
+ * MA 02111-1307 USA
  */
 
 #include <config.h>
 #include <common.h>
-#include <errno.h>
 #include <stdarg.h>
 #include <malloc.h>
 #include <stdio_dev.h>
@@ -19,8 +30,7 @@
 #ifdef CONFIG_LOGBUFFER
 #include <logbuff.h>
 #endif
-
-#if defined(CONFIG_HARD_I2C) || defined(CONFIG_SYS_I2C)
+#if defined(CONFIG_HARD_I2C) || defined(CONFIG_SOFT_I2C)
 #include <i2c.h>
 #endif
 
@@ -34,47 +44,24 @@ char *stdio_names[MAX_FILES] = { "stdin", "stdout", "stderr" };
 #define	CONFIG_SYS_DEVICE_NULLDEV	1
 #endif
 
-#ifdef	CONFIG_SYS_STDIO_DEREGISTER
-#define	CONFIG_SYS_DEVICE_NULLDEV	1
-#endif
 
 #ifdef CONFIG_SYS_DEVICE_NULLDEV
-void nulldev_putc(struct stdio_dev *dev, const char c)
+void nulldev_putc(const char c)
 {
 	/* nulldev is empty! */
 }
 
-void nulldev_puts(struct stdio_dev *dev, const char *s)
+void nulldev_puts(const char *s)
 {
 	/* nulldev is empty! */
 }
 
-int nulldev_input(struct stdio_dev *dev)
+int nulldev_input(void)
 {
 	/* nulldev is empty! */
 	return 0;
 }
 #endif
-
-void stdio_serial_putc(struct stdio_dev *dev, const char c)
-{
-	serial_putc(c);
-}
-
-void stdio_serial_puts(struct stdio_dev *dev, const char *s)
-{
-	serial_puts(s);
-}
-
-int stdio_serial_getc(struct stdio_dev *dev)
-{
-	return serial_getc();
-}
-
-int stdio_serial_tstc(struct stdio_dev *dev)
-{
-	return serial_tstc();
-}
 
 /**************************************************************************
  * SYSTEM DRIVERS
@@ -89,10 +76,10 @@ static void drv_system_init (void)
 
 	strcpy (dev.name, "serial");
 	dev.flags = DEV_FLAGS_OUTPUT | DEV_FLAGS_INPUT | DEV_FLAGS_SYSTEM;
-	dev.putc = stdio_serial_putc;
-	dev.puts = stdio_serial_puts;
-	dev.getc = stdio_serial_getc;
-	dev.tstc = stdio_serial_tstc;
+	dev.putc = serial_putc;
+	dev.puts = serial_puts;
+	dev.getc = serial_getc;
+	dev.tstc = serial_tstc;
 	stdio_register (&dev);
 
 #ifdef CONFIG_SYS_DEVICE_NULLDEV
@@ -148,46 +135,40 @@ struct stdio_dev* stdio_clone(struct stdio_dev *dev)
 		return NULL;
 
 	memcpy(_dev, dev, sizeof(struct stdio_dev));
+	strncpy(_dev->name, dev->name, 16);
 
 	return _dev;
 }
 
-int stdio_register_dev(struct stdio_dev *dev, struct stdio_dev **devp)
+int stdio_register (struct stdio_dev * dev)
 {
 	struct stdio_dev *_dev;
 
 	_dev = stdio_clone(dev);
 	if(!_dev)
-		return -ENODEV;
+		return -1;
 	list_add_tail(&(_dev->list), &(devs.list));
-	if (devp)
-		*devp = _dev;
-
 	return 0;
-}
-
-int stdio_register(struct stdio_dev *dev)
-{
-	return stdio_register_dev(dev, NULL);
 }
 
 /* deregister the device "devname".
  * returns 0 if success, -1 if device is assigned and 1 if devname not found
  */
 #ifdef	CONFIG_SYS_STDIO_DEREGISTER
-int stdio_deregister_dev(struct stdio_dev *dev, int force)
+int stdio_deregister(const char *devname)
 {
 	int l;
 	struct list_head *pos;
+	struct stdio_dev *dev;
 	char temp_names[3][16];
 
+	dev = stdio_get_by_name(devname);
+
+	if(!dev) /* device not found */
+		return -1;
 	/* get stdio devices (ListRemoveItem changes the dev list) */
 	for (l=0 ; l< MAX_FILES; l++) {
 		if (stdio_devices[l] == dev) {
-			if (force) {
-				strcpy(temp_names[l], "nulldev");
-				continue;
-			}
 			/* Device is assigned -> report error */
 			return -1;
 		}
@@ -208,21 +189,9 @@ int stdio_deregister_dev(struct stdio_dev *dev, int force)
 	}
 	return 0;
 }
-
-int stdio_deregister(const char *devname, int force)
-{
-	struct stdio_dev *dev;
-
-	dev = stdio_get_by_name(devname);
-
-	if (!dev) /* device not found */
-		return -ENODEV;
-
-	return stdio_deregister_dev(dev, force);
-}
 #endif	/* CONFIG_SYS_STDIO_DEREGISTER */
 
-int stdio_init_tables(void)
+int stdio_init (void)
 {
 #if defined(CONFIG_NEEDS_MANUAL_RELOC)
 	/* already relocated for current ARM implementation */
@@ -239,17 +208,11 @@ int stdio_init_tables(void)
 	/* Initialize the list */
 	INIT_LIST_HEAD(&(devs.list));
 
-	return 0;
-}
-
-int stdio_add_devices(void)
-{
-#ifdef CONFIG_SYS_I2C
-	i2c_init_all();
-#else
-#if defined(CONFIG_HARD_I2C)
-	i2c_init (CONFIG_SYS_I2C_SPEED, CONFIG_SYS_I2C_SLAVE);
+#ifdef CONFIG_ARM_DCC_MULTI
+	drv_arm_dcc_init ();
 #endif
+#if defined(CONFIG_HARD_I2C) || defined(CONFIG_SOFT_I2C)
+	i2c_init (CONFIG_SYS_I2C_SPEED, CONFIG_SYS_I2C_SLAVE);
 #endif
 #ifdef CONFIG_LCD
 	drv_lcd_init ();
@@ -264,7 +227,9 @@ int stdio_add_devices(void)
 	drv_logbuff_init ();
 #endif
 	drv_system_init ();
+#ifdef CONFIG_SERIAL_MULTI
 	serial_stdio_init ();
+#endif
 #ifdef CONFIG_USB_TTY
 	drv_usbtty_init ();
 #endif
@@ -274,17 +239,6 @@ int stdio_add_devices(void)
 #ifdef CONFIG_JTAG_CONSOLE
 	drv_jtag_console_init ();
 #endif
-#ifdef CONFIG_CBMEM_CONSOLE
-	cbmemc_init();
-#endif
 
-	return 0;
-}
-
-int stdio_init(void)
-{
-	stdio_init_tables();
-	stdio_add_devices();
-
-	return 0;
+	return (0);
 }

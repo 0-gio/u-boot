@@ -9,7 +9,20 @@
  *
  * Copyright (C) 2001  Erik Mouw (J.A.K.Mouw@its.tudelft.nl)
  *
- * SPDX-License-Identifier:	GPL-2.0+
+ * This program is free software; you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation; either version 2 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.	 See the
+ * GNU General Public License for more details.
+ *
+ * You should have received a copy of the GNU General Public License
+ * along with this program; if not, write to the Free Software
+ * Foundation, Inc., 59 Temple Place, Suite 330, Boston, MA  02111-1307	 USA
+ *
  */
 
 #include <common.h>
@@ -17,19 +30,23 @@
 #include <image.h>
 #include <u-boot/zlib.h>
 #include <asm/byteorder.h>
+#include <fdt.h>
 #include <libfdt.h>
 #include <fdt_support.h>
 #include <asm/bootm.h>
-#include <asm/secure.h>
-#include <linux/compiler.h>
-
-#if defined(CONFIG_ARMV7_NONSEC) || defined(CONFIG_ARMV7_VIRT)
-#include <asm/armv7.h>
-#endif
+#include <jffs2/load_kernel.h>
+#include <nand.h>
+#include <asm/arch-ipq806x/smem.h>
 
 DECLARE_GLOBAL_DATA_PTR;
 
+#if defined(CONFIG_SETUP_MEMORY_TAGS) || \
+	defined(CONFIG_CMDLINE_TAG) || \
+	defined(CONFIG_INITRD_TAG) || \
+	defined(CONFIG_SERIAL_TAG) || \
+	defined(CONFIG_REVISION_TAG)
 static struct tag *params;
+#endif
 
 static ulong get_sp(void)
 {
@@ -55,25 +72,33 @@ void arch_lmb_reserve(struct lmb *lmb)
 	sp = get_sp();
 	debug("## Current stack ends at 0x%08lx ", sp);
 
-	/* adjust sp by 4K to be safe */
-	sp -= 4096;
+	/* adjust sp by 1K to be safe */
+	sp -= 1024;
 	lmb_reserve(lmb, sp,
 		    gd->bd->bi_dram[0].start + gd->bd->bi_dram[0].size - sp);
 }
 
-/**
- * announce_and_cleanup() - Print message and prepare for kernel boot
- *
- * @fake: non-zero to do everything except actually boot
- */
-static void announce_and_cleanup(int fake)
+#ifdef CONFIG_OF_LIBFDT
+static int fixup_memory_node(void *blob)
 {
-	printf("\nStarting kernel ...%s\n\n", fake ?
-		"(fake run for tracing)" : "");
-	bootstage_mark_name(BOOTSTAGE_ID_BOOTM_HANDOFF, "start_kernel");
-#ifdef CONFIG_BOOTSTAGE_FDT
-	bootstage_fdt_add_report();
+	bd_t	*bd = gd->bd;
+	int bank;
+	u64 start[CONFIG_NR_DRAM_BANKS];
+	u64 size[CONFIG_NR_DRAM_BANKS];
+
+	for (bank = 0; bank < CONFIG_NR_DRAM_BANKS; bank++) {
+		start[bank] = bd->bi_dram[bank].start;
+		size[bank] = bd->bi_dram[bank].size;
+	}
+
+	return fdt_fixup_memory_banks(blob, start, size, CONFIG_NR_DRAM_BANKS);
+}
 #endif
+
+static void announce_and_cleanup(void)
+{
+	printf("\nStarting kernel ...\n\n");
+	bootstage_mark_name(BOOTSTAGE_ID_BOOTM_HANDOFF, "start_kernel");
 #ifdef CONFIG_BOOTSTAGE_REPORT
 	bootstage_report();
 #endif
@@ -84,6 +109,11 @@ static void announce_and_cleanup(int fake)
 	cleanup_before_linux();
 }
 
+#if defined(CONFIG_SETUP_MEMORY_TAGS) || \
+	defined(CONFIG_CMDLINE_TAG) || \
+	defined(CONFIG_INITRD_TAG) || \
+	defined(CONFIG_SERIAL_TAG) || \
+	defined(CONFIG_REVISION_TAG)
 static void setup_start_tag (bd_t *bd)
 {
 	params = (struct tag *)bd->bi_boot_params;
@@ -97,7 +127,9 @@ static void setup_start_tag (bd_t *bd)
 
 	params = tag_next (params);
 }
+#endif
 
+#ifdef CONFIG_SETUP_MEMORY_TAGS
 static void setup_memory_tags(bd_t *bd)
 {
 	int i;
@@ -112,7 +144,9 @@ static void setup_memory_tags(bd_t *bd)
 		params = tag_next (params);
 	}
 }
+#endif
 
+#ifdef CONFIG_CMDLINE_TAG
 static void setup_commandline_tag(bd_t *bd, char *commandline)
 {
 	char *p;
@@ -137,7 +171,9 @@ static void setup_commandline_tag(bd_t *bd, char *commandline)
 
 	params = tag_next (params);
 }
+#endif
 
+#ifdef CONFIG_INITRD_TAG
 static void setup_initrd_tag(bd_t *bd, ulong initrd_start, ulong initrd_end)
 {
 	/* an ATAG_INITRD node tells the kernel where the compressed
@@ -151,11 +187,14 @@ static void setup_initrd_tag(bd_t *bd, ulong initrd_start, ulong initrd_end)
 
 	params = tag_next (params);
 }
+#endif
 
-static void setup_serial_tag(struct tag **tmp)
+#ifdef CONFIG_SERIAL_TAG
+void setup_serial_tag(struct tag **tmp)
 {
 	struct tag *params = *tmp;
 	struct tag_serialnr serialnr;
+	void get_board_serial(struct tag_serialnr *serialnr);
 
 	get_board_serial(&serialnr);
 	params->hdr.tag = ATAG_SERIAL;
@@ -165,10 +204,13 @@ static void setup_serial_tag(struct tag **tmp)
 	params = tag_next (params);
 	*tmp = params;
 }
+#endif
 
-static void setup_revision_tag(struct tag **in_params)
+#ifdef CONFIG_REVISION_TAG
+void setup_revision_tag(struct tag **in_params)
 {
 	u32 rev = 0;
+	u32 get_board_rev(void);
 
 	rev = get_board_rev();
 	params->hdr.tag = ATAG_REVISION;
@@ -176,92 +218,246 @@ static void setup_revision_tag(struct tag **in_params)
 	params->u.revision.rev = rev;
 	params = tag_next (params);
 }
+#endif
 
+#if defined(CONFIG_SETUP_MEMORY_TAGS) || \
+	defined(CONFIG_CMDLINE_TAG) || \
+	defined(CONFIG_INITRD_TAG) || \
+	defined(CONFIG_SERIAL_TAG) || \
+	defined(CONFIG_REVISION_TAG)
 static void setup_end_tag(bd_t *bd)
 {
 	params->hdr.tag = ATAG_NONE;
 	params->hdr.size = 0;
 }
-
-__weak void setup_board_tags(struct tag **in_params) {}
-
-#ifdef CONFIG_ARM64
-static void do_nonsec_virt_switch(void)
-{
-	smp_kick_all_cpus();
-	flush_dcache_all();	/* flush cache before swtiching to EL2 */
-	armv8_switch_to_el2();
-#ifdef CONFIG_ARMV8_SWITCH_TO_EL1
-	armv8_switch_to_el1();
 #endif
+
+#ifdef CONFIG_OF_LIBFDT
+static int create_fdt(bootm_headers_t *images)
+{
+	ulong of_size = images->ft_len;
+	char **of_flat_tree = &images->ft_addr;
+	ulong *initrd_start = &images->initrd_start;
+	ulong *initrd_end = &images->initrd_end;
+	struct lmb *lmb = &images->lmb;
+	ulong rd_len;
+	int ret;
+
+	debug("using: FDT\n");
+
+	boot_fdt_add_mem_rsv_regions(lmb, *of_flat_tree);
+
+	rd_len = images->rd_end - images->rd_start;
+	ret = boot_ramdisk_high(lmb, images->rd_start, rd_len,
+			initrd_start, initrd_end);
+	if (ret)
+		return ret;
+
+	ret = boot_relocate_fdt(lmb, of_flat_tree, &of_size);
+	if (ret)
+		return ret;
+
+	fdt_chosen(*of_flat_tree, 1);
+	fixup_memory_node(*of_flat_tree);
+	fdt_fixup_ethernet(*of_flat_tree);
+	fdt_initrd(*of_flat_tree, *initrd_start, *initrd_end, 1);
+#ifdef CONFIG_OF_BOARD_SETUP
+	ft_board_setup(*of_flat_tree, gd->bd);
+#endif
+
+
+	return 0;
 }
 #endif
+
+#ifdef CONFIG_IPQ_ATAG_PART_LIST
+void setup_ipq_partition_tag(struct tag **in_params)
+{
+	extern int ipq_fs_on_nand, rootfs_part_avail;
+	extern uint32_t ipq_smem_get_flash_block_size(void);
+	extern struct mtd_device *current_mtd_dev;
+
+	uint32_t bs = ipq_smem_get_flash_block_size();
+	u32 tag = ipq_fs_on_nand ? ATAG_MSM_PARTITION : ATAG_IPQ_NOR_PARTITION;
+	uint32_t nr_parts = 0;
+	struct tag_msm_ptn *ptn = &params->u.ptn;
+
+	if (!rootfs_part_avail) {
+		printf("Setting up atags for msm partition: "
+				IPQ_ROOT_FS_PART_NAME "\n");
+		strncpy(ptn->name, IPQ_ROOT_FS_PART_NAME, sizeof(ptn->name));
+#if defined(CONFIG_HW29764958P0P128P512P3X3P4X4) || \
+    defined(CONFIG_HW29764958P0P128P512P4X4P4X4PXDSL) || \
+	defined(CONFIG_HW29765265P16P0P256P2X2P2X2) || \
+	defined(CONFIG_HW29765285P16P0P256) || \
+	defined(CONFIG_HW29765285P16P0P128) || \
+	defined(CONFIG_HW29765352P32P4000P512P2X2P2X2P4X4) || \
+	defined(CONFIG_HW29765352P0P4096P512P2X2P2X2P4X4) || \
+	defined(CONFIG_HW29765515P0P4096P512P2X2P2X2P2X2) || \
+	defined(CONFIG_HW29765619P0P256P512P2X2P2X2P4X4) || \
+	defined(CONFIG_HW29765641P0P256P512P2X2P2X2P2X2) || \
+	defined(CONFIG_HW29765641P0P128P512P2X2P2X2P2X2) || \
+	defined(CONFIG_HW29765352P32P0P512P2X2P2X2P4X4)
+		if (ipq_smem_bootconfig_info.magic == _SMEM_DUAL_BOOTINFO_MAGIC) {
+			/* When active 0 rootfs is at @0 offset */
+			if (get_rootfs_active_partition() == 0)
+				ptn->offset = 0;
+			else
+			/* When active 1 rootfs is at @0x4000000 offset */
+				ptn->offset = IPQ_NAND_ROOTFS_SIZE /
+						nand_info[CONFIG_IPQ_NAND_NAND_INFO_IDX].erasesize;
+		} else {
+			ptn->offset = 0;
+		}
+#endif
+#if defined(CONFIG_HW29764958P0P128P512P4X4P4X4PCASCADE) || \
+    defined(CONFIG_HW29764958P0P256P512P4X4P4X4PCASCADE) || \
+	defined(CONFIG_HW29765257P0P128P256P3X3P4X4)
+		/* When active 0 rootfs is at @0 offset */
+		if (get_rootfs_active_partition() == 0)
+			ptn->offset = 0;
+		else
+		/* When active 1 rootfs is at @0x4000000 offset */
+			ptn->offset = IPQ_NAND_ROOTFS_SIZE /
+					nand_info[CONFIG_IPQ_NAND_NAND_INFO_IDX].erasesize;
+#endif
+		ptn->size = IPQ_NAND_ROOTFS_SIZE /
+			nand_info[CONFIG_IPQ_NAND_NAND_INFO_IDX].erasesize;
+		ptn->flags = 0;
+		ptn ++;
+		nr_parts ++;
+
+#if defined(CONFIG_HW29764958P0P128P512P3X3P4X4) || \
+    defined(CONFIG_HW29764958P0P128P512P4X4P4X4PXDSL) || \
+	defined(CONFIG_HW29765265P16P0P256P2X2P2X2) || \
+	defined(CONFIG_HW29765285P16P0P256) || \
+	defined(CONFIG_HW29765285P16P0P128) || \
+	defined(CONFIG_HW29765352P32P4000P512P2X2P2X2P4X4) || \
+	defined(CONFIG_HW29765352P0P4096P512P2X2P2X2P4X4) || \
+	defined(CONFIG_HW29765515P0P4096P512P2X2P2X2P2X2) || \
+	defined(CONFIG_HW29765619P0P256P512P2X2P2X2P4X4) || \
+	defined(CONFIG_HW29765641P0P256P512P2X2P2X2P2X2) || \
+	defined(CONFIG_HW29765641P0P128P512P2X2P2X2P2X2) || \
+	defined(CONFIG_HW29765352P32P0P512P2X2P2X2P4X4)
+		if (ipq_smem_bootconfig_info.magic == _SMEM_DUAL_BOOTINFO_MAGIC)
+#endif
+#if defined(CONFIG_HW29764958P0P128P512P4X4P4X4PCASCADE) || \
+    defined(CONFIG_HW29764958P0P256P512P4X4P4X4PCASCADE) || \
+	defined(CONFIG_HW29765257P0P128P256P3X3P4X4)
+		if (smem_bootconfig_info() == 0)
+#endif
+		{
+			strncpy(ptn->name, IPQ_ROOT_FS_ALT_PART_NAME, sizeof(ptn->name));
+
+			/* When active is 0 rootfs_1 will be @0x4000000 offset */
+			if (get_rootfs_active_partition() == 0)
+				ptn->offset = IPQ_NAND_ROOTFS_SIZE /
+						nand_info[CONFIG_IPQ_NAND_NAND_INFO_IDX].erasesize;
+			else
+			/* When active is 1 rootfs_1 will be @0 offset */
+				ptn->offset = 0;
+			ptn->size = IPQ_NAND_ROOTFS_SIZE /
+					nand_info[CONFIG_IPQ_NAND_NAND_INFO_IDX].erasesize;
+			ptn->flags = 0;
+			ptn ++;
+			nr_parts ++;
+		}
+	}
+
+	run_command("mtd", 0);
+
+	if (current_mtd_dev) {
+		struct list_head *entry;
+		struct part_info *part;
+
+		list_for_each(entry, &current_mtd_dev->parts) {
+			part = list_entry(entry, struct part_info, link);
+
+			if (strcmp(part->name, "fs") == 0)
+				continue;
+
+			printf("Setting up atags for msm partition: %s\n", part->name);
+			strncpy(ptn->name, part->name, sizeof(ptn->name));
+			ptn->offset = part->offset / bs;
+			ptn->size = part->size / bs;
+			ptn->flags = part->mask_flags;
+			ptn ++;
+			nr_parts ++;
+		}
+	} else {
+		printf("info: \"mtdparts\" not set\n");
+	}
+
+	if (nr_parts) {
+		params->hdr.tag = tag;
+		params->hdr.size = ((sizeof(struct tag_header) +
+							(sizeof(struct tag_msm_ptn) * nr_parts)) >> 2);
+		params = tag_next (params);
+	}
+
+}
+#endif /* CONFIG_IPQ_ATAG_PART_LIST */
 
 /* Subcommand: PREP */
 static void boot_prep_linux(bootm_headers_t *images)
 {
+#ifdef CONFIG_CMDLINE_TAG
 	char *commandline = getenv("bootargs");
+#endif
 
-	if (IMAGE_ENABLE_OF_LIBFDT && images->ft_len) {
 #ifdef CONFIG_OF_LIBFDT
+	if (images->ft_len) {
 		debug("using: FDT\n");
-		if (image_setup_linux(images)) {
+		if (create_fdt(images)) {
 			printf("FDT creation failed! hanging...");
 			hang();
 		}
+	} else
 #endif
-	} else if (BOOTM_ENABLE_TAGS) {
+	{
+#if defined(CONFIG_SETUP_MEMORY_TAGS) || \
+	defined(CONFIG_CMDLINE_TAG) || \
+	defined(CONFIG_INITRD_TAG) || \
+	defined(CONFIG_SERIAL_TAG) || \
+	defined(CONFIG_REVISION_TAG) || \
+	defined(CONFIG_IPQ_ATAG_PART_LIST)
 		debug("using: ATAGS\n");
 		setup_start_tag(gd->bd);
-		if (BOOTM_ENABLE_SERIAL_TAG)
-			setup_serial_tag(&params);
-		if (BOOTM_ENABLE_CMDLINE_TAG)
-			setup_commandline_tag(gd->bd, commandline);
-		if (BOOTM_ENABLE_REVISION_TAG)
-			setup_revision_tag(&params);
-		if (BOOTM_ENABLE_MEMORY_TAGS)
-			setup_memory_tags(gd->bd);
-		if (BOOTM_ENABLE_INITRD_TAG) {
-			if (images->rd_start && images->rd_end) {
-				setup_initrd_tag(gd->bd, images->rd_start,
-						 images->rd_end);
-			}
-		}
-		setup_board_tags(&params);
+#ifdef CONFIG_SERIAL_TAG
+		setup_serial_tag(&params);
+#endif
+#ifdef CONFIG_CMDLINE_TAG
+		setup_commandline_tag(gd->bd, commandline);
+#endif
+#ifdef CONFIG_REVISION_TAG
+		setup_revision_tag(&params);
+#endif
+#ifdef CONFIG_IPQ_ATAG_PART_LIST
+		setup_ipq_partition_tag(&params);
+#endif
+#ifdef CONFIG_SETUP_MEMORY_TAGS
+		setup_memory_tags(gd->bd);
+#endif
+#ifdef CONFIG_INITRD_TAG
+		if (images->rd_start && images->rd_end)
+			setup_initrd_tag(gd->bd, images->rd_start,
+			images->rd_end);
+#endif
 		setup_end_tag(gd->bd);
-	} else {
+#else /* all tags */
 		printf("FDT and ATAGS support not compiled in - hanging\n");
 		hang();
+#endif /* all tags */
 	}
 }
 
 /* Subcommand: GO */
-static void boot_jump_linux(bootm_headers_t *images, int flag)
+static void boot_jump_linux(bootm_headers_t *images)
 {
-#ifdef CONFIG_ARM64
-	void (*kernel_entry)(void *fdt_addr, void *res0, void *res1,
-			void *res2);
-	int fake = (flag & BOOTM_STATE_OS_FAKE_GO);
-
-	kernel_entry = (void (*)(void *fdt_addr, void *res0, void *res1,
-				void *res2))images->ep;
-
-	debug("## Transferring control to Linux (at address %lx)...\n",
-		(ulong) kernel_entry);
-	bootstage_mark(BOOTSTAGE_ID_RUN_OS);
-
-	announce_and_cleanup(fake);
-
-	if (!fake) {
-		do_nonsec_virt_switch();
-		kernel_entry(images->ft_addr, NULL, NULL, NULL);
-	}
-#else
 	unsigned long machid = gd->bd->bi_arch_number;
 	char *s;
 	void (*kernel_entry)(int zero, int arch, uint params);
 	unsigned long r2;
-	int fake = (flag & BOOTM_STATE_OS_FAKE_GO);
 
 	kernel_entry = (void (*)(int, int, uint))images->ep;
 
@@ -274,23 +470,16 @@ static void boot_jump_linux(bootm_headers_t *images, int flag)
 	debug("## Transferring control to Linux (at address %08lx)" \
 		"...\n", (ulong) kernel_entry);
 	bootstage_mark(BOOTSTAGE_ID_RUN_OS);
-	announce_and_cleanup(fake);
+	announce_and_cleanup();
 
-	if (IMAGE_ENABLE_OF_LIBFDT && images->ft_len)
+#ifdef CONFIG_OF_LIBFDT
+	if (images->ft_len)
 		r2 = (unsigned long)images->ft_addr;
 	else
+#endif
 		r2 = gd->bd->bi_boot_params;
 
-	if (!fake) {
-#if defined(CONFIG_ARMV7_NONSEC) || defined(CONFIG_ARMV7_VIRT)
-		armv7_init_nonsec();
-		secure_ram_addr(_do_nonsec_entry)(kernel_entry,
-						  0, machid, r2);
-#else
-		kernel_entry(0, machid, r2);
-#endif
-	}
-#endif
+	kernel_entry(0, machid, r2);
 }
 
 /* Main Entry point for arm bootm implementation
@@ -310,13 +499,13 @@ int do_bootm_linux(int flag, int argc, char *argv[], bootm_headers_t *images)
 		return 0;
 	}
 
-	if (flag & (BOOTM_STATE_OS_GO | BOOTM_STATE_OS_FAKE_GO)) {
-		boot_jump_linux(images, flag);
+	if (flag & BOOTM_STATE_OS_GO) {
+		boot_jump_linux(images);
 		return 0;
 	}
 
 	boot_prep_linux(images);
-	boot_jump_linux(images, flag);
+	boot_jump_linux(images);
 	return 0;
 }
 
@@ -331,46 +520,21 @@ struct zimage_header {
 
 #define	LINUX_ARM_ZIMAGE_MAGIC	0x016f2818
 
-int bootz_setup(ulong image, ulong *start, ulong *end)
+int bootz_setup(void *image, void **start, void **end)
 {
-	struct zimage_header *zi;
+	struct zimage_header *zi = (struct zimage_header *)image;
 
-	zi = (struct zimage_header *)map_sysmem(image, 0);
 	if (zi->zi_magic != LINUX_ARM_ZIMAGE_MAGIC) {
 		puts("Bad Linux ARM zImage magic!\n");
 		return 1;
 	}
 
-	*start = zi->zi_start;
-	*end = zi->zi_end;
+	*start = (void *)zi->zi_start;
+	*end = (void *)zi->zi_end;
 
-	printf("Kernel image @ %#08lx [ %#08lx - %#08lx ]\n", image, *start,
-	      *end);
+	debug("Kernel image @ 0x%08x [ 0x%08x - 0x%08x ]\n",
+		(uint32_t)image, (uint32_t)*start, (uint32_t)*end);
 
 	return 0;
 }
-
 #endif	/* CONFIG_CMD_BOOTZ */
-
-#if defined(CONFIG_BOOTM_VXWORKS)
-void boot_prep_vxworks(bootm_headers_t *images)
-{
-#if defined(CONFIG_OF_LIBFDT)
-	int off;
-
-	if (images->ft_addr) {
-		off = fdt_path_offset(images->ft_addr, "/memory");
-		if (off < 0) {
-			if (arch_fixup_fdt(images->ft_addr))
-				puts("## WARNING: fixup memory failed!\n");
-		}
-	}
-#endif
-	cleanup_before_linux();
-}
-void boot_jump_vxworks(bootm_headers_t *images)
-{
-	/* ARM VxWorks requires device tree physical address to be passed */
-	((void (*)(void *))images->ep)(images->ft_addr);
-}
-#endif

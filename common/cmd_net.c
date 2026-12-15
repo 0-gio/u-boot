@@ -2,7 +2,23 @@
  * (C) Copyright 2000
  * Wolfgang Denk, DENX Software Engineering, wd@denx.de.
  *
- * SPDX-License-Identifier:	GPL-2.0+
+ * See file CREDITS for list of people who contributed to this
+ * project.
+ *
+ * This program is free software; you can redistribute it and/or
+ * modify it under the terms of the GNU General Public License as
+ * published by the Free Software Foundation; either version 2 of
+ * the License, or (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU General Public License for more details.
+ *
+ * You should have received a copy of the GNU General Public License
+ * along with this program; if not, write to the Free Software
+ * Foundation, Inc., 59 Temple Place, Suite 330, Boston,
+ * MA 02111-1307 USA
  */
 
 /*
@@ -14,9 +30,9 @@
 
 static int netboot_common(enum proto_t, cmd_tbl_t *, int, char * const []);
 
-static int do_bootp(cmd_tbl_t *cmdtp, int flag, int argc, char * const argv[])
+int do_bootp (cmd_tbl_t *cmdtp, int flag, int argc, char * const argv[])
 {
-	return netboot_common(BOOTP, cmdtp, argc, argv);
+	return netboot_common (BOOTP, cmdtp, argc, argv);
 }
 
 U_BOOT_CMD(
@@ -25,7 +41,7 @@ U_BOOT_CMD(
 	"[loadAddress] [[hostIPaddr:]bootfilename]"
 );
 
-int do_tftpb(cmd_tbl_t *cmdtp, int flag, int argc, char * const argv[])
+int do_tftpb (cmd_tbl_t *cmdtp, int flag, int argc, char * const argv[])
 {
 	int ret;
 
@@ -75,9 +91,9 @@ U_BOOT_CMD(
 
 
 #ifdef CONFIG_CMD_RARP
-int do_rarpb(cmd_tbl_t *cmdtp, int flag, int argc, char * const argv[])
+int do_rarpb (cmd_tbl_t *cmdtp, int flag, int argc, char * const argv[])
 {
-	return netboot_common(RARP, cmdtp, argc, argv);
+	return netboot_common (RARP, cmdtp, argc, argv);
 }
 
 U_BOOT_CMD(
@@ -88,7 +104,7 @@ U_BOOT_CMD(
 #endif
 
 #if defined(CONFIG_CMD_DHCP)
-static int do_dhcp(cmd_tbl_t *cmdtp, int flag, int argc, char * const argv[])
+int do_dhcp (cmd_tbl_t *cmdtp, int flag, int argc, char * const argv[])
 {
 	return netboot_common(DHCP, cmdtp, argc, argv);
 }
@@ -101,7 +117,7 @@ U_BOOT_CMD(
 #endif
 
 #if defined(CONFIG_CMD_NFS)
-static int do_nfs(cmd_tbl_t *cmdtp, int flag, int argc, char * const argv[])
+int do_nfs (cmd_tbl_t *cmdtp, int flag, int argc, char * const argv[])
 {
 	return netboot_common(NFS, cmdtp, argc, argv);
 }
@@ -113,29 +129,29 @@ U_BOOT_CMD(
 );
 #endif
 
-static void netboot_update_env(void)
+static void netboot_update_env (void)
 {
 	char tmp[22];
 
 	if (NetOurGatewayIP) {
-		ip_to_string(NetOurGatewayIP, tmp);
-		setenv("gatewayip", tmp);
+		ip_to_string (NetOurGatewayIP, tmp);
+		setenv ("gatewayip", tmp);
 	}
 
 	if (NetOurSubnetMask) {
-		ip_to_string(NetOurSubnetMask, tmp);
-		setenv("netmask", tmp);
+		ip_to_string (NetOurSubnetMask, tmp);
+		setenv ("netmask", tmp);
 	}
 
 	if (NetOurHostName[0])
-		setenv("hostname", NetOurHostName);
+		setenv ("hostname", NetOurHostName);
 
 	if (NetOurRootPath[0])
-		setenv("rootpath", NetOurRootPath);
+		setenv ("rootpath", NetOurRootPath);
 
 	if (NetOurIP) {
-		ip_to_string(NetOurIP, tmp);
-		setenv("ipaddr", tmp);
+		ip_to_string (NetOurIP, tmp);
+		setenv ("ipaddr", tmp);
 	}
 #if !defined(CONFIG_BOOTP_SERVERIP)
 	/*
@@ -143,35 +159,35 @@ static void netboot_update_env(void)
 	 * could have set it
 	 */
 	if (NetServerIP) {
-		ip_to_string(NetServerIP, tmp);
-		setenv("serverip", tmp);
+		ip_to_string (NetServerIP, tmp);
+		setenv ("serverip", tmp);
 	}
 #endif
 	if (NetOurDNSIP) {
-		ip_to_string(NetOurDNSIP, tmp);
-		setenv("dnsip", tmp);
+		ip_to_string (NetOurDNSIP, tmp);
+		setenv ("dnsip", tmp);
 	}
 #if defined(CONFIG_BOOTP_DNS2)
 	if (NetOurDNS2IP) {
-		ip_to_string(NetOurDNS2IP, tmp);
-		setenv("dnsip2", tmp);
+		ip_to_string (NetOurDNS2IP, tmp);
+		setenv ("dnsip2", tmp);
 	}
 #endif
 	if (NetOurNISDomain[0])
-		setenv("domain", NetOurNISDomain);
+		setenv ("domain", NetOurNISDomain);
 
 #if defined(CONFIG_CMD_SNTP) \
     && defined(CONFIG_BOOTP_TIMEOFFSET)
 	if (NetTimeOffset) {
-		sprintf(tmp, "%d", NetTimeOffset);
-		setenv("timeoffset", tmp);
+		sprintf (tmp, "%d", NetTimeOffset);
+		setenv ("timeoffset", tmp);
 	}
 #endif
 #if defined(CONFIG_CMD_SNTP) \
     && defined(CONFIG_BOOTP_NTPSERVER)
 	if (NetNtpServerIP) {
-		ip_to_string(NetNtpServerIP, tmp);
-		setenv("ntpserverip", tmp);
+		ip_to_string (NetNtpServerIP, tmp);
+		setenv ("ntpserverip", tmp);
 	}
 #endif
 }
@@ -208,7 +224,7 @@ static int netboot_common(enum proto_t proto, cmd_tbl_t *cmdtp, int argc,
 		break;
 
 	case 3:	load_addr = simple_strtoul(argv[1], NULL, 16);
-		copy_filename(BootFile, argv[2], sizeof(BootFile));
+		copy_filename (BootFile, argv[2], sizeof(BootFile));
 
 		break;
 
@@ -258,7 +274,7 @@ static int netboot_common(enum proto_t proto, cmd_tbl_t *cmdtp, int argc,
 }
 
 #if defined(CONFIG_CMD_PING)
-static int do_ping(cmd_tbl_t *cmdtp, int flag, int argc, char * const argv[])
+int do_ping (cmd_tbl_t *cmdtp, int flag, int argc, char * const argv[])
 {
 	if (argc < 2)
 		return -1;
@@ -284,6 +300,35 @@ U_BOOT_CMD(
 );
 #endif
 
+#if defined(SHORT_PING_WORKAROUND)
+int do_short_ping(cmd_tbl_t *cmdtp, int flag, int argc, char *argv[])
+{
+       if (argc < 2)
+               return -1;
+
+       NetPingIP = string_to_ip(argv[1]);
+       if (NetPingIP == 0) {
+               printf ("Usage:\n%s\n", cmdtp->usage);
+               return -1;
+       }
+
+       if (NetLoop(SHORT_PING) < 0) {
+               printf("short_ping failed; host %s is not alive\n", argv[1]);
+               return 1;
+       }
+
+       printf("host %s is alive\n", argv[1]);
+
+       return 0;
+}
+
+U_BOOT_CMD(
+       short_ping,     2,      1,      do_short_ping,
+       "short_ping - ping with lower timeout.\n",
+       "- ping with lower timeout.\n"
+);
+#endif  /* SHORT_PING_WORKAROUND */
+
 #if defined(CONFIG_CMD_CDP)
 
 static void cdp_update_env(void)
@@ -306,7 +351,7 @@ static void cdp_update_env(void)
 
 }
 
-int do_cdp(cmd_tbl_t *cmdtp, int flag, int argc, char * const argv[])
+int do_cdp (cmd_tbl_t *cmdtp, int flag, int argc, char * const argv[])
 {
 	int r;
 
@@ -329,29 +374,27 @@ U_BOOT_CMD(
 #endif
 
 #if defined(CONFIG_CMD_SNTP)
-int do_sntp(cmd_tbl_t *cmdtp, int flag, int argc, char * const argv[])
+int do_sntp (cmd_tbl_t *cmdtp, int flag, int argc, char * const argv[])
 {
 	char *toff;
 
 	if (argc < 2) {
-		NetNtpServerIP = getenv_IPaddr("ntpserverip");
+		NetNtpServerIP = getenv_IPaddr ("ntpserverip");
 		if (NetNtpServerIP == 0) {
-			printf("ntpserverip not set\n");
+			printf ("ntpserverip not set\n");
 			return (1);
 		}
 	} else {
 		NetNtpServerIP = string_to_ip(argv[1]);
 		if (NetNtpServerIP == 0) {
-			printf("Bad NTP server IP address\n");
+			printf ("Bad NTP server IP address\n");
 			return (1);
 		}
 	}
 
-	toff = getenv("timeoffset");
-	if (toff == NULL)
-		NetTimeOffset = 0;
-	else
-		NetTimeOffset = simple_strtol(toff, NULL, 10);
+	toff = getenv ("timeoffset");
+	if (toff == NULL) NetTimeOffset = 0;
+	else NetTimeOffset = simple_strtol (toff, NULL, 10);
 
 	if (NetLoop(SNTP) < 0) {
 		printf("SNTP failed: host %pI4 not responding\n",
