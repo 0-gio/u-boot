@@ -104,22 +104,7 @@
 #endif
 #include "tftp.h"
 
-#if defined(ASUS_PRODUCT)
-#include <gpio.h>
-#include <cmd_tftpServer.h>
-#if defined(CONFIG_HAVE_LP5523_LEDS)
-#include <leds_lp5523.h>
-#endif
-#endif
-
-extern void TftpSend(void);
-
 DECLARE_GLOBAL_DATA_PTR;
-
-#ifdef ASUS_PRODUCT
-extern void TftpdStart(void);
-IPaddr_t TempServerIP=0;
-#endif
 
 /** BOOTP EXTENTIONS **/
 
@@ -322,9 +307,6 @@ int NetLoop(enum proto_t protocol)
 {
 	bd_t *bd = gd->bd;
 	int ret = -1;
-#ifdef ASUS_PRODUCT
-       int i=0;
-#endif
 
 	NetRestarted = 0;
 	NetDevExists = 0;
@@ -337,7 +319,7 @@ int NetLoop(enum proto_t protocol)
 	eth_set_current();
 	if (eth_init(bd) < 0) {
 		eth_halt();
-		goto leave;
+		return -1;
 	}
 
 restart:
@@ -351,22 +333,11 @@ restart:
 	debug_cond(DEBUG_INT_STATE, "--- NetLoop Init\n");
 	NetInitLoop();
 
-#ifdef ASUS_PRODUCT
-       printf("switch prereq:%d\n", net_check_prereq (protocol));      // tmp test
-#endif
-	if (NetOurEther[0] & 0x1) {
-		uchar *p = NetOurEther;
-
-		printf("Invalid %s->enetaddr %02x:%02x:%02x:%02x:%02x:%02x\n",
-			eth_get_dev()->name, p[0], p[1], p[2], p[3], p[4], p[5]);
-		*p &= 0xFE;
-	}
-
 	switch (net_check_prereq(protocol)) {
 	case 1:
 		/* network not configured */
 		eth_halt();
-		goto leave;
+		return -1;
 
 	case 2:
 		/* network device not configured */
@@ -386,12 +357,6 @@ restart:
 #ifdef CONFIG_CMD_TFTPSRV
 		case TFTPSRV:
 			TftpStartServer();
-			break;
-#endif
-#if defined(ASUS_PRODUCT)
-		case TFTPD:
-			printf("tftpd start\n");
-			TftpdStart();
 			break;
 #endif
 #if defined(CONFIG_CMD_DHCP)
@@ -475,11 +440,6 @@ restart:
 	 *	Main packet reception loop.  Loop receiving packets until
 	 *	someone sets `net_state' to a state that terminates.
 	 */
-
-#ifdef ASUS_PRODUCT
-	i = 1;
-	timeDelta = CONFIG_SYS_HZ;
-#endif
 	for (;;) {
 		WATCHDOG_RESET();
 #ifdef CONFIG_SHOW_ACTIVITY
@@ -515,27 +475,6 @@ restart:
 		 */
 		if (timeHandler && ((get_timer(0) - timeStart) > timeDelta)) {
 			thand_f *x;
-
-
-#ifdef ASUS_PRODUCT
-#if defined(CONFIG_HAVE_LP5523_LEDS)
-#else
-                        if (i%2 == 0) {
-				if (ubi_damaged == 1)
-					all_leds_off();
-				else
-					power_led_off();
-                        } else {
-				if (ubi_damaged == 1)
-					all_leds_on();
-				else
-					power_led_on();
-                        }
-                        ++i;
-                        if (i == 0xffffff)
-				i = 0;
-#endif
-#endif
 
 #if defined(CONFIG_MII) || defined(CONFIG_CMD_MII)
 #if	defined(CONFIG_SYS_FAULT_ECHO_LINK_DOWN)	&& \
@@ -598,15 +537,6 @@ done:
 	/* Clear out the handlers */
 	net_set_udp_handler(NULL);
 	net_set_icmp_handler(NULL);
-#endif
-
-#if defined(ASUS_PRODUCT)
-leave:
-#if defined(CONFIG_HAVE_LP5523_LEDS)
-	lp5523_leds_proc(LP55XX_INIT_LEDS);
-#else
-	power_led_on();
-#endif
 #endif
 	return ret;
 }
@@ -1224,9 +1154,6 @@ NetReceive(uchar *inpkt, int len)
 		/*
 		 *	IP header OK.  Pass the packet to the current handler.
 		 */
-#if defined(ASUS_PRODUCT)
-		NetCopyIP(&TempServerIP,(void*)&ip->ip_src);/*TempServerIP is used in TFTPD */
-#endif
 		(*udp_packet_handler)((uchar *)ip + IP_UDP_HDR_SIZE,
 				ntohs(ip->udp_dst),
 				src_ip,

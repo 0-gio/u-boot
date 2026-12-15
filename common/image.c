@@ -161,41 +161,8 @@ static const table_entry_t uimage_comp[] = {
 
 uint32_t crc32(uint32_t, const unsigned char *, uint);
 uint32_t crc32_wd(uint32_t, const unsigned char *, uint, uint);
-#if defined(CONFIG_TIMESTAMP) || defined(CONFIG_CMD_DATE) /* || defined(USE_HOSTCC) */
+#if defined(CONFIG_TIMESTAMP) || defined(CONFIG_CMD_DATE) || defined(USE_HOSTCC)
 static void genimg_print_time(time_t timestamp);
-#endif
-
-#if defined(ASUS_PRODUCT) && !defined(USE_HOSTCC)
-static char* get_addr_name(ulong addr)
-{
-	static char name[128] = "image";
-
-#if defined(UBOOT_STAGE1)
-	extern struct stage2_loc g_s2_loc;
-	int i;
-	struct stage2_desc *desc;
-
-	for (i = 0, desc = &g_s2_loc.desc[0]; i < g_s2_loc.count; ++i, ++desc) {
-		if ((unsigned char*)addr != desc->code)
-			continue;
-
-		strcpy(name, desc->name);
-		name[sizeof(name)-1] = '\0';
-		break;
-	}
-#else
-	if (addr == CFG_KERN_ADDR)
-		strcpy(name, "1st firmware");
-#if defined(CONFIG_DUAL_TRX)
-	else if (addr == CFG_KERN2_ADDR)
-		strcpy(name, "2nd firmware");
-#endif
-#endif
-
-	return name;
-}
-#else
-static inline char* get_addr_name(ulong addr) { return "image"; }
 #endif
 
 /*****************************************************************************/
@@ -343,7 +310,7 @@ void image_print_contents(const void *ptr)
 #endif
 
 	printf("%sImage Name:   %.*s\n", p, IH_NMLEN, image_get_name(hdr));
-#if defined(CONFIG_TIMESTAMP) || defined(CONFIG_CMD_DATE) /* || defined(USE_HOSTCC) */
+#if defined(CONFIG_TIMESTAMP) || defined(CONFIG_CMD_DATE) || defined(USE_HOSTCC)
 	printf("%sCreated:      ", p);
 	genimg_print_time((time_t)image_get_time(hdr));
 #endif
@@ -541,7 +508,7 @@ void genimg_print_size(uint32_t size)
 #endif
 }
 
-#if defined(CONFIG_TIMESTAMP) || defined(CONFIG_CMD_DATE) /* || defined(USE_HOSTCC) */
+#if defined(CONFIG_TIMESTAMP) || defined(CONFIG_CMD_DATE) || defined(USE_HOSTCC)
 static void genimg_print_time(time_t timestamp)
 {
 #ifndef USE_HOSTCC
@@ -711,24 +678,6 @@ int genimg_get_format(void *img_addr)
 	return format;
 }
 
-#if defined(ASUS_PRODUCT)
-ulong asus_get_fitimg_size(ulong flash_addr)
-{
-	ulong h_size, d_size;
-	unsigned char tmp_buf[sizeof(struct fdt_header)];
-	struct fdt_header *fdt_pt;
-	h_size = sizeof(struct fdt_header);
-	ra_flash_read(tmp_buf, flash_addr, h_size);
-	fdt_pt = (struct fdt_header *)tmp_buf;
-	if (fdt_magic(fdt_pt) == FDT_MAGIC)
-		d_size = fdt_totalsize(fdt_pt);
-	else
-		d_size = 0;
-//printf("asus_get_fitimg_size is %lu (%08x)\n",d_size,d_size);
-	return d_size;
-}
-#endif	/* ASUS_PRODUCT */
-
 /**
  * genimg_get_image - get image from special storage (if necessary)
  * @img_addr: image start address
@@ -797,84 +746,6 @@ ulong genimg_get_image(ulong img_addr)
 	}
 #endif /* CONFIG_HAS_DATAFLASH */
 
-#if defined(ASUS_PRODUCT)
-	ulong h_size, d_size;
-	int is_loaded = 0;
-
-	/* get RAM address */
-	ram_addr = CONFIG_SYS_LOAD_ADDR;
-
-	/* get header size */
-	h_size = image_get_header_size();
-#if defined(CONFIG_FIT)
-	if (sizeof(struct fdt_header) > h_size)
-		h_size = sizeof(struct fdt_header);
-#endif
-
-	if (img_addr != (ram_addr+sizeof(image_header_t))) {
-		if (img_addr < CONFIG_SYS_FLASH_BASE)
-			return ram_addr;
-
-		if (img_addr == images.img_flash_addr && ram_addr == images.lastAddr &&
-		    genimg_get_format((void *)ram_addr) == IMAGE_FORMAT_LEGACY &&
-		    image_get_data_size((const image_header_t *)ram_addr) == images.lastLen) {
-			images.verify = 0;
-			return ram_addr;
-		}
-
-		/* read in header */
-		debug("   Reading image header from flash address "
-			"%08lx to RAM address %08lx\n", ra_flash_offset(img_addr), ram_addr);
-
-		ra_flash_read((uchar*) ram_addr, img_addr, h_size);
-	} else {
-		is_loaded = 1;
-		ram_addr = img_addr;
-	}
-
-	/* get data size */
-	switch (genimg_get_format((void *)ram_addr)) {
-	case IMAGE_FORMAT_LEGACY:
-		d_size = image_get_data_size(
-				(const image_header_t *)ram_addr);
-		debug("   Legacy format image found at 0x%08lx, "
-				"size 0x%08lx\n",
-				ram_addr, d_size);
-		break;
-#if defined(CONFIG_FIT)
-		case IMAGE_FORMAT_FIT:
-			d_size = fit_get_size((const void *)ram_addr) - h_size;
-			printf("   FIT/FDT format image found at 0x%08lx, "
-					"size 0x%08lx\n",
-					ram_addr, d_size);
-			break;
-#endif
-	default:
-		printf("   No valid %s found at 0x%08lx\n",
-			get_addr_name(img_addr), ra_flash_offset(img_addr));
-		return 0;
-	}
-
-	/* read in image data */
-	if ( !is_loaded ) {
-#ifdef CONFIG_UBI_SUPPORT
-		debug("   Reading image full data from flash address "
-			"%08lx to RAM address %08lx\n", ra_flash_offset(img_addr),
-			ram_addr );
-
-		ra_flash_read((uchar*) ram_addr, img_addr , d_size + h_size);
-#else
-		debug("   Reading image remaining data from flash address "
-			"%08lx to RAM address %08lx\n", ra_flash_offset(img_addr + h_size),
-			ram_addr + h_size);
-
-		ra_flash_read((uchar*)(ram_addr + h_size), img_addr + h_size, d_size);
-#endif
-	}
-	images.img_flash_addr = img_addr;
-	images.fit_total_len = d_size + h_size;
-#endif	/* ASUS_PRODUCT */
-
 	return ram_addr;
 }
 
@@ -924,7 +795,7 @@ int boot_get_ramdisk(int argc, char * const argv[], bootm_headers_t *images,
 		uint8_t arch, ulong *rd_start, ulong *rd_end)
 {
 	ulong rd_addr, rd_load;
-	ulong rd_data = 0, rd_len = 0;
+	ulong rd_data, rd_len;
 	const image_header_t *rd_hdr;
 #ifdef CONFIG_SUPPORT_RAW_INITRD
 	char *end;
@@ -1119,12 +990,7 @@ int boot_get_ramdisk(int argc, char * const argv[], bootm_headers_t *images,
 				return 1;
 			}
 			bootstage_mark(BOOTSTAGE_ID_FIT_RD_LOAD);
-#if defined(ASUS_PRODUCT)
-			if (!rd_load)
-				images->fit_rfs_offset = rd_data-rd_addr;
-			else
-				images->fit_rfs_offset = 0;
-#endif
+
 			images->fit_hdr_rd = fit_hdr;
 			images->fit_uname_rd = fit_uname_ramdisk;
 			images->fit_noffset_rd = rd_noffset;
@@ -1158,83 +1024,19 @@ int boot_get_ramdisk(int argc, char * const argv[], bootm_headers_t *images,
 
 		image_multi_getimg(images->legacy_hdr_os, 1, &rd_data, &rd_len);
 	} else {
-#if 0 //defined(ASUS_PRODUCT)
-		int i;
-		image_header_t *hdr = images->legacy_hdr_os;
-		version_t *hw = &(hdr->u.tail.hw[0]);
-		union {
-			uint32_t rfs_offset_net_endian;
-			uint8_t p[4];
-		} u;
-		uint32_t rfs_offset, rfs_addr;
-		rfs_addr = rfs_offset = u.rfs_offset_net_endian = 0;
-
-#if defined(CONFIG_DUAL_TRX)
-		if (images->img_flash_addr >= CFG_KERN2_ADDR) {
-			images->root_id = 1;	/* linux2 */
-		}
-		else
-#endif
-		if (images->img_flash_addr >= CONFIG_SYS_FLASH_BASE) {
-			images->root_id = 0;	/* linux */
-		}
-		else if (images->rescue_image) {
-			/* Don't handle RAM disk. */
-		}
-		else {
-			images->root_id = 2;	/* RAM disk */
-			for (i = 0; i < (MAX_VER*2); i++, hw++) {
-				if (hw->major != ROOTFS_OFFSET_MAGIC)
-					continue;
-
-				u.p[1] = hw->minor;
-				hw++;
-				i++;
-				u.p[2] = hw->major;
-				u.p[3] = hw->minor;
-				rfs_offset = ntohl(u.rfs_offset_net_endian);
-				rfs_addr = images->lastAddr + rfs_offset;
-
-				if (rfs_offset)
-					rd_len = ntohl(hdr->ih_size) + sizeof(image_header_t) - rfs_offset;
-				break;
-			}
-		}
-
-		/*
-		 * no initrd image, if rfs_addr is zero.
-		 */
-		bootstage_mark(BOOTSTAGE_ID_NO_RAMDISK);
-		rd_data = rfs_addr;
-#else
 		/*
 		 * no initrd image
 		 */
 		bootstage_mark(BOOTSTAGE_ID_NO_RAMDISK);
 		rd_len = rd_data = 0;
-#endif	/* ASUS_PRODUCT */
 	}
 
-#if 0 //defined(ASUS_PRODUCT)
-	if (rd_data && rd_len) {
-		*rd_start = images->os.load + (16 << 20);	/* FIXME */
-		*rd_start &= ~(4096 - 1);			/* align on page */
-		*rd_end = *rd_start + rd_len;
-		memmove((void*)*rd_start, (void*)rd_data, rd_len);
-	} else if (rd_data) {
-		*rd_start = rd_data;
-		*rd_end = rd_data + rd_len;
-	} else {
-		debug("## No init Ramdisk\n");
-	}
-#else
 	if (!rd_data) {
 		debug("## No init Ramdisk\n");
 	} else {
 		*rd_start = rd_data;
 		*rd_end = rd_data + rd_len;
 	}
-#endif	/* ASUS_PRODUCT */
 	debug("   ramdisk start = 0x%08lx, ramdisk end = 0x%08lx\n",
 			*rd_start, *rd_end);
 
@@ -2093,7 +1895,7 @@ void fit_print_contents(const void *fit)
 	int count = 0;
 	int ret;
 	const char *p;
-#if defined(CONFIG_TIMESTAMP) || defined(CONFIG_CMD_DATE) /* || defined(USE_HOSTCC) */
+#if defined(CONFIG_TIMESTAMP) || defined(CONFIG_CMD_DATE) || defined(USE_HOSTCC)
 	time_t timestamp;
 #endif
 
@@ -2111,7 +1913,7 @@ void fit_print_contents(const void *fit)
 	else
 		printf("%s\n", desc);
 
-#if defined(CONFIG_TIMESTAMP) || defined(CONFIG_CMD_DATE) /* || defined(USE_HOSTCC) */
+#if defined(CONFIG_TIMESTAMP) || defined(CONFIG_CMD_DATE) || defined(USE_HOSTCC)
 	ret = fit_get_timestamp(fit, 0, &timestamp);
 	printf("%sCreated:         ", p);
 	if (ret)

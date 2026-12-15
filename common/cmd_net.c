@@ -28,10 +28,6 @@
 #include <command.h>
 #include <net.h>
 
-#if defined(ASUS_PRODUCT)
-extern int modifies;
-#endif
-
 static int netboot_common(enum proto_t, cmd_tbl_t *, int, char * const []);
 
 int do_bootp (cmd_tbl_t *cmdtp, int flag, int argc, char * const argv[])
@@ -227,11 +223,9 @@ static int netboot_common(enum proto_t proto, cmd_tbl_t *cmdtp, int argc,
 			copy_filename(BootFile, argv[1], sizeof(BootFile));
 		break;
 
-	case 3:
-		load_addr = simple_strtoul(argv[1], NULL, 16);
+	case 3:	load_addr = simple_strtoul(argv[1], NULL, 16);
 		copy_filename (BootFile, argv[2], sizeof(BootFile));
-		debug("load addr= 0x%08lx\n", load_addr);
-		debug("boot file= %s\n", BootFile);
+
 		break;
 
 #ifdef CONFIG_CMD_TFTPPUT
@@ -244,16 +238,6 @@ static int netboot_common(enum proto_t proto, cmd_tbl_t *cmdtp, int argc,
 		copy_filename(BootFile, argv[3], sizeof(BootFile));
 		break;
 #endif
-
-#if defined(ASUS_PRODUCT)
-	case 5:
-		load_addr = simple_strtoul(argv[1], NULL, 16);
-		copy_filename (BootFile, argv[2], sizeof(BootFile));
-		debug("load addr= 0x%08lx\n", load_addr);
-		debug("boot file= %s\n", BootFile);
-		break;
-#endif
-
 	default:
 		bootstage_error(BOOTSTAGE_ID_NET_START);
 		return CMD_RET_USAGE;
@@ -264,7 +248,6 @@ static int netboot_common(enum proto_t proto, cmd_tbl_t *cmdtp, int argc,
 		bootstage_error(BOOTSTAGE_ID_NET_NETLOOP_OK);
 		return 1;
 	}
-	printf("NetBootFileXferSize= %08x\n", size);
 	bootstage_mark(BOOTSTAGE_ID_NET_NETLOOP_OK);
 
 	/* NetLoop ok, update environment */
@@ -280,15 +263,6 @@ static int netboot_common(enum proto_t proto, cmd_tbl_t *cmdtp, int argc,
 	flush_cache(load_addr, size);
 
 	bootstage_mark(BOOTSTAGE_ID_NET_LOADED);
-
-#if defined(ASUS_PRODUCT)
-	if ((argc == 5) && (modifies < 1)) {
-#ifdef CONFIG_CMD_SAVEENV
-		printf("# save env parameters...#\n");
-		saveenv();
-#endif
-	}
-#endif	/* ASUS_PRODUCT */
 
 	rcode = bootm_maybe_autostart(cmdtp, argv[0]);
 

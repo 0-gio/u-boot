@@ -10,8 +10,7 @@
 
 #include <asm/io.h>
 #include <asm/errno.h>
-#include <asm/arch-qcom-common/nand.h>
-#include <asm/arch-qcom-common/ebi2.h>
+#include <asm/arch-ipq806x/nand.h>
 
 /*
  * MTD, NAND and the IPQ806x NAND controller uses various terms to
@@ -128,8 +127,6 @@ struct ipq_nand_dev {
 	uint32_t read_cmd;
 	uint32_t write_cmd;
 	u_int oob_per_page;
-
-	int variant;
 };
 
 #define MTD_NAND_CHIP(mtd) ((struct nand_chip *)((mtd)->priv))
@@ -173,21 +170,6 @@ static struct ipq_config ipq_sbl_config_4ecc_2k = {
 	.raw_page_layout = ipq_raw_page_layout_4ecc_2k
 };
 
-static struct ipq_config qpic_sbl_config_4ecc_2k = {
-	.page_size = 2048,
-	.ecc_mode = ECC_REQ_4BIT,
-
-	.main_per_cw = 512,
-	.ecc_per_cw = 7,
-	.spare_per_cw = 8,
-	.bb_in_spare = 0,
-	.bb_byte = 465,
-
-	.cw_per_page = 4,
-	.ecc_page_layout = ipq_sbl_page_layout_4ecc_2k,
-	.raw_page_layout = ipq_raw_page_layout_4ecc_2k
-};
-
 static struct ipq_config ipq_linux_config_4ecc_2k = {
 	.page_size = 2048,
 	.ecc_mode = ECC_REQ_4BIT,
@@ -195,21 +177,6 @@ static struct ipq_config ipq_linux_config_4ecc_2k = {
 	.main_per_cw = 516,
 	.ecc_per_cw = 10,
 	.spare_per_cw = 1,
-	.bb_in_spare = 0,
-	.bb_byte = 465,
-
-	.cw_per_page = 4,
-	.ecc_page_layout = ipq_linux_page_layout_4ecc_2k,
-	.raw_page_layout = ipq_raw_page_layout_4ecc_2k
-};
-
-static struct ipq_config qpic_linux_config_4ecc_2k = {
-	.page_size = 2048,
-	.ecc_mode = ECC_REQ_4BIT,
-
-	.main_per_cw = 516,
-	.ecc_per_cw = 7,
-	.spare_per_cw = 4,
 	.bb_in_spare = 0,
 	.bb_byte = 465,
 
@@ -317,21 +284,6 @@ static struct ipq_config ipq_sbl_config_4ecc_4k = {
 	.raw_page_layout = ipq_raw_page_layout_4ecc_4k
 };
 
-static struct ipq_config qpic_sbl_config_4ecc_4k = {
-	.page_size = 4096,
-	.ecc_mode = ECC_REQ_4BIT,
-
-	.main_per_cw = 512,
-	.ecc_per_cw = 7,
-	.spare_per_cw = 8,
-	.bb_in_spare = 0,
-	.bb_byte = 401,
-
-	.cw_per_page = 8,
-	.ecc_page_layout = ipq_sbl_page_layout_4ecc_4k,
-	.raw_page_layout = ipq_raw_page_layout_4ecc_4k
-};
-
 static struct ipq_config ipq_linux_config_4ecc_4k = {
 	.page_size = 4096,
 	.ecc_mode = ECC_REQ_4BIT,
@@ -339,21 +291,6 @@ static struct ipq_config ipq_linux_config_4ecc_4k = {
 	.main_per_cw = 516,
 	.ecc_per_cw = 10,
 	.spare_per_cw = 1,
-	.bb_in_spare = 0,
-	.bb_byte = 401,
-
-	.cw_per_page = 8,
-	.ecc_page_layout = ipq_linux_page_layout_4ecc_4k,
-	.raw_page_layout = ipq_raw_page_layout_4ecc_4k
-};
-
-static struct ipq_config qpic_linux_config_4ecc_4k = {
-	.page_size = 4096,
-	.ecc_mode = ECC_REQ_4BIT,
-
-	.main_per_cw = 516,
-	.ecc_per_cw = 7,
-	.spare_per_cw = 4,
 	.bb_in_spare = 0,
 	.bb_byte = 401,
 
@@ -446,21 +383,6 @@ static struct ipq_config *ipq_configs[IPQ_NAND_LAYOUT_MAX][IPQ_CONFIGS_MAX] = {
 	}
 };
 
-static struct ipq_config *qpic_configs[IPQ_NAND_LAYOUT_MAX][IPQ_CONFIGS_MAX] = {
-	{
-		&qpic_sbl_config_4ecc_2k,
-		&ipq_sbl_config_8ecc_2k,
-		&qpic_sbl_config_4ecc_4k,
-		&ipq_sbl_config_8ecc_4k,
-	},
-	{
-		&qpic_linux_config_4ecc_2k,
-		&ipq_linux_config_8ecc_2k,
-		&qpic_linux_config_4ecc_4k,
-		&ipq_linux_config_8ecc_4k,
-	}
-};
-
 struct nand_ecclayout fake_ecc_layout;
 
 /*
@@ -496,24 +418,6 @@ struct nand_ecclayout fake_ecc_layout;
 #define ADDR_CYC_ROW2(row2)     ((row2) << 0)
 
 #define NAND_READY_TIMEOUT      100000 /* 1 SEC */
-
-/* Always enable skip-bad-block mechanism.
- * 0: no limits
- * otherwise: erase/read/write can't exceed this offset.
- */
-static loff_t max_addr = 0;
-
-void ranand_set_sbb_max_addr(loff_t addr)
-{
-	struct mtd_info *mtd = &nand_info[nand_curr_device];
-
-	if (!mtd || addr > mtd->size) {
-		max_addr = 0;
-		return;
-	}
-
-	max_addr = addr;
-}
 
 /*
  * The flash buffer does not like byte accesses. A plain memcpy might
@@ -613,10 +517,6 @@ static void ipq_enter_raw_mode(struct mtd_info *mtd)
 	writel(dev->dev_cfg0_raw, &regs->dev0_cfg0);
 	writel(dev->dev_cfg1_raw, &regs->dev0_cfg1);
 
-	/* we use BCH ECC on QPIC for both 4 bit and 8 bit strength */
-	if (dev->variant == QCOM_NAND_QPIC)
-		writel(BCH_ECC_DISABLE(1), &regs->dev0_ecc_cfg);
-
 	dev->read_cmd = IPQ_CMD_PAGE_READ;
 	dev->write_cmd = IPQ_CMD_PAGE_PROG;
 	dev->curr_page_layout = dev->raw_page_layout;
@@ -695,7 +595,7 @@ static int ipq_exec_cmd(struct mtd_info *mtd, uint32_t cmd, uint32_t *status)
  */
 static int ipq_check_read_status(struct mtd_info *mtd, uint32_t status)
 {
-	uint32_t cw_erased = 0;
+	uint32_t cw_erased;
 	uint32_t num_errors;
 	struct ipq_nand_dev *dev = MTD_IPQ_NAND_DEV(mtd);
 	struct ebi2nd_regs *regs = dev->regs;
@@ -711,65 +611,13 @@ static int ipq_check_read_status(struct mtd_info *mtd, uint32_t status)
 	if (status & MPU_ERROR_MASK)
 		return -EPERM;
 
-	if ((status & OP_ERR_MASK) && !cw_erased)
+	if ((status & OP_ERR_MASK) && !cw_erased) {
 		mtd->ecc_stats.failed++;
+		return -EBADMSG;
+	}
 
 	if (num_errors)
 		mtd->ecc_stats.corrected++;
-
-	return 0;
-}
-
-/* On reading an erased page,value 0x54 will appear on the offsets 3
- * and 175 in a page in case of linux layout and value 0x76 will appear
- * in the offset 243 in case of SBL. So parse the entire page and
- * put 0xFFs on those offsets so that it appears all 0xffs */
-static int ipq_nand_handle_erased_pg(struct mtd_info *mtd,
-	struct mtd_oob_ops *ops, struct ipq_cw_layout *cwl, int ret)
-{
-	int i;
-	uint8_t tmp[3];
-	struct ipq_nand_dev *dev = MTD_IPQ_NAND_DEV(mtd);
-
-	if (ret != -EBADMSG)
-		return ret;
-
-	/* Hardware handles erased page detection for BCH */
-	if (dev->dev_cfg1 & ENABLE_BCH_ECC(1))
-		return ret;
-
-	tmp[0] = ops->datbuf[3];
-	tmp[1] = ops->datbuf[175];
-	tmp[2] = ops->datbuf[243];
-
-	switch (cwl->data_size) {
-	case 516:
-	case 500:
-		if (!((tmp[0] == 0x54 && tmp[1] == 0xff) ||
-		      (tmp[0] == 0xff && tmp[1] == 0x54)))
-			return ret;
-		break;
-	case 512:
-		if (tmp[2] != 0x76)
-			return ret;
-		break;
-	default:
-		return ret;
-	}
-
-	ops->datbuf[3] = ops->datbuf[175] = ops->datbuf[243] = 0xff;
-
-	/* Check if codeword is full of 0xff */
-	for (i = 0; (i < cwl->data_size) && (ops->datbuf[i] == 0xff); i++);
-
-	if (i < cwl->data_size) {
-		ops->datbuf[3] = tmp[0];
-		ops->datbuf[175] = tmp[1];
-		ops->datbuf[243] = tmp[2];
-		return ret;
-	}
-
-	mtd->ecc_stats.failed--;
 
 	return 0;
 }
@@ -792,22 +640,18 @@ static int ipq_read_cw(struct mtd_info *mtd, u_int cwno,
 		return ret;
 
 	ret = ipq_check_read_status(mtd, status);
+	if (ret < 0)
+		return ret;
 
 	if (ops->datbuf != NULL) {
 		hw2memcpy(ops->datbuf, &regs->buffn_acc[cwl->data_offs >> 2],
 			  cwl->data_size);
-
-		ret = ipq_nand_handle_erased_pg(mtd, ops, cwl, ret);
-		if (ret < 0)
-			return ret;
 
 		ops->retlen += cwl->data_size;
 		ops->datbuf += cwl->data_size;
 	}
 
 	if (ops->oobbuf != NULL) {
-		if (ret < 0)
-			return ret;
 		hw2memcpy(ops->oobbuf, &regs->buffn_acc[cwl->oob_offs >> 2],
 			  cwl->oob_size);
 
@@ -882,7 +726,7 @@ static u_long ipq_get_read_page_count(struct mtd_info *mtd,
  * user buffer is insufficient to hold one page worth of OOB data,
  * return an internal buffer, to hold the data temporarily.
  */
-static uint8_t *ipq_nand_read_oobbuf(struct mtd_info *mtd, struct mtd_oob_ops *ops, u_long skip_bytes)
+static uint8_t *ipq_nand_read_oobbuf(struct mtd_info *mtd, struct mtd_oob_ops *ops)
 {
 	size_t read_ooblen;
 	struct ipq_nand_dev *dev = MTD_IPQ_NAND_DEV(mtd);
@@ -891,7 +735,7 @@ static uint8_t *ipq_nand_read_oobbuf(struct mtd_info *mtd, struct mtd_oob_ops *o
 		return NULL;
 
 	read_ooblen = ops->ooblen - ops->oobretlen;
-	if (read_ooblen < dev->oob_per_page || skip_bytes)
+	if (read_ooblen < dev->oob_per_page)
 		return dev->pad_oob;
 
 	return ops->oobbuf + ops->oobretlen;
@@ -902,7 +746,7 @@ static uint8_t *ipq_nand_read_oobbuf(struct mtd_info *mtd, struct mtd_oob_ops *o
  * the user buffer is insufficient to hold one page worth of in-band
  * data, return an internal buffer, to hold the data temporarily.
  */
-static uint8_t *ipq_nand_read_datbuf(struct mtd_info *mtd, struct mtd_oob_ops *ops, u_long skip_bytes)
+static uint8_t *ipq_nand_read_datbuf(struct mtd_info *mtd, struct mtd_oob_ops *ops)
 {
 	size_t read_datlen;
 	struct ipq_nand_dev *dev = MTD_IPQ_NAND_DEV(mtd);
@@ -911,7 +755,7 @@ static uint8_t *ipq_nand_read_datbuf(struct mtd_info *mtd, struct mtd_oob_ops *o
 		return NULL;
 
 	read_datlen = ops->len - ops->retlen;
-	if (read_datlen < mtd->writesize || skip_bytes)
+	if (read_datlen < mtd->writesize)
 		return dev->pad_dat;
 
 	return ops->datbuf + ops->retlen;
@@ -921,7 +765,7 @@ static uint8_t *ipq_nand_read_datbuf(struct mtd_info *mtd, struct mtd_oob_ops *o
  * Copy the OOB data from the internal buffer, to the user buffer, if
  * the internal buffer was used for the read.
  */
-static void ipq_nand_read_oobcopy(struct mtd_info *mtd, struct mtd_oob_ops *ops, u_long skip_bytes)
+static void ipq_nand_read_oobcopy(struct mtd_info *mtd, struct mtd_oob_ops *ops)
 {
 	size_t ooblen;
 	size_t read_ooblen;
@@ -933,7 +777,7 @@ static void ipq_nand_read_oobcopy(struct mtd_info *mtd, struct mtd_oob_ops *ops,
 	read_ooblen = ops->ooblen - ops->oobretlen;
 	ooblen = MIN(read_ooblen, dev->oob_per_page);
 
-	if (read_ooblen < dev->oob_per_page || skip_bytes)
+	if (read_ooblen < dev->oob_per_page)
 		memcpy(ops->oobbuf + ops->oobretlen, dev->pad_oob, ooblen);
 
 	ops->oobretlen += ooblen;
@@ -943,7 +787,7 @@ static void ipq_nand_read_oobcopy(struct mtd_info *mtd, struct mtd_oob_ops *ops,
  * Copy the in-band data from the internal buffer, to the user buffer,
  * if the internal buffer was used for the read.
  */
-static void ipq_nand_read_datcopy(struct mtd_info *mtd, struct mtd_oob_ops *ops, u_long skip_bytes)
+static void ipq_nand_read_datcopy(struct mtd_info *mtd, struct mtd_oob_ops *ops)
 {
 	size_t datlen;
 	size_t read_datlen;
@@ -955,19 +799,19 @@ static void ipq_nand_read_datcopy(struct mtd_info *mtd, struct mtd_oob_ops *ops,
 	read_datlen = ops->len - ops->retlen;
 	datlen = MIN(read_datlen, mtd->writesize);
 
-	if (read_datlen < mtd->writesize || skip_bytes)
-		memcpy(ops->datbuf + ops->retlen, dev->pad_dat + skip_bytes, datlen);
+	if (read_datlen < mtd->writesize)
+		memcpy(ops->datbuf + ops->retlen, dev->pad_dat, datlen);
 
-	ops->retlen += datlen - skip_bytes;
+	ops->retlen += datlen;
 }
 
 static int ipq_nand_read_oob(struct mtd_info *mtd, loff_t from,
 			     struct mtd_oob_ops *ops)
 {
-	u_long start, skip_bytes;
+	u_long start;
 	u_long pages;
 	u_long i;
-	uint32_t corrected, failed;
+	uint32_t corrected;
 	struct nand_chip *chip = MTD_NAND_CHIP(mtd);
 	struct ipq_nand_dev *dev = MTD_IPQ_NAND_DEV(mtd);
 	int ret = 0;
@@ -980,6 +824,9 @@ static int ipq_nand_read_oob(struct mtd_info *mtd, loff_t from,
 	if (ops->datbuf && (from + ops->len) > mtd->size)
 		return -EINVAL;
 
+	if (from & (mtd->writesize - 1))
+		return -EINVAL;
+
 	if (ops->ooboffs != 0)
 		return -EINVAL;
 
@@ -987,32 +834,21 @@ static int ipq_nand_read_oob(struct mtd_info *mtd, loff_t from,
 		ipq_enter_raw_mode(mtd);
 
 	start = from >> chip->page_shift;
-	skip_bytes = from - (start << chip->page_shift);
 	pages = ipq_get_read_page_count(mtd, ops);
 
 	debug("Start of page: %lu\n", start);
 	debug("No of pages to read: %lu\n", pages);
 
-	failed = mtd->ecc_stats.failed;
 	corrected = mtd->ecc_stats.corrected;
 
 	for (i = start; i < (start + pages); i++) {
-		ulong addr = i << chip->page_shift;
 		struct mtd_oob_ops page_ops;
-		uint32_t c = mtd->ecc_stats.corrected, f = mtd->ecc_stats.failed;
-
-		if (max_addr && addr >= max_addr) {
-			printf("%s: %lx exceed max_addr %lx\n",
-				__func__, addr, (ulong) max_addr);
-			ret = -ENOSPC;
-			break;
-		}
 
 		page_ops.mode = ops->mode;
 		page_ops.len = mtd->writesize;
 		page_ops.ooblen = dev->oob_per_page;
-		page_ops.datbuf = ipq_nand_read_datbuf(mtd, ops, skip_bytes);
-		page_ops.oobbuf = ipq_nand_read_oobbuf(mtd, ops, skip_bytes);
+		page_ops.datbuf = ipq_nand_read_datbuf(mtd, ops);
+		page_ops.oobbuf = ipq_nand_read_oobbuf(mtd, ops);
 		page_ops.retlen = 0;
 		page_ops.oobretlen = 0;
 
@@ -1020,18 +856,10 @@ static int ipq_nand_read_oob(struct mtd_info *mtd, loff_t from,
 		if (ret < 0)
 			goto done;
 
-		ipq_nand_read_datcopy(mtd, ops, skip_bytes);
-		ipq_nand_read_oobcopy(mtd, ops, skip_bytes);
-		skip_bytes = 0;
-
-		if (mtd->ecc_stats.failed > f)
-			printf("%s: uncorrectable error @ page 0x%lx\n", __func__, i);
-		else if (mtd->ecc_stats.corrected > c)
-			printf("%s: correctable error @ page 0x%lx\n", __func__, i);
+		ipq_nand_read_datcopy(mtd, ops);
+		ipq_nand_read_oobcopy(mtd, ops);
 	}
 
-	if (mtd->ecc_stats.failed != failed)
-		ret = -EBADMSG;
 	if (mtd->ecc_stats.corrected != corrected)
 		ret = -EUCLEAN;
 
@@ -1165,7 +993,7 @@ static uint8_t *ipq_nand_write_oobbuf(struct mtd_info *mtd, struct mtd_oob_ops *
 		return dev->pad_oob;
 
 	write_ooblen = ops->ooblen - ops->oobretlen;
-	memset(dev->pad_oob, 0xFF, dev->oob_per_page);
+	memset(dev->pad_oob, dev->oob_per_page, 0xFF);
 
 	if (write_ooblen < dev->oob_per_page) {
 		memcpy(dev->pad_oob, ops->oobbuf + ops->oobretlen, write_ooblen);
@@ -1241,15 +1069,7 @@ static int ipq_nand_write_oob(struct mtd_info *mtd, loff_t to,
 	ops->oobretlen = 0;
 
 	for (i = start; i < (start + pages); i++) {
-		ulong addr = i << chip->page_shift;
 		struct mtd_oob_ops page_ops;
-
-		if (max_addr && addr >= max_addr) {
-			printf("%s: %lx exceed max_addr %lx\n",
-				__func__, addr, (ulong) max_addr);
-			ret = -ENOSPC;
-			break;
-		}
 
 		page_ops.mode = ops->mode;
 		page_ops.len = mtd->writesize;
@@ -1309,7 +1129,7 @@ static int ipq_nand_block_isbad(struct mtd_info *mtd, loff_t offs)
 	ops.mode = MTD_OOB_RAW;
 	ops.len = 0;
 	ops.retlen = 0;
-	ops.ooblen = 1;				/* small page is not supported */
+	ops.ooblen = 1;
 	ops.oobretlen = 0;
 	ops.ooboffs = 0;
 	ops.datbuf = NULL;
@@ -1324,7 +1144,7 @@ static int ipq_nand_block_isbad(struct mtd_info *mtd, loff_t offs)
 
 static int ipq_nand_block_markbad(struct mtd_info *mtd, loff_t offs)
 {
-	int ret, ret1;
+	int ret;
 	struct mtd_oob_ops ops;
 	struct ipq_nand_dev *dev = MTD_IPQ_NAND_DEV(mtd);
 
@@ -1334,15 +1154,6 @@ static int ipq_nand_block_markbad(struct mtd_info *mtd, loff_t offs)
 
 	if (offs & (mtd->erasesize - 1))
 		return -EINVAL;
-
-	if ((ret = nand_erase_scrub(mtd, offs, mtd->erasesize)) != 0 ) {
-		printf("erase offset %lx fail. (ret %d)\n", (ulong)offs, ret);
-		return ret;
-	}
-	/* make sure zero_page and zero_oob is all zero, except bad-block indication byte. */
-	memset(dev->zero_page, 0, mtd->writesize);
-	memset(dev->zero_oob, 0, mtd->oobsize);
-	*dev->zero_oob = SW_BAD_BLOCK_INDICATION;	/* small page is not supported */
 
 	ops.mode = MTD_OOB_RAW;
 	ops.len = mtd->writesize;
@@ -1354,13 +1165,9 @@ static int ipq_nand_block_markbad(struct mtd_info *mtd, loff_t offs)
 	ops.oobbuf = dev->zero_oob;
 
 	ret = ipq_nand_write_oob(mtd, offs, &ops);
-	offs += mtd->writesize;
-	ret1 = ipq_nand_write_oob(mtd, offs, &ops);
 
-	if (!ret || !ret1) {
+	if (!ret)
 		mtd->ecc_stats.badblocks++;
-		ret = 0;
-	}
 
 	return ret;
 }
@@ -1420,11 +1227,6 @@ static int ipq_nand_erase(struct mtd_info *mtd, struct erase_info *instr)
 		if (!instr->scrub && ipq_nand_block_isbad(mtd, offs)) {
 			debug("ipq_nand: attempt to erase a bad block");
 			return -EIO;
-		} else if (max_addr && i >= max_addr) {
-			printf("%s: %lx exceed max_addr %lx\n",
-				__func__, i, (ulong) max_addr);
-			ret = -ENOSPC;
-			break;
 		}
 
 		ret = ipq_nand_erase_block(mtd, i);
@@ -1749,10 +1551,7 @@ static void ipq_nand_hw_config(struct mtd_info *mtd, struct ipq_config *cfg)
 {
 	u_int i;
 	u_int enable_bch;
-	u_int bch_ecc_mode;
 	u_int raw_cw_size;
-	u_int busy_timeout, recovery_cycles;
-	u_int wr_rd_busy_gap, rs_ecc_parity_bytes;
 	uint32_t dev_cmd_vld;
 	struct ipq_nand_dev *dev = MTD_IPQ_NAND_DEV(mtd);
 	struct ebi2nd_regs *regs = dev->regs;
@@ -1770,50 +1569,25 @@ static void ipq_nand_hw_config(struct mtd_info *mtd, struct ipq_config *cfg)
 		mtd->oobavail += cw_layout->oob_size;
 	}
 
-	if (dev->variant == QCOM_NAND_QPIC) {
-		/*
-		 * On IPQ40xx with the QPIC controller, we use BCH for both ECC
-		 * modes
-		 */
+	/*
+	 * We use Reed-Solom ECC engine for 4-bit ECC. And BCH ECC
+	 * engine for 8-bit ECC. Thats the way SBL and Linux kernel
+	 * does it.
+	 */
+	enable_bch = 0;
+	if (cfg->ecc_mode == ECC_REQ_8BIT)
 		enable_bch = 1;
 
-		if (cfg->ecc_mode == ECC_REQ_8BIT)
-			bch_ecc_mode = 1;
-		else
-			bch_ecc_mode = 0;
-
-		busy_timeout = BUSY_TIMEOUT_ERROR_SELECT_16_MS;
-		rs_ecc_parity_bytes = RS_ECC_PARITY_SIZE_BYTES(0);
-		recovery_cycles = NAND_RECOVERY_CYCLES(7);
-		wr_rd_busy_gap = WR_RD_BSY_GAP(2);
-	} else {
-		bch_ecc_mode = 0;
-		/*
-		 * On IPQ806x, we use Reed-Solom ECC engine for 4-bit ECC and BCH ECC
-		 * engine for 8-bit ECC.
-		 */
-
-		if (cfg->ecc_mode == ECC_REQ_8BIT)
-			enable_bch = 1;
-		else
-			enable_bch = 0;
-
-		busy_timeout = BUSY_TIMEOUT_ERROR_SELECT_2_SEC;
-		rs_ecc_parity_bytes = RS_ECC_PARITY_SIZE_BYTES(cfg->ecc_per_cw);
-		recovery_cycles = NAND_RECOVERY_CYCLES(3);
-		wr_rd_busy_gap = WR_RD_BSY_GAP(6);
-	}
-
-	dev->dev_cfg0 = (busy_timeout
+	dev->dev_cfg0 = (BUSY_TIMEOUT_ERROR_SELECT_2_SEC
 			 | DISABLE_STATUS_AFTER_WRITE(0)
 			 | MSB_CW_PER_PAGE(0)
 			 | CW_PER_PAGE(cfg->cw_per_page - 1)
 			 | UD_SIZE_BYTES(cfg->main_per_cw)
-			 | rs_ecc_parity_bytes
+			 | RS_ECC_PARITY_SIZE_BYTES(cfg->ecc_per_cw)
 			 | SPARE_SIZE_BYTES(cfg->spare_per_cw)
 			 | NUM_ADDR_CYCLES(5));
 
-	dev->dev_cfg0_raw = (busy_timeout
+	dev->dev_cfg0_raw = (BUSY_TIMEOUT_ERROR_SELECT_2_SEC
 			     | DISABLE_STATUS_AFTER_WRITE(0)
 			     | MSB_CW_PER_PAGE(0)
 			     | CW_PER_PAGE(cfg->cw_per_page - 1)
@@ -1824,11 +1598,11 @@ static void ipq_nand_hw_config(struct mtd_info *mtd, struct ipq_config *cfg)
 
 	dev->dev_cfg1 = (ECC_DISABLE(0)
 			 | WIDE_FLASH_8_BIT_DATA_BUS
-			 | recovery_cycles
+			 | NAND_RECOVERY_CYCLES(3)
 			 | CS_ACTIVE_BSY_ASSERT_CS_DURING_BUSY
 			 | BAD_BLOCK_BYTE_NUM(cfg->bb_byte)
 			 | BAD_BLOCK_IN_SPARE_AREA(cfg->bb_in_spare)
-			 | wr_rd_busy_gap
+			 | WR_RD_BSY_GAP_6_CLOCK_CYCLES_GAP
 			 | ECC_ENCODER_CGC_EN(0)
 			 | ECC_DECODER_CGC_EN(0)
 			 | DISABLE_ECC_RESET_AFTER_OPDONE(0)
@@ -1837,11 +1611,11 @@ static void ipq_nand_hw_config(struct mtd_info *mtd, struct ipq_config *cfg)
 
 	dev->dev_cfg1_raw = (ECC_DISABLE(1)
 			     | WIDE_FLASH_8_BIT_DATA_BUS
-			     | recovery_cycles
+			     | NAND_RECOVERY_CYCLES(3)
 			     | CS_ACTIVE_BSY_ASSERT_CS_DURING_BUSY
 			     | BAD_BLOCK_BYTE_NUM(0x11)
 			     | BAD_BLOCK_IN_SPARE_AREA(1)
-			     | wr_rd_busy_gap
+			     | WR_RD_BSY_GAP_6_CLOCK_CYCLES_GAP
 			     | ECC_ENCODER_CGC_EN(0)
 			     | ECC_DECODER_CGC_EN(0)
 			     | DISABLE_ECC_RESET_AFTER_OPDONE(0)
@@ -1850,7 +1624,7 @@ static void ipq_nand_hw_config(struct mtd_info *mtd, struct ipq_config *cfg)
 
 	dev->dev_ecc_cfg = (BCH_ECC_DISABLE(0)
 			    | ECC_SW_RESET(0)
-			    | BCH_ECC_MODE(bch_ecc_mode)
+			    | BCH_ECC_MODE_8_BIT_ECC_ERROR_DETECTION_CORRECTION
 			    | BCH_ECC_PARITY_SIZE_BYTES(cfg->ecc_per_cw)
 			    | ECC_NUM_DATA_BYTES(cfg->main_per_cw)
 			    | ECC_FORCE_CLK_OPEN(1));
@@ -1884,7 +1658,7 @@ int ipq_nand_post_scan_init(struct mtd_info *mtd, enum ipq_nand_layout layout)
 	struct nand_chip *chip = MTD_NAND_CHIP(mtd);
 	struct nand_onfi_params *nand_onfi = MTD_ONFI_PARAMS(mtd);
 	int ret = 0;
-	u_char *buf;
+	char *buf;
 
 	alloc_size = (mtd->writesize   /* For dev->pad_dat */
 		      + mtd->oobsize   /* For dev->pad_oob */
@@ -1914,10 +1688,7 @@ int ipq_nand_post_scan_init(struct mtd_info *mtd, enum ipq_nand_layout layout)
 	memset(dev->zero_page, 0x0, mtd->writesize);
 	memset(dev->zero_oob, 0x0, mtd->oobsize);
 
-	if (dev->variant == QCOM_NAND_QPIC)
-		configs = qpic_configs[layout];
-	else
-		configs = ipq_configs[layout];
+	configs = ipq_configs[layout];
 
 	for (i = 0; i < IPQ_CONFIGS_MAX; i++) {
 		if ((configs[i]->page_size == mtd->writesize)
@@ -1963,93 +1734,23 @@ exit:
 
 static struct nand_chip nand_chip[CONFIG_SYS_MAX_NAND_DEVICE];
 
-void ipq40xx_bam_reset(struct ebi2nd_regs *regs)
-{
-	uint32_t count = 0;
-	uint32_t nand_debug;
-	uint32_t clkon_cfg;
-	uint32_t val, status;
-	struct ebi2cr_regs *regs_ebi2cr;
-	regs_ebi2cr = (struct ebi2cr_regs *) IPQ40xx_EBI2CR_BASE;
-
-	writel(0, &regs->qpic_nand_ctrl);
-	writel(BAM_MODE_EN, &regs->qpic_nand_ctrl);
-	writel(BAM_CTRL_CGC, IPQ40xx_QPIC_BAM_CTRL);
-
-	nand_debug = readl(&regs->qpic_nand_debug);
-	nand_debug |= BAM_MODE_BIT_RESET;
-	writel(nand_debug, &regs->qpic_nand_debug);
-
-	clkon_cfg = readl(&regs_ebi2cr->core_clkon_cfg);
-	clkon_cfg &= ~(GATE_NAND_ENA | GATE_LCD_ENA);
-	writel(clkon_cfg, &regs_ebi2cr->core_clkon_cfg);
-
-	writel(1, &regs_ebi2cr->qpic_qpic_ctrl);
-
-	clkon_cfg = readl(&regs_ebi2cr->core_clkon_cfg);
-	clkon_cfg |= GATE_NAND_ENA;
-	writel(clkon_cfg, &regs_ebi2cr->core_clkon_cfg);
-
-	do {
-		val = readl(QPIC_EBI2CR_QPIC_LCDC_STTS);
-		status = val & SW_RESET_DONE_SYNC;
-		count++;
-		if (count > NAND_READY_TIMEOUT)
-			return -ETIMEDOUT;
-		udelay(10);
-	} while (!status);
-
-	nand_debug = readl(&regs->qpic_nand_debug);
-	nand_debug &= (uint32_t)~BAM_MODE_BIT_RESET;
-	writel(nand_debug, &regs->qpic_nand_debug);
-
-	clkon_cfg = readl(&regs_ebi2cr->core_clkon_cfg);
-	clkon_cfg &= (uint32_t) ~GATE_NAND_ENA;
-	writel(clkon_cfg, &regs_ebi2cr->core_clkon_cfg);
-}
-
 /*
  * Initialize controller and register as an MTD device.
  */
-int ipq_nand_init(enum ipq_nand_layout layout, int variant)
+int ipq_nand_init(enum ipq_nand_layout layout)
 {
 	uint32_t status;
 	struct nand_chip *chip;
 	int ret;
 	struct mtd_info *mtd;
-	struct ebi2nd_regs *regs;
 
 	mtd = &nand_info[CONFIG_IPQ_NAND_NAND_INFO_IDX];
 	mtd->priv = &nand_chip[0];
 
-	ipq_nand_dev.variant = variant;
-
-	if (variant == QCOM_NAND_IPQ) {
-		regs = ipq_nand_dev.regs =
-				(struct ebi2nd_regs *) IPQ806x_EBI2ND_BASE;
-	} else {
-		regs = ipq_nand_dev.regs =
-				(struct ebi2nd_regs *) IPQ40xx_EBI2ND_BASE;
-		/* Reset QPIC BAM */
-		ipq40xx_bam_reset(regs);
-	}
+	ipq_nand_dev.regs = (struct ebi2nd_regs *) EBI2ND_BASE;
 
 	chip = mtd->priv;
 	chip->priv = &ipq_nand_dev;
-
-	if (variant == QCOM_NAND_QPIC) {
-		/* bypass XPU */
-		writel(0x1, &regs->qpic_nand_mpu_bypass);
-
-		/* step register configuration */
-		writel(0x00E00080, &regs->xfr_step1);
-		writel(0x4DF04D99, &regs->xfr_step2);
-		writel(0x85E08580, &regs->xfr_step3);
-		writel(0xC400C400, &regs->xfr_step4);
-		writel(0xC000C000, &regs->xfr_step5);
-		writel(0xC000C000, &regs->xfr_step6);
-		writel(0xC000C000, &regs->xfr_step7);
-	}
 
 	/* Soft Reset */
 	ret = ipq_exec_cmd(mtd, IPQ_CMD_ABORT, &status);
@@ -2130,11 +1831,7 @@ static int do_ipq_nand_cmd(cmd_tbl_t *cmdtp, int flag,
 
 	nand_curr_device = -1;
 
-#if defined CONFIG_IPQ806X
-	ret = ipq_nand_init(layout, QCOM_NAND_IPQ);
-#elif defined CONFIG_IPQ40XX
-	ret = ipq_nand_init(layout, QCOM_NAND_QPIC);
-#endif
+	ret = ipq_nand_init(layout);
 	if (ret < 0)
 		return CMD_RET_FAILURE;
 

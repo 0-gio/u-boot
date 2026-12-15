@@ -206,49 +206,14 @@ int spi_flash_cmd_wait_ready(struct spi_flash *flash, unsigned long timeout)
 		CMD_READ_STATUS, STATUS_WIP);
 }
 
-int spi_nand_flash_cmd_poll_bit(struct spi_flash *flash, unsigned long timeout,
-                           u8 cmd, u8 poll_bit, u8 *status)
+int spi_flash_cmd_erase(struct spi_flash *flash, u8 erase_cmd,
+			u32 offset, size_t len)
 {
-	struct spi_slave *spi = flash->spi;
-	unsigned long timebase;
-	u8 cmd_buf[2];
-
-	cmd_buf[0] = 0x0F;
-	cmd_buf[1] = cmd;
-
-	timebase = get_timer(0);
-	do {
-		WATCHDOG_RESET();
-
-		spi_flash_cmd_read(spi, cmd_buf, 2, status, 1);
-		if ((*status & poll_bit) == 0)
-			break;
-
-	} while (get_timer(timebase) < timeout);
-
-	if ((*status & poll_bit) == 0)
-		return 0;
-
-	/* Timed out */
-	debug("SF: time out!\n");
-	return -1;
-}
-
-int spi_nand_flash_cmd_wait_ready(struct spi_flash *flash, u8 status_bit, u8 *status,
-                                  unsigned long timeout)
-{
-	return spi_nand_flash_cmd_poll_bit(flash, timeout,
-					   0xC0, status_bit, status);
-}
-
-
-static int spi_flash_cmd_erase_block_or_sector(struct spi_flash *flash, u8 erase_cmd,
-					u32 erase_size, u32 offset, size_t len)
-{
-	u32 start, end;
+	u32 start, end, erase_size;
 	int ret;
 	u8 cmd[5];
 
+	erase_size = flash->sector_size;
 	if (offset % erase_size || len % erase_size) {
 		debug("SF: Erase offset/length not multiple of erase size\n");
 		return -1;
@@ -289,22 +254,6 @@ static int spi_flash_cmd_erase_block_or_sector(struct spi_flash *flash, u8 erase
  out:
 	spi_release_bus(flash->spi);
 	return ret;
-}
-
-/* Block Erase */
-int spi_flash_cmd_erase_block(struct spi_flash *flash, u8 erase_cmd,
-			u32 offset, size_t len)
-{
-	return spi_flash_cmd_erase_block_or_sector(flash, erase_cmd, flash->block_size,
-			offset, len);
-}
-
-/* Sector Erase */
-int spi_flash_cmd_erase(struct spi_flash *flash, u8 erase_cmd,
-			u32 offset, size_t len)
-{
-	return spi_flash_cmd_erase_block_or_sector(flash, erase_cmd, flash->sector_size,
-			offset, len);
 }
 
 int spi_flash_cmd_berase(struct spi_flash *flash, u8 erase_cmd)
@@ -382,9 +331,6 @@ static const struct {
 #ifdef CONFIG_SPI_FLASH_WINBOND
 	{ 0, 0xef, spi_flash_probe_winbond, },
 #endif
-#ifdef CONFIG_SPI_FLASH_GIGA
-	{ 0, 0xc8, spi_flash_probe_giga, },
-#endif
 #ifdef CONFIG_SPI_FRAM_RAMTRON
 	{ 6, 0xc2, spi_fram_probe_ramtron, },
 # undef IDCODE_CONT_LEN
@@ -397,22 +343,8 @@ static const struct {
 #ifdef CONFIG_SPI_FRAM_RAMTRON_NON_JEDEC
 	{ 0, 0xff, spi_fram_probe_ramtron, },
 #endif
-#ifdef CONFIG_SPI_NAND_GIGA
-	{ 0, 0xc8, spi_nand_flash_probe, },
-#endif
-#ifdef CONFIG_SPI_NAND_ATO
-	{ 0, 0xff, spi_nand_flash_probe, },
-#endif
-#ifdef CONFIG_SPI_NAND_MACRONIX
-	{ 0, 0x00, spi_nand_flash_probe, },
-#endif
-#ifdef CONFIG_SPI_NAND_WINBOND
-	{ 0, 0x00, spi_nand_flash_probe, },
-#endif
 };
 #define IDCODE_LEN (IDCODE_CONT_LEN + IDCODE_PART_LEN)
-#define MFID_ATO	0x9b
-#define MFID_MACRONIX   0xc2
 
 struct spi_flash *spi_flash_probe(unsigned int bus, unsigned int cs,
 		unsigned int max_hz, unsigned int spi_mode)
@@ -458,12 +390,6 @@ struct spi_flash *spi_flash_probe(unsigned int bus, unsigned int cs,
 			if (flash)
 				break;
 		}
-
-#ifdef CONFIG_SPI_NOR_GENERIC
-	if (!flash)
-		/* We did not find a match, do generic probe */
-		flash = spi_nor_probe_generic(spi, idp);
-#endif
 
 	if (!flash) {
 		printf("SF: Unsupported manufacturer %02x\n", *idp);

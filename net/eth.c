@@ -26,7 +26,6 @@
 #include <net.h>
 #include <miiphy.h>
 #include <phy.h>
-DECLARE_GLOBAL_DATA_PTR;
 
 void eth_parse_enetaddr(const char *addr, uchar *enetaddr)
 {
@@ -117,13 +116,6 @@ static struct eth_device *eth_devices, *eth_current;
 
 struct eth_device *eth_get_dev(void)
 {
-#ifdef CONFIG_IPQ_ETH_INIT_DEFER
-	if (eth_current == NULL) {
-		eth_initialize(gd->bd);
-		/* Wait 3s for link to settle down */
-		mdelay(3000);
-	}
-#endif
 	return eth_current;
 }
 
@@ -279,7 +271,7 @@ static void eth_env_init(bd_t *bis)
 {
 	const char *s;
 
-	if (BootFile[0] == '\0' && (s = getenv("bootfile")) != NULL)
+	if ((s = getenv("bootfile")) != NULL)
 		copy_filename(BootFile, s, sizeof(BootFile));
 }
 
@@ -399,13 +391,6 @@ u32 ether_crc(size_t len, unsigned char const *p)
 int eth_init(bd_t *bis)
 {
 	struct eth_device *old_current, *dev;
-#if defined(ASUS_PRODUCT)
-	char *preferred_nic = getenv("preferred_nic");
-
-	if (!preferred_nic)
-		preferred_nic = "eth0";
-	printf("preferred nic: %s\n", preferred_nic);
-#endif
 
 	if (!eth_current) {
 		puts("No ethernet found.\n");
@@ -427,20 +412,12 @@ int eth_init(bd_t *bis)
 	old_current = eth_current;
 	do {
 		debug("Trying %s\n", eth_current->name);
-#if defined(ASUS_PRODUCT)
-		    if (!strcmp(preferred_nic, eth_current->name)) {
-			eth_current->init(eth_current, bis);
-			eth_current->state = ETH_STATE_ACTIVE;
 
-			return 0;
-		}
-#else
 		if (eth_current->init(eth_current, bis) >= 0) {
 			eth_current->state = ETH_STATE_ACTIVE;
 
 			return 0;
 		}
-#endif
 		debug("FAIL\n");
 
 		eth_try_another(0);
@@ -555,17 +532,11 @@ void eth_set_current(void)
 	static int  env_changed_id;
 	struct eth_device *old_current;
 	int	env_id;
-#if defined(ASUS_PRODUCT)
-	char *preferred_nic = getenv("preferred_nic");
-#endif
 
 	if (!eth_current)	/* XXX no current */
 		return;
 
 	env_id = get_env_id();
-#if defined(ASUS_PRODUCT)
-	act = preferred_nic? preferred_nic:"eth0";
-#endif
 	if ((act == NULL) || (env_changed_id != env_id)) {
 		act = getenv("ethact");
 		env_changed_id = env_id;

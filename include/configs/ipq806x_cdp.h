@@ -14,10 +14,6 @@
 #ifndef _IPQCDP_H
 #define _IPQCDP_H
 
-#if defined(ASUS_PRODUCT)
-#define CONFIG_ASUS_PRODUCT
-#endif
-
 /*
  * Disabled for actual chip.
  * #define CONFIG_RUMI
@@ -37,14 +33,12 @@
 #endif
 #endif /* !DO_DEPS_ONLY */
 
-#define CONFIG_IPQ806X
 #define CONFIG_BOARD_EARLY_INIT_F
 
 #define CONFIG_SYS_NO_FLASH
 #define CONFIG_SYS_CACHELINE_SIZE   64
 #define CONFIG_IPQ806X_ENV
 
-#define CONFIG_IPQ806X_USB
 #ifdef CONFIG_IPQ806X_USB
 #define CONFIG_USB_XHCI
 #define CONFIG_CMD_USB
@@ -52,9 +46,10 @@
 #define CONFIG_USB_STORAGE
 #define CONFIG_SYS_USB_XHCI_MAX_ROOT_PORTS 2
 #define CONFIG_USB_MAX_CONTROLLER_COUNT 2
+#define BOOL_WAS_DEFINED
 #endif
 
-#define CONFIG_QCOM_UART
+#define CONFIG_IPQ806X_UART
 #undef CONFIG_CMD_FLASH
 #undef CONFIG_CMD_FPGA		        /* FPGA configuration support */
 #undef CONFIG_CMD_IMI
@@ -75,12 +70,8 @@
 #define CONFIG_MSM_PCOMM
 #define CONFIG_ARCH_CPU_INIT
 
-#if !defined(CONFIG_ASUS_PRODUCT)
-#define CONFIG_UART_GSBI4
-#define CONFIG_SWITCH_QCA8337
 #define CONFIG_ENV_SIZE_MAX             (256 << 10) /* 256 KB */
 #define CONFIG_SYS_MALLOC_LEN           (CONFIG_ENV_SIZE_MAX + (256 << 10))
-#endif
 
 /*
  * Size of malloc() pool
@@ -97,11 +88,8 @@
  */
 #define CONFIG_IPQ_APPSBL_DLOAD
 
-#if !defined(CONFIG_ASUS_PRODUCT)
 #define CONFIG_IPQ_ATAG_PART_LIST
-#endif
 #define IPQ_ROOT_FS_PART_NAME		"rootfs"
-#define IPQ_ROOT_FS_ALT_PART_NAME	IPQ_ROOT_FS_PART_NAME "_1"
 
 /* allow to overwrite serial and ethaddr */
 #define CONFIG_ENV_OVERWRITE
@@ -122,9 +110,7 @@
 #define CONFIG_SYS_TEXT_BASE            0x41200000
 #define CONFIG_SYS_SDRAM_SIZE           0x10000000
 #define CONFIG_MAX_RAM_BANK_SIZE        CONFIG_SYS_SDRAM_SIZE
-#if !defined(CONFIG_ASUS_PRODUCT)
 #define CONFIG_SYS_LOAD_ADDR            (CONFIG_SYS_SDRAM_BASE + (64 << 20))
-#endif
 
 /*
  * I2C Configs
@@ -143,13 +129,9 @@
 #define CONFIG_CMD_PCI
 #define CONFIG_PCI_SCAN_SHOW
 #endif
-
-#if !defined(CONFIG_ASUS_PRODUCT)
 #define CONFIG_IPQ_MMC
-#endif
 
 #ifdef CONFIG_IPQ_MMC
-#define CONFIG_QCA_MMC
 #define CONFIG_CMD_MMC
 #define CONFIG_MMC
 #define CONFIG_EFI_PARTITION
@@ -306,9 +288,7 @@ typedef struct {
 #define CONFIG_ENV_SECT_SIZE            flash_block_size
 #define CONFIG_ENV_SPI_BUS              flash_index
 #define CONFIG_ENV_RANGE		board_env_range
-#if !defined(CONFIG_ASUS_PRODUCT)
 #define CONFIG_ENV_SIZE                 CONFIG_ENV_RANGE
-#endif
 #else
 
 #error "Unsupported env. type, should be NAND (even for SPI Flash)."
@@ -317,9 +297,7 @@ typedef struct {
 
 /* NSS firmware loaded using bootm */
 #define CONFIG_IPQ_FIRMWARE
-#if !defined(CONFIG_ASUS_PRODUCT)
 #define CONFIG_BOOTCOMMAND  "bootipq"
-#endif
 #define CONFIG_BOOTARGS "console=ttyHSL1,115200n8"
 
 #define CONFIG_CMD_ECHO
@@ -336,13 +314,8 @@ typedef struct {
 #define CONFIG_CMD_BOOTZ
 
 #define CONFIG_IPQ_SNPS_GMAC
-#define CONFIG_IPQ_MDIO
-#define CONFIG_MII
-#define CONFIG_CMD_MII
-
 
 #define CONFIG_IPQ_SWITCH_ATHRS17
-#define CONFIG_IPQ_SWITCH_QCA8511
 
 /* Add MBN header to U-Boot */
 #define CONFIG_MBN_HEADER
@@ -362,10 +335,6 @@ typedef struct {
  * size is configured to 64 */
 #define CONFIG_SYS_CACHELINE_SIZE  64
 /*#define CONFIG_SYS_DCACHE_OFF*/
-
-/* Enabling this flag will report any L2 errors.
- * By default we are disabling it */
-/*#define CONFIG_IPQ_REPORT_L2ERR*/
 
 #endif /* _IPQCDP_H */
 

@@ -130,10 +130,6 @@ const uchar default_environment[] = {
 #ifdef	CONFIG_EXTRA_ENV_SETTINGS
 	CONFIG_EXTRA_ENV_SETTINGS
 #endif
-#if defined(ASUS_PRODUCT) && defined(CONFIG_UBI_SUPPORT)
-	"mtdids="	MTDIDS				"\0"
-	"mtdparts="	MTDPARTS			"\0"
-#endif
 	"\0"
 };
 

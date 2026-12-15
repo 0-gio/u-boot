@@ -62,10 +62,6 @@
 #include <linux/lzo.h>
 #endif /* CONFIG_LZO */
 
-#ifdef crc32
-#undef crc32
-#endif
-
 DECLARE_GLOBAL_DATA_PTR;
 
 #ifndef CONFIG_SYS_BOOTM_LEN
@@ -194,19 +190,13 @@ static void boot_start_lmb(bootm_headers_t *images)
 static inline void boot_start_lmb(bootm_headers_t *images) { }
 #endif
 
-#if defined(ASUS_PRODUCT)
-int bootm_start(cmd_tbl_t *cmdtp, int flag, int argc, char * const argv[])
-#else
 static int bootm_start(cmd_tbl_t *cmdtp, int flag, int argc, char * const argv[])
-#endif
 {
 	void		*os_hdr;
 	int		ret;
 
-#if !defined(ASUS_PRODUCT)
 	memset((void *)&images, 0, sizeof(images));
 	images.verify = getenv_yesno("verify");
-#endif
 
 	boot_start_lmb(&images);
 
@@ -222,7 +212,6 @@ static int bootm_start(cmd_tbl_t *cmdtp, int flag, int argc, char * const argv[]
 
 	/* get image parameters */
 	switch (genimg_get_format(os_hdr)) {
-//#ifndef CONFIG_UBI_SUPPORT // we don't support legacy format for nand flash solution
 	case IMAGE_FORMAT_LEGACY:
 		images.os.type = image_get_type(os_hdr);
 		images.os.comp = image_get_comp(os_hdr);
@@ -231,7 +220,6 @@ static int bootm_start(cmd_tbl_t *cmdtp, int flag, int argc, char * const argv[]
 		images.os.end = image_get_image_end(os_hdr);
 		images.os.load = image_get_load(os_hdr);
 		break;
-//#endif
 #if defined(CONFIG_FIT)
 	case IMAGE_FORMAT_FIT:
 		if (fit_image_get_type(images.fit_hdr_os,
@@ -624,31 +612,8 @@ int do_bootm(cmd_tbl_t *cmdtp, int flag, int argc, char * const argv[])
 			return do_bootm_subcommand(cmdtp, flag, argc, argv);
 	}
 
-	if (bootm_start(cmdtp, flag, argc, argv)) {
-#if defined(ASUS_PRODUCT) && defined(CONFIG_DUAL_TRX)
-		char buf2[30];
-		char *new_argv[2]={NULL, buf2};
-		sprintf(buf2, "0x%X#config@1", CFG_KERN2_ADDR);
-		if (bootm_start(cmdtp, flag, 2, new_argv))
-			return 1;
-		/* copy linux2 to linux1 */
-		printf("Copy firmware from %x to %x, length %x\n", CFG_KERN2_ADDR, CFG_KERN_ADDR, images.fit_total_len);
-		ra_flash_erase_write(images.os.start, CFG_KERN_ADDR, images.fit_total_len, 0);
-#else
+	if (bootm_start(cmdtp, flag, argc, argv))
 		return 1;
-#endif
-	}
-#if defined(ASUS_PRODUCT) && defined(CONFIG_DUAL_TRX)
-	else {
-		/* check linux2 & copy linux1 to linux2 if neccessary */
-		ulong img_len;
-		img_len=asus_get_fitimg_size(CFG_KERN2_ADDR);
-		if ((!img_len) || (img_len != images.fit_total_len)) {
-			printf("Copy firmware from %x to %x, length %x\n", CFG_KERN_ADDR, CFG_KERN2_ADDR, images.fit_total_len);
-			ra_flash_erase_write(images.os.start, CFG_KERN2_ADDR, images.fit_total_len, 0);
-		}
-	}
-#endif
 
 	/*
 	 * We have reached the point of no return: we are going to
@@ -726,13 +691,6 @@ int do_bootm(cmd_tbl_t *cmdtp, int flag, int argc, char * const argv[])
 		return 1;
 	}
 
-#ifdef CONFIG_IPQ806X_PCI
-	board_pci_deinit();
-#endif /* CONFIG_IPQ806X_PCI */
-#ifdef CONFIG_IPQ_MMC
-	board_mmc_deinit();
-#endif
-
 	arch_preboot_os();
 
 	boot_fn(0, argc, argv, &images);
@@ -754,19 +712,6 @@ int bootm_maybe_autostart(cmd_tbl_t *cmdtp, const char *cmd)
 		char *local_args[2];
 		local_args[0] = (char *)cmd;
 		local_args[1] = NULL;
-
-#if defined(ASUS_PRODUCT)
-		if(modifies) {
-			setenv("autostart", "no");
-			setenv ("bootfile", BootFile);
-			debug("save bootfile= %s\n", getenv("bootfile"));
-
-#ifdef CONFIG_CMD_SAVEENV
-		saveenv();
-#endif
-#endif	/* ASUS_PRODUCT */
-		}
-
 		printf("Automatic boot of image at addr 0x%08lX ...\n", load_addr);
 		return do_bootm(cmdtp, 0, 1, local_args);
 	}
@@ -815,10 +760,6 @@ static image_header_t *image_get_kernel(ulong img_addr, int verify)
 		}
 		puts("OK\n");
 	}
-#if defined(ASUS_PRODUCT)
-	images.lastAddr = img_addr;
-	images.lastLen = image_get_data_size(hdr);
-#endif
 	bootstage_mark(BOOTSTAGE_ID_CHECK_ARCH);
 
 #ifndef CONFIG_IPQ_FIRMWARE
@@ -934,10 +875,6 @@ static void *boot_get_kernel(cmd_tbl_t *cmdtp, int flag, int argc,
 
 	/* check image type, for FIT images get FIT kernel node */
 	*os_data = *os_len = 0;
-#if defined(ASUS_PRODUCT)
-	if (!img_addr)
-		return NULL;	/* *os_len must be zero. */
-#endif
 	switch (genimg_get_format((void *)img_addr)) {
 	case IMAGE_FORMAT_LEGACY:
 #ifndef CONFIG_IPQ_FIRMWARE

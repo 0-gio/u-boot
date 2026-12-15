@@ -512,11 +512,9 @@ char *getenv(const char *name)
 
 		return ep ? ep->data : NULL;
 	} else {
-#if !defined(ASUS_PRODUCT)
 #ifdef CONFIG_ENV_SIZE_MAX
 		/* for first time set maximum */
 		CONFIG_ENV_SIZE = CONFIG_ENV_SIZE_MAX;
-#endif
 #endif
 	}
 

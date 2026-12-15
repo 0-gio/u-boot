@@ -36,19 +36,8 @@
 #include <asm/bootm.h>
 #include <jffs2/load_kernel.h>
 #include <nand.h>
-#include <asm/arch-ipq806x/smem.h>
-
-#if defined(ASUS_PRODUCT)
-#include <flash_wrapper.h>
-
-#define ROOT_MTD_DEV	"root=/dev/mtdblock4"
-#endif	/* ASUS_PRODUCT */
 
 DECLARE_GLOBAL_DATA_PTR;
-
-#ifdef crc32
-#undef crc32
-#endif
 
 #if defined(CONFIG_SETUP_MEMORY_TAGS) || \
 	defined(CONFIG_CMDLINE_TAG) || \
@@ -156,112 +145,11 @@ static void setup_memory_tags(bd_t *bd)
 }
 #endif
 
-#if defined(ASUS_PRODUCT)
-static void asus_boot_args(int offset)
-{
-	char *p;
-	char commandline_buf[256];
-	char *commandline = getenv("bootargs");
-
-	sprintf(commandline_buf, "root_rfs=0x%08x ", offset);
-
-	if (commandline) {
-		/* eat leading white space */
-		for (p = commandline; *p == ' '; p++);
-
-		strcat(commandline_buf, p);
-		strcat(commandline_buf, " ");
-	}
-
-	p = commandline_buf;
-
-	strcat(p, "flash_type="CONFIG_FLASH_TYPE" ");
-#if 0
-	if (!strstr(p, "console="))
-		strcat(p, "console=ttyHSL1,115200n8 ");
-	if (!strstr(p, "rootfstype="))
-		strcat(p, "rootfstype=squashfs ");
-#endif
-
-#if defined(ASUS_PRODUCT)
-	if (offset) { // ASUS firmware
-		if (strcmp(CONFIG_FLASH_TYPE,"nor")==0) {
-			strcat(p, ROOT_MTD_DEV);
-			strcat(p, " ");
-		} else {
-			//strcat(p, "ubi.mtd=UBI_DEV root=mtd:ubi_rootfs ");
-			strcat(p, "ubi.mtd=UBI_DEV ");
-		}
-	}
-#endif
-#if defined(VZWAC1300)
-	strcat(p, "mid=Hydra ");
-#endif
-
-	setenv("bootargs", p);
-}
-#endif
-
 #ifdef CONFIG_CMDLINE_TAG
 static void setup_commandline_tag(bd_t *bd, char *commandline)
 {
 	char *p;
 
-#if defined(ASUS_PRODUCT) // 40xx doesn't use CMDLINE_TAG
-#if defined(CONFIG_DUAL_TRX)
-	int seq = 4, shift = 0;
-	char mtdblock[] = "root=/dev/mtdblockXXYYYYYY";
-	const char *name = "linux";
-#endif
-
-	char commandline_buf[256];
-
-	p = commandline_buf;
-	commandline_buf[0] = '\0';
-	if (commandline) {
-		strcpy(p, commandline);
-		strcat(p, " ");
-	}
-
-	if (!strstr(p, "console="))
-		strcat(p, "console=ttyHSL1,115200n8 ");
-	if (!strstr(p, "rootfstype="))
-		strcat(p, "rootfstype=squashfs ");
-
-	if (images.root_id < 0 || images.root_id > 2)
-		images.root_id = 0;
-
-	switch (images.root_id) {
-	case 2:	/* RAM disk */
-		strcat(p, "root=/dev/ram ");
-		break;
-	case 1:	/* linux2 */
-		/* fall throuth */
-	default:
-#if defined(CONFIG_DUAL_TRX)
-		if (images.root_id == 1) {
-			name = "linux2";
-			shift = 1;
-		}
-
-		seq = get_ubi_volume_idseq_by_addr(name);
-		if (seq <= 0) {
-			seq = 4;
-			if (images.root_id == 1)
-				seq++;
-		}
-
-		printf("volume %s seq: %d\n", name, seq);
-		sprintf(mtdblock, "root=/dev/mtdblock%d", seq + shift + 2);
-		strcat(p, mtdblock);
-		strcat(p, " ");
-#else
-		strcat(p, ROOT_MTD_DEV);
-		strcat(p, " ");
-#endif
-	}
-
-#else
 	if (!commandline)
 		return;
 
@@ -273,14 +161,12 @@ static void setup_commandline_tag(bd_t *bd, char *commandline)
 	 */
 	if (*p == '\0')
 		return;
-#endif	/* ASUS_PRODUCT */
 
 	params->hdr.tag = ATAG_CMDLINE;
 	params->hdr.size =
 		(sizeof (struct tag_header) + strlen (p) + 1 + 4) >> 2;
 
-	strlcpy (params->u.cmdline.cmdline, p,
-				sizeof(params->u.cmdline.cmdline);
+	strcpy (params->u.cmdline.cmdline, p);
 
 	params = tag_next (params);
 }
@@ -360,17 +246,11 @@ static int create_fdt(bootm_headers_t *images)
 
 	boot_fdt_add_mem_rsv_regions(lmb, *of_flat_tree);
 
-#if defined(ASUS_PRODUCT)
-	if (images->fit_rfs_offset == 0) { // if there is no squash rootfs image offset, take it as original ramdisk
-#endif
 	rd_len = images->rd_end - images->rd_start;
 	ret = boot_ramdisk_high(lmb, images->rd_start, rd_len,
 			initrd_start, initrd_end);
 	if (ret)
 		return ret;
-#if defined(ASUS_PRODUCT)
-	}
-#endif
 
 	ret = boot_relocate_fdt(lmb, of_flat_tree, &of_size);
 	if (ret)
@@ -404,40 +284,13 @@ void setup_ipq_partition_tag(struct tag **in_params)
 	if (!rootfs_part_avail) {
 		printf("Setting up atags for msm partition: "
 				IPQ_ROOT_FS_PART_NAME "\n");
-		strlcpy(ptn->name, IPQ_ROOT_FS_PART_NAME, sizeof(ptn->name));
-		if (ipq_smem_bootconfig_info.magic == _SMEM_DUAL_BOOTINFO_MAGIC) {
-			/* When active 0 rootfs is at @0 offset */
-			if (get_rootfs_active_partition() == 0)
-				ptn->offset = 0;
-			else
-			/* When active 1 rootfs is at @0x4000000 offset */
-				ptn->offset = IPQ_NAND_ROOTFS_SIZE /
-						nand_info[CONFIG_IPQ_NAND_NAND_INFO_IDX].erasesize;
-		} else {
-			ptn->offset = 0;
-		}
-		ptn->size = IPQ_NAND_ROOTFS_SIZE /
+		strncpy(ptn->name, IPQ_ROOT_FS_PART_NAME, sizeof(ptn->name));
+		ptn->offset = 0;
+		ptn->size = (64 << 20) /
 			nand_info[CONFIG_IPQ_NAND_NAND_INFO_IDX].erasesize;
 		ptn->flags = 0;
 		ptn ++;
 		nr_parts ++;
-
-		if (ipq_smem_bootconfig_info.magic == _SMEM_DUAL_BOOTINFO_MAGIC) {
-			strlcpy(ptn->name, IPQ_ROOT_FS_ALT_PART_NAME, sizeof(ptn->name));
-
-			/* When active is 0 rootfs_1 will be @0x4000000 offset */
-			if (get_rootfs_active_partition() == 0)
-				ptn->offset = IPQ_NAND_ROOTFS_SIZE /
-						nand_info[CONFIG_IPQ_NAND_NAND_INFO_IDX].erasesize;
-			else
-			/* When active is 1 rootfs_1 will be @0 offset */
-				ptn->offset = 0;
-			ptn->size = IPQ_NAND_ROOTFS_SIZE /
-					nand_info[CONFIG_IPQ_NAND_NAND_INFO_IDX].erasesize;
-			ptn->flags = 0;
-			ptn ++;
-			nr_parts ++;
-		}
 	}
 
 	run_command("mtd", 0);
@@ -453,7 +306,7 @@ void setup_ipq_partition_tag(struct tag **in_params)
 				continue;
 
 			printf("Setting up atags for msm partition: %s\n", part->name);
-			strlcpy(ptn->name, part->name, sizeof(ptn->name));
+			strncpy(ptn->name, part->name, sizeof(ptn->name));
 			ptn->offset = part->offset / bs;
 			ptn->size = part->size / bs;
 			ptn->flags = part->mask_flags;
@@ -483,9 +336,6 @@ static void boot_prep_linux(bootm_headers_t *images)
 
 #ifdef CONFIG_OF_LIBFDT
 	if (images->ft_len) {
-#if defined(ASUS_PRODUCT)
-		asus_boot_args(images->fit_rfs_offset);
-#endif
 		debug("using: FDT\n");
 		if (create_fdt(images)) {
 			printf("FDT creation failed! hanging...");

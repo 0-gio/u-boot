@@ -57,13 +57,6 @@ export	HOSTARCH HOSTOS SHELL
 VENDOR=
 
 #########################################################################
-# QSDK 1.3 ES3
-export HOSTCC=arm-openwrt-linux-uclibcgnueabi-gcc
-export HOSTSTRIP=true
-export CROSS_COMPILE=arm-openwrt-linux-uclibcgnueabi-
-export STAGING_DIR=`which arm-openwrt-linux-uclibcgnueabi-gcc|sed -e "s,/bin/arm-openwrt-linuxuclibcgnueabi--gcc,,"`
-
-#########################################################################
 # Allow for silent builds
 ifeq (,$(findstring s,$(MAKEFLAGS)))
 XECHO = echo
@@ -147,7 +140,7 @@ unexport CDPATH
 # The "examples" conditionally depend on U-Boot (say, when USE_PRIVATE_LIBGCC
 # is "yes"), so compile examples after U-Boot is compiled.
 SUBDIR_TOOLS = tools
-#SUBDIR_EXAMPLES = examples/standalone examples/api
+SUBDIR_EXAMPLES = examples/standalone examples/api
 SUBDIRS = $(SUBDIR_TOOLS)
 
 .PHONY : $(SUBDIRS) $(VERSION_FILE) $(TIMESTAMP_FILE)
@@ -389,8 +382,6 @@ ONENAND_BIN ?= $(obj)onenand_ipl/onenand-ipl-2k.bin
 ALL-$(CONFIG_SPL) += $(obj)spl/u-boot-spl.bin
 ALL-$(CONFIG_OF_SEPARATE) += $(obj)u-boot.dtb $(obj)u-boot-dtb.bin
 ALL-$(CONFIG_MBN_HEADER) += $(obj)u-boot.mbn
-ALL-$(CONFIG_BLS_FIT_IMAGE) += $(obj)u-boot_$(shell echo $(CONFIG_FLASH_TYPE)).img
-ALL-$(CONFIG_ASUS_PRODUCT) += $(obj)u-boot_$(shell echo $(CONFIG_FLASH_TYPE)).trx
 
 all:		$(ALL-y) $(SUBDIR_EXAMPLES)
 
@@ -431,25 +422,6 @@ $(obj)u-boot.img:	$(obj)u-boot.bin
 		-n $(shell sed -n -e 's/.*U_BOOT_VERSION//p' $(VERSION_FILE) | \
 			sed -e 's/"[	 ]*$$/ for $(BOARD) board"/') \
 		-d $< $@
-
-$(obj)u-boot.elf:	$(obj)u-boot
-		@cp -f $< $@
-		@sstrip $@
-
-ifneq "$(CONFIG_MODEL_SUB)" ""
-PACK_MODEL_NAME = $(CONFIG_MODEL_SUB)
-else
-PACK_MODEL_NAME = $(CONFIG_MODEL)
-endif
-
-$(obj)u-boot_%.img:	$(obj)u-boot.elf
-		python tools/pack.py -t $* -B -F boardconfig -o ../$@ tools/$(shell echo $(PACK_MODEL_NAME))$(shell echo $(CONFIG_RAM_SIZE))
-
-$(obj)u-boot_%.trx: $(obj)u-boot_%.img
-		$(obj)tools/mkimage -A $(ARCH) -T firmware -C none \
-		-O u-boot -a $(CONFIG_SYS_TEXT_BASE) -e 0 \
-		-n "U-Boot image" -d $< $@ && \
-		$(obj)tools/addmg -f $(shell printf "%d" $(CONFIG_MAX_BL_BINARY_SIZE)) -d $@
 
 $(obj)u-boot.imx:       $(obj)u-boot.bin
 		$(obj)tools/mkimage -n  $(CONFIG_IMX_CONFIG) -T imximage \
@@ -589,9 +561,8 @@ checkstack:
 			`$(FIND) $(obj) -name u-boot-spl -print` | \
 			perl $(src)tools/checkstack.pl $(ARCH)
 
-.PHONY : tags ctags etags cscope
 tags ctags:
-		ctags -w -o $(obj)$@ `$(FIND) $(FINDFLAGS) $(TAG_SUBDIRS) \
+		ctags -w -o $(obj)ctags `$(FIND) $(FINDFLAGS) $(TAG_SUBDIRS) \
 						-name '*.[chS]' -print`
 
 etags:
@@ -670,7 +641,7 @@ all $(obj)u-boot.hex $(obj)u-boot.srec $(obj)u-boot.bin \
 $(obj)u-boot.img $(obj)u-boot.dis $(obj)u-boot \
 $(filter-out tools,$(SUBDIRS)) \
 updater depend dep tags ctags etags cscope $(obj)System.map:
-	@echo "System not configured - see README, README.ASUS" >&2
+	@echo "System not configured - see README" >&2
 	@ exit 1
 
 tools: $(VERSION_FILE) $(TIMESTAMP_FILE)
@@ -679,7 +650,7 @@ endif	# config.mk
 
 $(VERSION_FILE):
 		@mkdir -p $(dir $(VERSION_FILE))
-		@( localvers='$(shell $(TOPDIR)/tools/setlocalversion $(TOPDIR)/../../..)' ; \
+		@( localvers='$(shell $(TOPDIR)/tools/setlocalversion $(TOPDIR))' ; \
 		   printf '#define PLAIN_VERSION "%s%s"\n' \
 			"$(U_BOOT_VERSION)" "$${localvers}" ; \
 		   printf '#define U_BOOT_VERSION "U-Boot %s%s"\n' \
@@ -814,8 +785,8 @@ tidy:	clean
 	@find $(OBJTREE) -type f \( -name '*.depend*' \) -print | xargs rm -f
 
 clobber:	tidy
-	@find $(OBJTREE) \( -name '*partition.bin' -o -name "smem.bin" \) -prune -o \
-		-type f \( -name '*.srec' -o -name '*.bin' -o -name u-boot.img \) \
+	@find $(OBJTREE) -type f \( -name '*.srec' \
+		-o -name '*.bin' -o -name u-boot.img \) \
 		-print0 | xargs -0 rm -f
 	@rm -f $(OBJS) $(obj)*.bak $(obj)ctags $(obj)etags $(obj)TAGS \
 		$(obj)cscope.* $(obj)*.*~

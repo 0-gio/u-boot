@@ -513,26 +513,6 @@ int do_load_serial_bin (cmd_tbl_t *cmdtp, int flag, int argc, char * const argv[
 		}
 	}
 
-#if defined(ASUS_PRODUCT)
-	if (argc == 4) {		//run in sdram
-	/* Loading ok, check if we should attempt an auto-start */
-		if (((s = getenv("autostart")) != NULL) && !strcmp(s, "yes")) {
-			char *local_args[2];
-			local_args[0] = argv[0];
-			local_args[1] = NULL;
-
-			setenv("autostart", "no");
-			s = getenv("bootfile");
-			printf("save bootfile= %s\n", s);
-			saveenv();
-
-			printf("Automatic boot of image at addr 0x%08lX ...\n", load_addr);
-			rcode = do_bootm(cmdtp, 0, 1, local_args);
-
-		}
-	}
-#endif	/* !ASUS_PRODUCT */
-
 	return rcode;
 }
 

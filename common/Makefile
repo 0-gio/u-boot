@@ -22,7 +22,6 @@
 #
 
 include $(TOPDIR)/config.mk
-include $(OBJTREE)/include/autoconf.mk
 
 LIB	= $(obj)libcommon.o
 
@@ -185,8 +184,6 @@ COBJS-$(CONFIG_MODEM_SUPPORT) += modem.o
 COBJS-$(CONFIG_UPDATE_TFTP) += update.o
 COBJS-$(CONFIG_USB_KEYBOARD) += usb_kbd.o
 endif
-
-COBJS-$(CONFIG_ASUS_PRODUCT) += cmd_tftpServer.o replace.o gpio.o
 
 ifdef CONFIG_SPL_BUILD
 COBJS-$(CONFIG_SPL_YMODEM_SUPPORT) += xyzModem.o

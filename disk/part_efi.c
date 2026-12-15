@@ -113,13 +113,6 @@ static char *print_efiname(gpt_entry *pte)
 	return name;
 }
 
-/**
- * find_part_efi() - Returns partition number for corresponding
- * partition name
- *
- * returns > 0 (partition number) if partition is valid,  -1 on error.
- */
-
 int find_part_efi(block_dev_desc_t * dev_desc, char *name, disk_partition_t * info)
 {
 	ALLOC_CACHE_ALIGN_BUFFER(gpt_header, gpt_head, 1);
@@ -135,13 +128,8 @@ int find_part_efi(block_dev_desc_t * dev_desc, char *name, disk_partition_t * in
 	/* This function validates AND fills in the GPT header and PTE */
 	if (is_gpt_valid(dev_desc, GPT_PRIMARY_PARTITION_TABLE_LBA,
 			gpt_head, &gpt_pte) != 1) {
-		printf("%s: *** ERROR: Invalid Primary GPT ***\n", __func__);
-		if (is_gpt_valid(dev_desc, (dev_desc->lba - 1),
-					gpt_head, &gpt_pte) != 1) {
-			printf("%s: *** ERROR: Invalid Backup GPT ***\n",
-				__func__);
-			return -1;
-		}
+		printf("%s: *** ERROR: Invalid GPT ***\n", __func__);
+		return -1;
 	}
 	for (i = 0; i < le32_to_int(gpt_head->num_partition_entries); i++) {
 
@@ -153,9 +141,9 @@ int find_part_efi(block_dev_desc_t * dev_desc, char *name, disk_partition_t * in
 			info->size = ((ulong)le64_to_int(gpt_pte[i].ending_lba) + 1) - info->start;
 			info->blksz = GPT_BLOCK_SIZE;
 
-			snprintf((char *)info->name, sizeof(info->name), "%s",
+			sprintf((char *)info->name, "%s",
 					print_efiname(&gpt_pte[i]));
-			snprintf((char *)info->type, sizeof(info->type), "U-Boot");
+			sprintf((char *)info->type, "U-Boot");
 			pos = i + 1;
 		}
 	}
@@ -182,13 +170,8 @@ void print_part_efi(block_dev_desc_t * dev_desc)
 	/* This function validates AND fills in the GPT header and PTE */
 	if (is_gpt_valid(dev_desc, GPT_PRIMARY_PARTITION_TABLE_LBA,
 			 gpt_head, &gpt_pte) != 1) {
-		printf("%s: *** ERROR: Invalid Primary GPT ***\n", __func__);
-		if (is_gpt_valid(dev_desc, (dev_desc->lba - 1),
-					gpt_head, &gpt_pte) != 1) {
-			printf("%s: *** ERROR: Invalid Backup GPT ***\n",
-				__func__);
-			return;
-		}
+		printf("%s: *** ERROR: Invalid GPT ***\n", __func__);
+		return;
 	}
 
 	debug("%s: gpt-entry at %p\n", __func__, gpt_pte);
@@ -226,13 +209,8 @@ int get_partition_info_efi(block_dev_desc_t * dev_desc, int part,
 	/* This function validates AND fills in the GPT header and PTE */
 	if (is_gpt_valid(dev_desc, GPT_PRIMARY_PARTITION_TABLE_LBA,
 			gpt_head, &gpt_pte) != 1) {
-		printf("%s: *** ERROR: Invalid Primary GPT ***\n", __func__);
-		if (is_gpt_valid(dev_desc, (dev_desc->lba - 1),
-					gpt_head, &gpt_pte) != 1) {
-			printf("%s: *** ERROR: Invalid Backup GPT ***\n",
-				__func__);
-			return;
-		}
+		printf("%s: *** ERROR: Invalid GPT ***\n", __func__);
+		return -1;
 	}
 
 	/* The ulong casting limits the maximum disk size to 2 TB */
@@ -242,9 +220,9 @@ int get_partition_info_efi(block_dev_desc_t * dev_desc, int part,
 		     - info->start;
 	info->blksz = GPT_BLOCK_SIZE;
 
-	snprintf((char *)info->name, sizeof(info->name), "%s",
+	sprintf((char *)info->name, "%s",
 			print_efiname(&gpt_pte[part - 1]));
-	snprintf((char *)info->type, sizeof(info->type), "U-Boot");
+	sprintf((char *)info->type, "U-Boot");
 
 	debug("%s: start 0x%lX, size 0x%lX, name %s", __func__,
 		info->start, info->size, info->name);

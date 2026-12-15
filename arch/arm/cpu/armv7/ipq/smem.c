@@ -52,11 +52,9 @@ typedef enum {
 	SMEM_BOOT_FLASH_CHIP_SELECT = 423,
 	SMEM_BOOT_FLASH_BLOCK_SIZE = 424,
 	SMEM_MACHID_INFO_LOCATION = 425,
-	SMEM_BOOT_DUALPARTINFO = 427,
-	SMEM_PARTITION_TABLE_OFFSET = 428,
 	SMEM_FIRST_VALID_TYPE = SMEM_SPINLOCK_ARRAY,
-	SMEM_LAST_VALID_TYPE = SMEM_PARTITION_TABLE_OFFSET,
-	SMEM_MAX_SIZE = SMEM_PARTITION_TABLE_OFFSET + 1,
+	SMEM_LAST_VALID_TYPE = SMEM_MACHID_INFO_LOCATION,
+	SMEM_MAX_SIZE = SMEM_MACHID_INFO_LOCATION + 1,
 } smem_mem_type_t;
 
 struct smem_proc_comm {
@@ -93,8 +91,7 @@ struct smem {
 };
 
 #define SMEM_PTN_NAME_MAX     16
-#define SMEM_PTABLE_PARTS_MAX 32
-#define SMEM_PTABLE_PARTS_DEFAULT 16
+#define SMEM_PTABLE_PARTS_MAX 16
 
 struct smem_ptn {
 	char name[SMEM_PTN_NAME_MAX];
@@ -122,7 +119,6 @@ static struct smem_ptable smem_ptable;
 static struct smem *smem = (void *)(CONFIG_IPQ_SMEM_BASE);
 
 ipq_smem_flash_info_t ipq_smem_flash_info;
-ipq_smem_bootconfig_info_t ipq_smem_bootconfig_info;
 
 /**
  * smem_read_alloc_entry - reads an entry from SMEM
@@ -175,14 +171,6 @@ int smem_ptable_init(void)
 
 	ret = smem_read_alloc_entry(SMEM_AARM_PARTITION_TABLE,
 				    &smem_ptable, sizeof(smem_ptable));
-
-	if (ret != 0) {
-		/*
-		 * Trying for max partition 16 in case of smem_read_alloc_entry fails
-		 */
-		ret = smem_read_alloc_entry(SMEM_AARM_PARTITION_TABLE, &smem_ptable,
-			sizeof(smem_ptable) - (sizeof(struct smem_ptn) * SMEM_PTABLE_PARTS_DEFAULT));
-	}
 	if (ret != 0)
 		return -ENOMSG;
 
@@ -194,53 +182,6 @@ int smem_ptable_init(void)
 	      smem_ptable.version, smem_ptable.len);
 
 	return 0;
-}
-
-/**
- * smem_bootconfig_info - retrieve bootconfig flags
- */
-int smem_bootconfig_info(void)
-{
-	unsigned ret;
-
-	ret = smem_read_alloc_entry(SMEM_BOOT_DUALPARTINFO,
-		&ipq_smem_bootconfig_info, sizeof(ipq_smem_bootconfig_info_t));
-
-	if (ret != 0)
-		return -ENOMSG;
-
-	if (ipq_smem_bootconfig_info.magic != _SMEM_DUAL_BOOTINFO_MAGIC)
-		return -ENOMSG;
-	return 0;
-}
-
-unsigned int get_rootfs_active_partition(void)
-{
-	int i;
-
-	for (i = 0; i < ipq_smem_bootconfig_info.numaltpart; i++) {
-		if (strncmp("rootfs", ipq_smem_bootconfig_info.per_part_entry[i].name,
-			     ALT_PART_NAME_LENGTH) == 0)
-			return ipq_smem_bootconfig_info.per_part_entry[i].primaryboot;
-	}
-
-	return 0; /* alt partition not available */
-}
-
-unsigned int get_partition_table_offset(void)
-{
-	int ret;
-	uint32_t primary_mibib;
-
-	ret = smem_read_alloc_entry(SMEM_PARTITION_TABLE_OFFSET,
-				    &primary_mibib, sizeof(uint32_t));
-	if (ret != 0) {
-		printf("smem: SMEM_PARTITION_TABLE_OFFSET failed\n");
-		primary_mibib = 0;
-	}
-
-	return primary_mibib;
-
 }
 
 /**
@@ -279,25 +220,6 @@ int smem_getpart(char *part_name, uint32_t *start, uint32_t *size)
 				sfi->flash_block_size) - p->start;
 	} else {
 		*size = p->size;
-	}
-
-	return 0;
-}
-
-/**
- * smem_listparts - list all partitions start and size
- */
-int smem_listparts(void)
-{
-	unsigned i;
-	struct smem_ptn *p = &smem_ptable.parts[0];
-	ipq_smem_flash_info_t *smem = &ipq_smem_flash_info;
-
-	printf("%-13s: %-8s %-8s\n", "name", "offset", "size");
-	for (i = 0; i < smem_ptable.len; i++, p++) {
-		printf("%-13s: %08x %08x\n", p->name,
-			p->start * smem->flash_block_size,
-			p->size * smem->flash_block_size);
 	}
 
 	return 0;
@@ -361,23 +283,11 @@ unsigned int smem_get_board_machtype(void)
 	struct smem_machid_info machid_info;
 	unsigned smem_status;
 	unsigned int machid = 0;
-	const unsigned int expected_machid =
-#if defined(CONFIG_REF_AP148_030)
-		0x1260;
-#elif defined(CONFIG_REF_AP161)
-		0x136c;
-#else
-		0;
-#endif
 
 	smem_status = smem_read_alloc_entry(SMEM_MACHID_INFO_LOCATION,
 					&machid_info, sizeof(machid_info));
 	if (!smem_status) {
 		machid = machid_info.machid;
-		if (expected_machid && machid != expected_machid) {
-			printf("smem: machine type 0x%x -> 0x%x\n", machid, expected_machid);
-			machid = expected_machid;
-		}
 		debug("setting 0x%x as machine type from smem\n", machid);
 	} else {
 		printf("smem: get machine type from smem failed\n");
@@ -431,11 +341,9 @@ int do_smeminfo(cmd_tbl_t *cmdtp, int flag, int argc, char * const argv[])
 	printf(	"flash_type:		0x%x\n"
 		"flash_index:		0x%x\n"
 		"flash_chip_select:	0x%x\n"
-		"flash_block_size:	0x%x\n"
-		"partition table offset 0x%x\n",
+		"flash_block_size:	0x%x\n",
 			sfi->flash_type, sfi->flash_index,
-			sfi->flash_chip_select, sfi->flash_block_size,
-			get_partition_table_offset());
+			sfi->flash_chip_select, sfi->flash_block_size);
 
 	if (smem_ptable.len > 0) {
 		printf("%-3s: " smem_ptn_name_fmt " %10s %16s %16s\n",

@@ -113,10 +113,6 @@ typedef volatile unsigned char	vu_char;
 #include <asm/arch/hardware.h>
 #endif
 
-#if defined(ASUS_PRODUCT)
-#include <flash_wrapper.h>
-#endif
-
 #include <part.h>
 #include <flash.h>
 #include <image.h>
@@ -289,17 +285,11 @@ void	print_size(unsigned long long, const char *);
 int	print_buffer (ulong addr, void* data, uint width, uint count, uint linelen);
 
 /* common/main.c */
-extern char console_buffer[];
 void	main_loop	(void);
 int run_command(const char *cmd, int flag);
-int	__readline	(const char *const prompt, int show_buf);
-static inline int readline(const char *const prompt) { return __readline(prompt, 0); }
-int	__readline_into_buffer(const char *const prompt, char *buffer,
-			int timeout, int show_buf);
-static inline int readline_into_buffer(const char *const prompt, char *buffer, int timeout)
-{
-	return __readline_into_buffer(prompt, buffer, timeout, 0);
-}
+int	readline	(const char *const prompt);
+int	readline_into_buffer(const char *const prompt, char *buffer,
+			int timeout);
 int	parse_line (char *, char *[]);
 void	init_cmd_timeout(void);
 void	reset_cmd_timeout(void);
@@ -319,7 +309,6 @@ extern ulong monitor_flash_len;
 int mac_read_from_eeprom(void);
 extern u8 _binary_dt_dtb_start[];	/* embedded device tree blob */
 int set_cpu_clk_info(void);
-int	reset_to_default(void);
 
 /* common/flash.c */
 void flash_perror (int);
@@ -352,8 +341,6 @@ int	getenv_f     (const char *name, char *buf, unsigned len);
 ulong getenv_ulong(const char *name, int base, ulong default_val);
 #ifdef CONFIG_IPQ806X_ENV
 extern int	(*saveenv)   (void);
-#elif defined CONFIG_IPQ40XX_ENV
-extern int	(*saveenv)(void);
 #else
 int	saveenv	     (void);
 #endif
@@ -740,9 +727,6 @@ void	flush_dcache_range(unsigned long start, unsigned long stop);
 void	invalidate_dcache_range(unsigned long start, unsigned long stop);
 void	invalidate_dcache_all(void);
 void	invalidate_icache_all(void);
-void	set_l2_indirect_reg(u32 reg_addr, u32 val);
-void	clear_l2cache_err(void);
-u32 	get_l2_indirect_reg(u32 reg_addr);
 
 /* arch/$(ARCH)/lib/ticks.S */
 unsigned long long get_ticks(void);

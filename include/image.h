@@ -36,7 +36,6 @@
 #include "compiler.h"
 
 #ifdef USE_HOSTCC
-#include <sys/types.h>
 
 /* new uImage format support enabled on host */
 #define CONFIG_FIT		1
@@ -182,29 +181,6 @@
  * Legacy format image header,
  * all data in network byte order (aka natural aka bigendian).
  */
-
-/* If hw[i].kernel == ROOTFS_OFFSET_MAGIC,
- * rootfilesystem offset (uImage header size + kernel size)
- * can be calculated by following equation:
- * (hw[i].minor << 16) | (hw[i+1].major << 8) | (hw[i+1].minor)
- */
-#define ROOTFS_OFFSET_MAGIC	0xA9	/* Occupy two version_t		*/
-
-#define MAX_STRING 12
-#define MAX_VER 4
-
-typedef struct {
-       uint8_t major;
-       uint8_t minor;
-} version_t;
-
-typedef struct {
-       version_t kernel;
-       version_t fs;
-       char      productid[MAX_STRING];
-       version_t hw[MAX_VER*2];
-} TAIL;
-
 typedef struct image_header {
 	uint32_t	ih_magic;	/* Image Header Magic Number	*/
 	uint32_t	ih_hcrc;	/* Image Header CRC Checksum	*/
@@ -217,14 +193,7 @@ typedef struct image_header {
 	uint8_t		ih_arch;	/* CPU architecture		*/
 	uint8_t		ih_type;	/* Image Type			*/
 	uint8_t		ih_comp;	/* Compression Type		*/
-#if defined(ASUS_PRODUCT)
-	union {
-		uint8_t		ih_name[IH_NMLEN];	/* Image Name		*/
-		TAIL		tail;		/* ASUS firmware infomation	*/
-	} u;
-#else
 	uint8_t		ih_name[IH_NMLEN];	/* Image Name		*/
-#endif
 } image_header_t;
 
 typedef struct image_info {
@@ -258,10 +227,6 @@ typedef struct bootm_headers {
 	void		*fit_hdr_rd;	/* init ramdisk FIT image header */
 	const char	*fit_uname_rd;	/* init ramdisk subimage node unit name */
 	int		fit_noffset_rd;	/* init ramdisk subimage node offset */
-#if defined(ASUS_PRODUCT)
-	ulong		fit_rfs_offset;	/* init ramdisk load address */
-	ulong		fit_total_len;
-#endif
 
 	void		*fit_hdr_fdt;	/* FDT blob FIT image header */
 	const char	*fit_uname_fdt;	/* FDT blob subimage node unit name */
@@ -300,14 +265,6 @@ typedef struct bootm_headers {
 
 #ifdef CONFIG_LMB
 	struct lmb	lmb;		/* for memory mgmt */
-#endif
-
-#if defined(ASUS_PRODUCT)
-	ulong		img_flash_addr;
-	ulong		lastAddr;	/* Latest loaded image address in RAM. */
-	ulong		lastLen;
-	int		root_id;	/* 0: linux, 1: linux2, 2: ramdisk, otherwise: linux */
-	int		rescue_image;	/* non-zero: rescue image, don't handle RAM disk. */
 #endif
 } bootm_headers_t;
 
@@ -437,11 +394,7 @@ image_get_hdr_b(comp)		/* image_get_comp */
 
 static inline char *image_get_name(const image_header_t *hdr)
 {
-#if defined(ASUS_PRODUCT)
-	return (char *)hdr->u.ih_name;
-#else
 	return (char *)hdr->ih_name;
-#endif
 }
 
 static inline uint32_t image_get_data_size(const image_header_t *hdr)

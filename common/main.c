@@ -43,15 +43,14 @@
 #include <linux/ctype.h>
 #include <menu.h>
 
-#if defined(CONFIG_SILENT_CONSOLE) || defined(CONFIG_POST) || \
-	defined(CONFIG_CMDLINE_EDITING) || defined(CONFIG_IPQ_ETH_INIT_DEFER)
+#if defined(CONFIG_SILENT_CONSOLE) || defined(CONFIG_POST) || defined(CONFIG_CMDLINE_EDITING)
 DECLARE_GLOBAL_DATA_PTR;
 #endif
 
 /*
  * Board-specific Platform code can reimplement show_boot_progress () if needed
  */
-void __show_boot_progress (int val) {}
+void inline __show_boot_progress (int val) {}
 void show_boot_progress (int val) __attribute__((weak, alias("__show_boot_progress")));
 
 #if defined(CONFIG_UPDATE_TFTP)
@@ -256,13 +255,6 @@ int abortboot(int bootdelay)
 		printf("\b\b\b%2d ", bootdelay);
 	}
 
-#ifdef CONFIG_IPQ_ETH_INIT_DEFER
-	if (abort) {
-		puts("\nNet:   ");
-		eth_initialize(gd->bd);
-	}
-#endif
-
 	putc('\n');
 
 #ifdef CONFIG_SILENT_CONSOLE
@@ -384,9 +376,6 @@ void main_loop (void)
 
 	debug ("### main_loop: bootcmd=\"%s\"\n", s ? s : "<UNDEFINED>");
 
-#if defined(ASUS_PRODUCT)
-	bootdelay = -1;
-#endif
 	if (bootdelay >= 0 && s && !abortboot (bootdelay)) {
 # ifdef CONFIG_AUTOBOOT_KEYED
 		int prev = disable_ctrlc(1);	/* disable Control C checking */
@@ -919,7 +908,7 @@ static int cread_line(const char *const prompt, char *buf, unsigned int *len,
  *		-1 if break
  *		-2 if timed out
  */
-int __readline (const char *const prompt, int show_buf)
+int readline (const char *const prompt)
 {
 	/*
 	 * If console_buffer isn't 0-length the user will be prompted to modify
@@ -931,7 +920,7 @@ int __readline (const char *const prompt, int show_buf)
 }
 
 
-int __readline_into_buffer(const char *const prompt, char *buffer, int timeout, int show_buf)
+int readline_into_buffer(const char *const prompt, char *buffer, int timeout)
 {
 	char *p = buffer;
 #ifdef CONFIG_CMDLINE_EDITING
@@ -970,14 +959,7 @@ int __readline_into_buffer(const char *const prompt, char *buffer, int timeout, 
 		plen = strlen (prompt);
 		puts (prompt);
 	}
-	if (show_buf) {
-		puts (p);
-		n = strlen(p);
-		col = plen + strlen(p);
-		p += strlen(p);
-	}
-	else
-		col = plen;
+	col = plen;
 
 	for (;;) {
 #ifdef CONFIG_BOOT_RETRY_TIME
