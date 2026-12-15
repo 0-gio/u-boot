@@ -112,9 +112,11 @@ SECTIONS
 		CONSTRUCTORS
 	} >ram_data
 
-
-	.u_boot_list : {
-		KEEP(*(SORT(.u_boot_list*)));
+	.u_boot_cmd :
+	{
+		___u_boot_cmd_start = .;
+		*(.u_boot_cmd)
+		___u_boot_cmd_end = .;
 	} >ram_data
 
 	.text_l1 :

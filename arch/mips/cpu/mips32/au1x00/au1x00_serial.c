@@ -28,8 +28,6 @@
 #include <config.h>
 #include <common.h>
 #include <asm/au1x00.h>
-#include <serial.h>
-#include <linux/compiler.h>
 
 /******************************************************************************
 *
@@ -42,7 +40,7 @@
 * RETURNS: N/A
 */
 
-static int au1x00_serial_init(void)
+int serial_init (void)
 {
 	volatile u32 *uart_fifoctl = (volatile u32*)(UART0_ADDR+UART_FCR);
 	volatile u32 *uart_enable = (volatile u32*)(UART0_ADDR+UART_ENABLE);
@@ -65,7 +63,7 @@ static int au1x00_serial_init(void)
 }
 
 
-static void au1x00_serial_setbrg(void)
+void serial_setbrg (void)
 {
 	volatile u32 *uart_clk = (volatile u32*)(UART0_ADDR+UART_CLK);
 	volatile u32 *uart_lcr = (volatile u32*)(UART0_ADDR+UART_LCR);
@@ -89,13 +87,12 @@ static void au1x00_serial_setbrg(void)
 	*uart_lcr = UART_LCR_WLEN8;
 }
 
-static void au1x00_serial_putc(const char c)
+void serial_putc (const char c)
 {
 	volatile u32 *uart_lsr = (volatile u32*)(UART0_ADDR+UART_LSR);
 	volatile u32 *uart_tx = (volatile u32*)(UART0_ADDR+UART_TX);
 
-	if (c == '\n')
-		au1x00_serial_putc('\r');
+	if (c == '\n') serial_putc ('\r');
 
 	/* Wait for fifo to shift out some bytes */
 	while((*uart_lsr&UART_LSR_THRE)==0);
@@ -103,7 +100,15 @@ static void au1x00_serial_putc(const char c)
 	*uart_tx = (u32)c;
 }
 
-static int au1x00_serial_getc(void)
+void serial_puts (const char *s)
+{
+	while (*s)
+	{
+		serial_putc (*s++);
+	}
+}
+
+int serial_getc (void)
 {
 	volatile u32 *uart_rx = (volatile u32*)(UART0_ADDR+UART_RX);
 	char c;
@@ -114,7 +119,7 @@ static int au1x00_serial_getc(void)
 	return c;
 }
 
-static int au1x00_serial_tstc(void)
+int serial_tstc (void)
 {
 	volatile u32 *uart_lsr = (volatile u32*)(UART0_ADDR+UART_LSR);
 
@@ -123,25 +128,4 @@ static int au1x00_serial_tstc(void)
 		return(1);
 	}
 	return 0;
-}
-
-static struct serial_device au1x00_serial_drv = {
-	.name	= "au1x00_serial",
-	.start	= au1x00_serial_init,
-	.stop	= NULL,
-	.setbrg	= au1x00_serial_setbrg,
-	.putc	= au1x00_serial_putc,
-	.puts	= default_serial_puts,
-	.getc	= au1x00_serial_getc,
-	.tstc	= au1x00_serial_tstc,
-};
-
-void au1x00_serial_initialize(void)
-{
-	serial_register(&au1x00_serial_drv);
-}
-
-__weak struct serial_device *default_serial_console(void)
-{
-	return &au1x00_serial_drv;
 }

@@ -73,10 +73,12 @@ struct spi_slave *spi_setup_slave(unsigned int bus, unsigned int cs,
 	if (!spi_cs_is_valid(bus, cs))
 		return NULL;
 
-	ss = spi_alloc_slave(struct soft_spi_slave, bus, cs);
+	ss = malloc(sizeof(struct soft_spi_slave));
 	if (!ss)
 		return NULL;
 
+	ss->slave.bus = bus;
+	ss->slave.cs = cs;
 	ss->mode = mode;
 
 	/* TODO: Use max_hz to limit the SCK rate */
