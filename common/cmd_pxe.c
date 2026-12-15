@@ -450,7 +450,6 @@ struct pxe_label {
 	char *kernel;
 	char *append;
 	char *initrd;
-	char *fdt;
 	int attempted;
 	int localboot;
 	struct list_head list;
@@ -518,9 +517,6 @@ static void label_destroy(struct pxe_label *label)
 	if (label->initrd)
 		free(label->initrd);
 
-	if (label->fdt)
-		free(label->fdt);
-
 	free(label);
 }
 
@@ -545,9 +541,6 @@ static void label_print(void *data)
 
 	if (label->initrd)
 		printf("\t\tinitrd: %s\n", label->initrd);
-
-	if (label->fdt)
-		printf("\tfdt: %s\n", label->fdt);
 }
 
 /*
@@ -561,19 +554,33 @@ static void label_print(void *data)
  */
 static int label_localboot(struct pxe_label *label)
 {
-	char *localcmd;
+	char *localcmd, *dupcmd;
+	int ret;
 
 	localcmd = from_env("localcmd");
 
 	if (!localcmd)
 		return -ENOENT;
 
+	/*
+	 * dup the command to avoid any issues with the version of it existing
+	 * in the environment changing during the execution of the command.
+	 */
+	dupcmd = strdup(localcmd);
+
+	if (!dupcmd)
+		return -ENOMEM;
+
 	if (label->append)
 		setenv("bootargs", label->append);
 
-	debug("running: %s\n", localcmd);
+	printf("running: %s\n", dupcmd);
 
-	return run_command_list(localcmd, strlen(localcmd), 0);
+	ret = run_command(dupcmd, 0);
+
+	free(dupcmd);
+
+	return ret;
 }
 
 /*
@@ -635,29 +642,10 @@ static void label_boot(struct pxe_label *label)
 	bootm_argv[1] = getenv("kernel_addr_r");
 
 	/*
-	 * fdt usage is optional:
-	 * It handles the following scenarios. All scenarios are exclusive
-	 *
-	 * Scenario 1: If fdt_addr_r specified and "fdt" label is defined in
-	 * pxe file, retrieve fdt blob from server. Pass fdt_addr_r to bootm,
-	 * and adjust argc appropriately.
-	 *
-	 * Scenario 2: If there is an fdt_addr specified, pass it along to
-	 * bootm, and adjust argc appropriately.
-	 *
-	 * Scenario 3: fdt blob is not available.
+	 * fdt usage is optional.  If there is an fdt_addr specified, we will
+	 * pass it along to bootm, and adjust argc appropriately.
 	 */
-	bootm_argv[3] = getenv("fdt_addr_r");
-
-	/* if fdt label is defined then get fdt from server */
-	if (bootm_argv[3] && label->fdt) {
-		if (get_relfile_envaddr(label->fdt, "fdt_addr_r") < 0) {
-			printf("Skipping %s for failure retrieving fdt\n",
-					label->name);
-			return;
-		}
-	} else
-		bootm_argv[3] = getenv("fdt_addr");
+	bootm_argv[3] = getenv("fdt_addr");
 
 	if (bootm_argv[3])
 		bootm_argc = 4;
@@ -684,7 +672,6 @@ enum token_type {
 	T_DEFAULT,
 	T_PROMPT,
 	T_INCLUDE,
-	T_FDT,
 	T_INVALID
 };
 
@@ -712,7 +699,6 @@ static const struct token keywords[] = {
 	{"append", T_APPEND},
 	{"initrd", T_INITRD},
 	{"include", T_INCLUDE},
-	{"fdt", T_FDT},
 	{NULL, T_INVALID}
 };
 
@@ -1102,11 +1088,6 @@ static int parse_label(char **c, struct pxe_menu *cfg)
 				err = parse_sliteral(c, &label->initrd);
 			break;
 
-		case T_FDT:
-			if (!label->fdt)
-				err = parse_sliteral(c, &label->fdt);
-			break;
-
 		case T_LOCALBOOT:
 			err = parse_integer(c, &label->localboot);
 			break;
@@ -1280,8 +1261,7 @@ static struct menu *pxe_menu_to_menu(struct pxe_menu *cfg)
 	/*
 	 * Create a menu and add items for all the labels.
 	 */
-	m = menu_create(cfg->title, cfg->timeout, cfg->prompt, label_print,
-			NULL, NULL);
+	m = menu_create(cfg->title, cfg->timeout, cfg->prompt, label_print);
 
 	if (!m)
 		return NULL;

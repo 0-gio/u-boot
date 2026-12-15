@@ -62,5 +62,5 @@ SECTIONS
    . = ALIGN(4);
   }
 
-  __bss_end = . ;
+  __bss_end__ = . ;
 }

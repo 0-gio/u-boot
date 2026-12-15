@@ -299,9 +299,9 @@ int print_cpuinfo (void)
 		}
 		if ((get_cpu_rev() >= CPU_3XX_ES31) &&
 		    (get_sku_id() == SKUID_CLK_720MHZ))
-			max_clk = "720 MHz";
+			max_clk = "720 mHz";
 		else
-			max_clk = "600 MHz";
+			max_clk = "600 mHz";
 
 		break;
 	case CPU_AM35XX:

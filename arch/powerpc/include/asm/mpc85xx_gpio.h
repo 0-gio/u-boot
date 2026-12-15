@@ -98,10 +98,7 @@ static inline int gpio_direction_input(unsigned gpio)
 
 static inline int gpio_direction_output(unsigned gpio, int value)
 {
-	if (value)
-		mpc85xx_gpio_set_high(1U << gpio);
-	else
-		mpc85xx_gpio_set_low(1U << gpio);
+	mpc85xx_gpio_set_low(1U << gpio);
 	return 0;
 }
 

@@ -24,7 +24,6 @@
 #include <serial.h>
 #include <asm/io.h>
 #include <asm/arch/pxa.h>
-#include <asm/arch/regs-mmc.h>
 
 DECLARE_GLOBAL_DATA_PTR;
 
@@ -52,13 +51,10 @@ int board_init(void)
 	return 0;
 }
 
-#ifdef CONFIG_CMD_MMC
-int board_mmc_init(bd_t *bis)
+struct serial_device *default_serial_console(void)
 {
-	pxa_mmc_register(0);
-	return 0;
+	return &serial_ffuart_device;
 }
-#endif
 
 int dram_init(void)
 {

@@ -25,7 +25,7 @@
 
 #include "bcsr.h"
 
-void enable_8568mds_duart(void)
+void enable_8568mds_duart()
 {
 	volatile uint* duart_mux	= (uint *)(CONFIG_SYS_CCSRBAR + 0xe0060);
 	volatile uint* devices		= (uint *)(CONFIG_SYS_CCSRBAR + 0xe0070);
@@ -36,21 +36,21 @@ void enable_8568mds_duart(void)
 	bcsr[5] |= 0x01;		/* Enable Duart in BCSR*/
 }
 
-void enable_8568mds_flash_write(void)
+void enable_8568mds_flash_write()
 {
 	volatile u8 *bcsr = (u8 *)(CONFIG_SYS_BCSR);
 
 	bcsr[9] |= 0x01;
 }
 
-void disable_8568mds_flash_write(void)
+void disable_8568mds_flash_write()
 {
 	volatile u8 *bcsr = (u8 *)(CONFIG_SYS_BCSR);
 
 	bcsr[9] &= ~(0x01);
 }
 
-void enable_8568mds_qe_mdio(void)
+void enable_8568mds_qe_mdio()
 {
 	u8 *bcsr = (u8 *)(CONFIG_SYS_BCSR);
 
