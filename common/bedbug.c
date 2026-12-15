@@ -1,8 +1,6 @@
-/* $Id: //depot/sw/releases/9.5/boot/u-boot/common/bedbug.c#1 $ */
+/* $Id$ */
 
 #include <common.h>
-
-#if (CONFIG_COMMANDS & CFG_CMD_BEDBUG)
 
 #include <linux/ctype.h>
 #include <bedbug/bedbug.h>
@@ -1252,5 +1250,3 @@ int find_next_address (unsigned char *nextaddr, int step_over,
  * warranties of merchantability and fitness for a particular
  * purpose.
  */
-
-#endif	/* CONFIG_COMMANDS & CFG_CMD_BEDBUG */

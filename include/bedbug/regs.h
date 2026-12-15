@@ -1,4 +1,4 @@
-/* $Id: //depot/sw/releases/9.5/boot/u-boot/include/bedbug/regs.h#1 $ */
+/* $Id$ */
 
 #ifndef _REGS_H
 #define _REGS_H
