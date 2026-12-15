@@ -106,6 +106,13 @@
 #define LAN_LED		14	/* JTDI */
 #define WPS_LED		12	/* RXD2 */
 
+#elif defined(ASUS_RTAC85P) || defined(ASUS_RTACRH26)
+#define RST_BTN		3	/* JTCLK */
+#define WPS_BTN		6	/* WDT_RST_N */
+#define PWR_LED		4	/* CTS3_N */
+#define WIFI_2G_LED	10	/* I2C_SCLK */
+#define WIFI_5G_LED	8	/* TXD3 */
+
 #elif defined(ASUS_RTN800HP)
 #define RST_BTN		16	/* JTCLK */
 #define WPS_BTN		18	/* WDT_RST_N */

@@ -191,6 +191,10 @@ const char *model =
 	"RP-AC87";
 #elif defined(CONFIG_RTAC85U)
 	"RT-AC85U";
+#elif defined(CONFIG_RTAC85P)
+	"RT-AC85P";
+#elif defined(CONFIG_RTACRH26)
+	"RT-ACRH26";
 #elif defined(CONFIG_RTN800HP)
 	"RT-N800HP";
 #else
@@ -228,6 +232,10 @@ const char *blver =
 	"1003";
 #elif defined(ASUS_RTAC85U)
 	"1001";
+#elif defined(ASUS_RTAC85P)
+	"1000";
+#elif defined(ASUS_RTACRH26)
+	"1000";
 #elif defined(CONFIG_RTN800HP)
 	"1000";
 #else
