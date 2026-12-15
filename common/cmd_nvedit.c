@@ -73,16 +73,21 @@ extern uchar (*env_get_char)(int);
 
 /* Function that returns a pointer to a value from the environment */
 /* (Only memory version supported / needed). */
+extern uchar *env_get_addr_default(int);
 extern uchar *env_get_addr(int);
 
 /* Function that updates CRC of the enironment */
 extern void env_crc_update (void);
 
+extern uchar default_environment[];
+
 /************************************************************************
 ************************************************************************/
+static int envmatch_default (uchar *, int);
+static int envmatch (uchar *s1, int i2);
+static char *_getenv_default (uchar *name);
 
-static int envmatch (uchar *, int);
-
+static char *_getenv (uchar *name);
 /*
  * Table with supported baudrates (defined in config_xyz.h)
  */
@@ -94,7 +99,14 @@ static const unsigned long baudrate_table[] = CFG_BAUDRATE_TABLE;
  * Command interface: print one or all environment variables
  */
 #ifdef RALINK_CMDLINE
-int do_printenv (cmd_tbl_t *cmdtp, int flag, int argc, char *argv[])
+
+
+uchar env_get_char_default(int index)
+{
+	return default_environment[index];
+}
+
+static int _do_printenv(cmd_tbl_t *cmdtp, int flag, int argc, char *argv[])
 {
 	int i, j, k, nxt;
 	int rcode = 0;
@@ -112,6 +124,7 @@ int do_printenv (cmd_tbl_t *cmdtp, int flag, int argc, char *argv[])
 				return 1;
 			}
 		}
+
 
 		printf("\nEnvironment size: %d/%d bytes\n", i, ENV_SIZE);
 
@@ -145,6 +158,73 @@ int do_printenv (cmd_tbl_t *cmdtp, int flag, int argc, char *argv[])
 	}
 	return rcode;
 }
+
+
+static int _do_printenv_default(cmd_tbl_t *cmdtp, int flag, int argc, char *argv[])
+{
+	int i, j, k, nxt;
+	int rcode = 0;
+
+	if (argc == 1) {		/* Print all env variables	*/
+		for (i=0; env_get_char_default(i) != '\0'; i=nxt+1) {
+			for (nxt=i; env_get_char_default(nxt) != '\0'; ++nxt)
+				;
+			for (k=i; k<nxt; ++k)
+				putc(env_get_char_default(k));
+			putc  ('\n');
+
+			if (ctrlc()) {
+				puts ("\n ** Abort\n");
+				return 1;
+			}
+		}
+
+
+		printf("\nEnvironment size: %d/%d bytes\n", i, ENV_SIZE);
+
+		return 0;
+	}
+
+	for (i=1; i<argc; ++i) {	/* print single env variables	*/
+		char *name = argv[i];
+
+		k = -1;
+
+		for (j=0; env_get_char_default(j) != '\0'; j=nxt+1) {
+
+			for (nxt=j; env_get_char_default(nxt) != '\0'; ++nxt)
+				;
+			k = envmatch_default(name, j);
+			if (k < 0) {
+				continue;
+			}
+			puts (name);
+			putc ('=');
+			while (k < nxt)
+				putc(env_get_char_default(k++));
+			putc ('\n');
+			break;
+		}
+		if (k < 0) {
+			printf ("## Error: \"%s\" not defined\n", name);
+			rcode ++;
+		}
+	}
+	return rcode;
+}
+
+
+int do_printenv (cmd_tbl_t *cmdtp, int flag, int argc, char *argv[])
+{
+	int rcode = _do_printenv(cmdtp, flag, argc, argv);
+#if defined(NO_SAVE_DEFAULT_ENV)
+	printf("\nDefault Environment:\n");
+	_do_printenv_default(cmdtp, flag, argc, argv);
+#endif
+	return rcode;
+}
+
+
 #endif // RALINK_CMDLINE //
 
 /************************************************************************
@@ -154,7 +234,7 @@ int do_printenv (cmd_tbl_t *cmdtp, int flag, int argc, char *argv[])
  * This function will ONLY work with a in-RAM copy of the environment
  */
 
-int _do_setenv (int flag, int argc, char *argv[])
+static int __do_setenv (int flag, int argc, char *argv[])
 {
 	DECLARE_GLOBAL_DATA_PTR;
 
@@ -429,6 +509,23 @@ int _do_setenv (int flag, int argc, char *argv[])
 	return 0;
 }
 
+
+int _do_setenv(int flag, int argc, char*argv[])
+{
+#if defined(NO_SAVE_DEFAULT_ENV)
+	uchar *name = argv[1];
+	uchar *value = NULL;
+	if (argv > 2)
+		value = argv[2];
+
+	char *def_val = _getenv_default(name);
+	if (def_val && value && (strcmp(def_val, value) == 0))
+		return 0;
+#endif
+	return __do_setenv(flag, argc, argv);
+	
+}
+
 void setenv (char *varname, char *varvalue)
 {
 	char *argv[4] = { "setenv", varname, varvalue, NULL };
@@ -529,7 +626,8 @@ int do_askenv ( cmd_tbl_t *cmdtp, int flag, int argc, char *argv[])
  * or NULL if not found
  */
 
-char *getenv (uchar *name)
+
+static char *_getenv(uchar *name)
 {
 	int i, nxt;
 
@@ -550,6 +648,41 @@ char *getenv (uchar *name)
 
 	return (NULL);
 }
+
+static char *_getenv_default (uchar *name)
+{
+	int i, nxt;
+
+	WATCHDOG_RESET();
+
+	for (i=0; env_get_char_default(i) != '\0'; i=nxt+1) {
+		int val;
+
+		for (nxt=i; env_get_char_default(nxt) != '\0'; ++nxt) {
+			if (nxt >= CFG_ENV_SIZE) {
+				return (NULL);
+			}
+		}
+		if ((val=envmatch_default(name, i)) < 0)
+			continue;
+		return (env_get_addr_default(val));
+	}
+
+	return (NULL);
+}
+
+char *getenv(uchar *name)
+{
+	char *res = _getenv(name);
+/* 	we do not save default env into flash. So,
+	if can't get env in flash, try default. */
+#if defined(TRY_DEFAULT_ENV)
+	if (res == NULL)
+		res = _getenv_default(name);
+#endif
+	return res;
+}
+
 
 #if 0
 int getenv_r (uchar *name, uchar *buf, unsigned len)
@@ -600,8 +733,18 @@ int do_saveenv (cmd_tbl_t *cmdtp, int flag, int argc, char *argv[])
  * i2 is the environment index for a 'name2=value2' pair.
  * If the names match, return the index for the value2, else NULL.
  */
-static int
-envmatch (uchar *s1, int i2)
+static int envmatch_default (uchar *s1, int i2)
+{
+
+	while (*s1 == env_get_char_default(i2++))
+		if (*s1++ == '=')
+			return(i2);
+	if (*s1 == '\0' && env_get_char_default(i2-1) == '=')
+		return(i2);
+	return(-1);
+}
+
+static int envmatch (uchar *s1, int i2)
 {
 
 	while (*s1 == env_get_char(i2++))

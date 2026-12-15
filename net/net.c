@@ -71,6 +71,7 @@
 #include <watchdog.h>
 #include <command.h>
 #include <net.h>
+#include "sysdefs.h"
 #include "bootp.h"
 #include "tftp.h"
 #include "rarp.h"
@@ -81,24 +82,27 @@
 #include <status_led.h>
 #include <miiphy.h>
 #endif
-#include "cmd_tftpServer.h"
+
 #if (CONFIG_COMMANDS & CFG_CMD_NET)
 
-#define ARP_TIMEOUT		5		/* Seconds before trying ARP again */
+#if defined(MINI_WEB_SERVER_SUPPORT)
+#include "httpd.h"
+#include "../httpd/uipopt.h"
+#include "../httpd/uip.h"
+#include "../httpd/uip_arp.h"
+#endif
+
+
+#define ARP_TIMEOUT		3		/* Seconds before trying ARP again */
 #ifndef	CONFIG_NET_RETRY_COUNT
-# define ARP_TIMEOUT_COUNT	5		/* # of timeouts before giving up  */
+# define ARP_TIMEOUT_COUNT	8		/* # of timeouts before giving up  */
 #else
 # define ARP_TIMEOUT_COUNT  (CONFIG_NET_RETRY_COUNT)
 #endif
 
-#ifdef ASUS_PRODUCT
-#define CONFIG_NET_VLAN 1
-#endif
 #if 0
 #define ET_DEBUG
 #endif
-
-extern void TftpSend(void);
 
 /** BOOTP EXTENTIONS **/
 
@@ -191,11 +195,24 @@ uchar 		NetArpWaitPacketBuf[PKTSIZE_ALIGN + PKTALIGN];
 ulong		NetArpWaitTimerStart;
 int		NetArpWaitTry;
 
+#ifdef RALINK_HTTP_UPGRADE_FUN
+int		NetUipLoop = 0;
+#endif
 
 
 //===================================================
 /*=======================================*/
 
+#if defined(MINI_WEB_SERVER_SUPPORT)
+/* httpd */
+unsigned char *webfailsafe_data_pointer = NULL;
+int	webfailsafe_is_running = 0;
+int	webfailsafe_ready_for_upgrade = 0;
+int	webfailsafe_file_check_ok = 0;
+int	webfailsafe_upgrade_type = WEBFAILSAFE_UPGRADE_TYPE_FIRMWARE;
+void NetReceiveHttpd( volatile uchar * inpkt, int len );
+extern int do_reset(cmd_tbl_t *cmdtp, int flag, int argc, char * const argv[]);
+#endif
 
 
 
@@ -203,17 +220,6 @@ extern VALID_BUFFER_STRUCT  rt2880_free_buf_list;
 //kaiker
 extern BUFFER_ELEM *rt2880_free_buf_entry_dequeue(VALID_BUFFER_STRUCT *hdr);
 
-#ifdef ASUS_PRODUCT
-extern void TftpdStart(void);
-extern void PWR_LEDON(void);
-extern void LEDON(void);
-extern void LEDOFF(void);
-extern void wifi_led_all_off();
-extern void wifi_led_all_on();
-extern void led_all_on();
-extern void led_all_off();
-IPaddr_t TempServerIP=0;
-#endif
 
 
 /*=======================================*/
@@ -295,11 +301,8 @@ int
 NetLoop(proto_t protocol)
 {
 	DECLARE_GLOBAL_DATA_PTR;
+
 	bd_t *bd = gd->bd;
-#ifdef ASUS_PRODUCT
-       int i=0;
-#endif 
-	int ret = -1;
 
 #ifdef CONFIG_NET_MULTI
 	NetRestarted = 0;
@@ -315,35 +318,6 @@ NetLoop(proto_t protocol)
 #ifdef DEBUG	
    printf("File: %s, Func: %s, Line: %d\n", __FILE__,__FUNCTION__ , __LINE__);
 #endif   
-//
-   
-	if (!NetTxPacket) {
-		int	i;
-		BUFFER_ELEM *buf;
-		/*
-		 *	Setup packet buffers, aligned correctly.
-		 */
-		buf = rt2880_free_buf_entry_dequeue(&rt2880_free_buf_list); 
-		NetTxPacket = buf->pbuf;
-
-		debug("\n NetTxPacket = 0x%08X \n",NetTxPacket);
-		for (i = 0; i < NUM_RX_DESC; i++) {
-
-			buf = rt2880_free_buf_entry_dequeue(&rt2880_free_buf_list); 
-			if(buf == NULL)
-			{
-				printf("\n Packet Buffer is empty ! \n");
-
-				goto leave;
-			}
-			NetRxPackets[i] = buf->pbuf;
-			//printf("\n NetRxPackets[%d] = 0x%08X\n",i,NetRxPackets[i]);
-		}
-	}
-	
-	NetTxPacket = KSEG1ADDR(NetTxPacket);
-
-	printf("\n KSEG1ADDR(NetTxPacket) = 0x%08X \n",NetTxPacket);
 
 	if (!NetArpWaitTxPacket) {
 		NetArpWaitTxPacket = &NetArpWaitPacketBuf[0] + (PKTALIGN - 1);
@@ -359,7 +333,7 @@ NetLoop(proto_t protocol)
 	if (eth_init(bd) < 0)
 	{
 	    printf("\n eth_init is fail !!\n");
-		goto leave;
+		return(-1);
 	}	
 
 restart:
@@ -395,18 +369,6 @@ restart:
 #endif
 		NetServerIP = getenv_IPaddr ("serverip");
 		break;
-#ifdef ASUS_PRODUCT
-       /*ASUS*/
-       case TFTPD:
-               NetCopyIP(&NetOurIP, &bd->bi_ip_addr);
-                NetServerIP = getenv_IPaddr ("serverip");
-                NetOurGatewayIP = getenv_IPaddr ("gatewayip");
-                NetOurSubnetMask= getenv_IPaddr ("netmask");
-                NetOurVLAN = getenv_VLAN("vlan");
-                NetOurNativeVLAN = getenv_VLAN("nvlan");
-                break;
-#endif   
-
 #if 0
 	case BOOTP:
 	case RARP:
@@ -430,13 +392,11 @@ restart:
 	default:
 		break;
 	}
-#ifdef ASUS_PRODUCT
-       printf("switch prereq:%d\n", net_check_prereq (protocol));      // tmp test
-#endif
+
 	switch (net_check_prereq (protocol)) {
 	case 1:
 		/* network not configured */
-		goto leave;
+		return (-1);
 
 #ifdef CONFIG_NET_MULTI
 	case 2:
@@ -453,12 +413,7 @@ restart:
 			/* always use ARP to get server ethernet address */
 			TftpStart();
 			break;
-#ifdef ASUS_PRODUCT
-                case TFTPD:
-                        printf("tftpd start\n");        // tmp test
-                        TftpdStart();
-                       break;
-#endif                 
+
 #if (CONFIG_COMMANDS & CFG_CMD_DHCP)
 		case DHCP:
 			/* Start with a clean slate... */
@@ -525,11 +480,6 @@ restart:
 	 *	Main packet reception loop.  Loop receiving packets until
 	 *	someone sets `NetQuit'.
 	 */
-#ifdef ASUS_PRODUCT
-        i = 1;
-       timeDelta = 266000000;
-#endif
-
 	for (;;) {		
 		WATCHDOG_RESET();
 #ifdef CONFIG_SHOW_ACTIVITY
@@ -550,7 +500,7 @@ restart:
 		if (ctrlc()) {
 			eth_halt();
 			puts ("\nAbort\n");
-			goto leave;
+			return (-1);
 		}
 
 		ArpTimeoutCheck();
@@ -562,33 +512,6 @@ restart:
 		if (timeHandler && ((get_timer(0) - timeStart) > timeDelta)) {
 			thand_f *x;
 
-#ifdef ASUS_PRODUCT
-                       /*ASUS*/
-                        if (i%2 == 0){
-#if defined(UBOOT_STAGE1)
-				ALL_LEDON();
-				LEDON();
-#else
-				PWR_LEDON();
-#if defined(ASUS_RPAC87)
-				led_all_on();
-#endif			
-#endif
-                        } else{
-#if defined(UBOOT_STAGE1)
-				ALL_LEDOFF();
-#endif
-#if defined(ASUS_RPAC87)	
-				led_all_off();
-
-#else				
-                LEDOFF();
-#endif                                
-                        }
-                        ++i;
-                        if (i==0xffffff)
-                        	 i = 0;
-#endif                 
 #if defined(CONFIG_MII) || (CONFIG_COMMANDS & CFG_CMD_MII)
 #if defined(CFG_FAULT_ECHO_LINK_DOWN) && defined(CONFIG_STATUS_LED) && defined(STATUS_LED_RED)
 			/*
@@ -628,18 +551,12 @@ restart:
 				setenv("fileaddr", buf);
 			}
 			eth_halt();
-			ret = NetBootFileXferSize;
-			goto leave;
+			return NetBootFileXferSize;
 
 		case NETLOOP_FAIL:
-			goto leave;
+			return (-1);
 		}
 	}
-leave:
-#ifdef ASUS_PRODUCT	
-	LEDON();
-#endif	
-	return ret;
 }
 
 /**********************************************************************/
@@ -1232,18 +1149,27 @@ NetReceive(volatile uchar * inpkt, int len)
 	ushort vlanid = VLAN_NONE, myvlanid, mynvlanid;
 #endif
 
+#if defined(MINI_WEB_SERVER_SUPPORT)
+	if (webfailsafe_is_running)
+	{
+		NetReceiveHttpd(inpkt, len);
+		return;
+	}
+#endif
+
+
 #ifdef ET_DEBUG
 	printf("packet received\n");
 #endif
-
-#if defined(ASUS_RPAC87)
-	led_all_on();
-#endif	
 
 	NetRxPkt = inpkt;
 	NetRxPktLen = len;
 	et = (Ethernet_t *)inpkt;
 
+#ifdef RALINK_HTTP_UPGRADE_FUN
+	if (NetUipLoop == 1)
+		return;
+#endif
 
 	/* too small packet? */
 	if (len < ETHER_HDR_SIZE)
@@ -1748,6 +1674,281 @@ void copy_filename (uchar *dst, uchar *src, int size)
 	}
 	*dst = '\0';
 }
+
+#if defined(MINI_WEB_SERVER_SUPPORT)
+
+#define BUF	((struct uip_eth_hdr *)&uip_buf[0])
+
+void NetSendHttpd(void){
+	volatile uchar *tmpbuf = NetTxPacket;
+	int i;
+
+	for(i = 0; i < 40 + UIP_LLH_LEN; i++){
+	 tmpbuf[i] = uip_buf[i];
+	}
+
+	for(; i < uip_len; i++){
+		tmpbuf[i] = uip_appdata[i - 40 - UIP_LLH_LEN];
+	}
+
+	NetSendPacket(NetTxPacket, uip_len);
+}
+
+void NetReceiveHttpd(volatile uchar * inpkt, int len){
+	memcpy(uip_buf, (const void *)inpkt, len);
+	uip_len = len;
+	if(BUF->type == htons(UIP_ETHTYPE_IP)){
+		uip_arp_ipin();
+		uip_input();
+		
+		if(uip_len > 0){
+			uip_arp_out();
+			NetSendHttpd();
+		}
+	} else if(BUF->type == htons(UIP_ETHTYPE_ARP)){
+		uip_arp_arpin();
+		if(uip_len > 0){
+			NetSendHttpd();
+		}
+	}	
+}
+
+/* *************************************
+*
+* HTTP web server for web failsafe mode
+*
+***************************************/
+int NetLoopHttpd(void){
+	DECLARE_GLOBAL_DATA_PTR;
+	bd_t *bd = gd->bd;
+	unsigned short int ip[2];
+	unsigned char ethinit_attempt = 0;
+	struct uip_eth_addr eaddr;
+
+#if defined(CFG_ATHRS26_PHY) && defined(CFG_ATHRHDR_EN)
+	static int AthrHdr_Flag = 0;
+#endif
+
+#ifdef CONFIG_NET_MULTI
+	NetRestarted = 0;
+	NetDevExists = 0;
+#endif
+
+	/* XXX problem with bss workaround */
+	NetArpWaitPacketMAC	= NULL;
+	NetArpWaitTxPacket	= NULL;
+	NetArpWaitPacketIP	= 0;
+	NetArpWaitReplyIP	= 0;
+	NetArpWaitTxPacket	= NULL;
+	NetTxPacket			= NULL;
+
+	if (!NetTxPacket) {
+		int	i;
+		BUFFER_ELEM *buf;
+		/*
+		 *	Setup packet buffers, aligned correctly.
+		 */
+		buf = rt2880_free_buf_entry_dequeue(&rt2880_free_buf_list); 
+		NetTxPacket = buf->pbuf;
+
+		debug("\n NetTxPacket = 0x%08X \n",NetTxPacket);
+		for (i = 0; i < NUM_RX_DESC; i++) {
+
+			buf = rt2880_free_buf_entry_dequeue(&rt2880_free_buf_list); 
+			if(buf == NULL)
+			{
+				printf("\n Packet Buffer is empty ! \n");
+
+				return (-1);
+			}
+			NetRxPackets[i] = buf->pbuf;
+			//printf("\n NetRxPackets[%d] = 0x%08X\n",i,NetRxPackets[i]);
+		}
+	}
+	
+	NetTxPacket = KSEG1ADDR(NetTxPacket);
+
+	printf("\n KSEG1ADDR(NetTxPacket) = 0x%08X \n",NetTxPacket);
+
+
+	if(!NetArpWaitTxPacket){
+		NetArpWaitTxPacket = &NetArpWaitPacketBuf[0] + (PKTALIGN - 1);
+		NetArpWaitTxPacket -= (ulong)NetArpWaitTxPacket % PKTALIGN;
+		NetArpWaitTxPacketSize = 0;
+	}
+
+restart:
+
+#if defined(CFG_ATHRS26_PHY) && defined(CFG_ATHRHDR_EN)
+	if(!AthrHdr_Flag) {
+		eth_halt();		
+	}
+#else
+	eth_halt();
+#ifdef CONFIG_NET_MULTI
+	eth_set_current();
+#endif
+#endif
+
+#if defined(CFG_ATHRS26_PHY) && defined(CFG_ATHRHDR_EN)
+	if(!AthrHdr_Flag) {
+#endif		
+		while(ethinit_attempt < 10){
+			if(eth_init(bd)){
+				ethinit_attempt = 0;
+				break;
+			} else {
+				ethinit_attempt++;
+				eth_halt();
+				udelay(1000*1000);
+			}
+		}
+		
+		if(ethinit_attempt > 0){
+			printf("## Error: couldn't initialize eth (cable disconnected?)!\n\n");
+			goto fail;
+		}
+
+#if defined(CFG_ATHRS26_PHY) && defined(CFG_ATHRHDR_EN)	
+		AthrHdr_Flag = 1;
+	}
+#endif
+
+	// get MAC address
+#ifdef CONFIG_NET_MULTI
+	memcpy (NetOurEther, eth_get_dev()->enetaddr, 6);
+#else
+	memcpy (NetOurEther, bd->bi_enetaddr, 6);
+#endif
+
+#ifdef CONFIG_NET_MULTI
+	NetDevExists = 1;
+#endif
+	NetBootFileXferSize = 0;
+
+	eaddr.addr[0] = NetOurEther[0];
+	eaddr.addr[1] = NetOurEther[1];
+	eaddr.addr[2] = NetOurEther[2];
+	eaddr.addr[3] = NetOurEther[3];
+	eaddr.addr[4] = NetOurEther[4];
+	eaddr.addr[5] = NetOurEther[5];
+
+	// set MAC address
+	uip_setethaddr(eaddr);
+
+	// set ip and other addresses
+	// TODO: do we need this with uIP stack?
+	//NetCopyIP(&NetOurIP, &bd->bi_ip_addr);
+	NetOurIP 			= getenv_IPaddr("ipaddr");
+	NetOurGatewayIP		= getenv_IPaddr("gatewayip");
+	NetOurSubnetMask	= getenv_IPaddr("netmask");
+#ifdef CONFIG_NET_VLAN
+	NetOurVLAN			= getenv_VLAN("vlan");
+	NetOurNativeVLAN	= getenv_VLAN("nvlan");
+#endif
+
+	// start server...
+	//printf("Mac %d.%d.%d.%d.%d.%d\n", eaddr.addr[0], eaddr.addr[1], eaddr.addr[2], eaddr.addr[3],
+	//		eaddr.addr[4], eaddr.addr[5]);
+	printf("HTTP server is starting at IP: %ld.%ld.%ld.%ld\n", (ntohl(NetOurIP) & 0xff000000) >> 24, 
+		(ntohl(NetOurIP) & 0x00ff0000) >> 16, (ntohl(NetOurIP) & 0x0000ff00) >> 8, (ntohl(NetOurIP) & 0x000000ff));
+
+	HttpdStart();
+
+	// set local host ip address
+	ip[0] = htons(((ntohl(NetOurIP) & 0xFFFF0000) >> 16));
+	ip[1] = htons((ntohl(NetOurIP) & 0x0000FFFF));
+
+	uip_sethostaddr(ip);
+
+	// set network mask (255.255.255.0 -> local network)
+	ip[0] = htons(((0xFFFFFF00 & 0xFFFF0000) >> 16));
+	ip[1] = htons((0xFFFFFF00 & 0x0000FFFF));
+
+	uip_setnetmask(ip);
+    
+	// should we also set default router ip address?
+	//uip_setdraddr();
+
+	// show current progress of the process
+	do_http_progress(WEBFAILSAFE_PROGRESS_START);
+
+	webfailsafe_is_running = 1;
+
+	// infinite loop
+	for(;;){
+
+		/*
+		 *	Check the ethernet for a new packet.
+		 *	The ethernet receive routine will process it.
+		 */
+		if(eth_rx() > 0){
+			HttpdHandler();
+		}
+
+		// if CTRL+C was pressed -> return!
+		if(ctrlc()){	
+			eth_halt();
+
+			// reset global variables to default state
+			webfailsafe_is_running = 0;
+			webfailsafe_ready_for_upgrade = 0;
+			webfailsafe_file_check_ok = 0;
+			webfailsafe_upgrade_type = WEBFAILSAFE_UPGRADE_TYPE_FIRMWARE;
+
+			printf("\nWeb failsafe mode aborted!\n\n");
+			goto fail;
+		}
+
+		// until upload is not completed, get back to the start of the loop
+		if(!webfailsafe_ready_for_upgrade){
+			continue;
+		}
+
+		// stop eth interface
+		eth_halt();
+
+		if (webfailsafe_file_check_ok){
+			// show progress
+			do_http_progress(WEBFAILSAFE_PROGRESS_UPLOAD_READY);
+
+			// try to make upgrade!
+			if(do_http_upgrade(NetBootFileXferSize, webfailsafe_upgrade_type) >= 0){
+				udelay(500*1000);
+
+				do_http_progress(WEBFAILSAFE_PROGRESS_UPGRADE_READY);
+
+				udelay(500*1000);
+
+				/* reset the board */
+				do_reset(NULL, 0, 0, NULL);
+			}
+
+			do_http_progress(WEBFAILSAFE_PROGRESS_UPGRADE_FAILED);
+		}else {
+			// show progress
+			do_http_progress(WEBFAILSAFE_PROGRESS_CHECK_FAILED);			
+		}
+
+		break;
+	}
+
+	// reset global variables to default state
+	webfailsafe_is_running = 0;
+	webfailsafe_ready_for_upgrade = 0;
+	webfailsafe_file_check_ok = 0;
+	webfailsafe_upgrade_type = WEBFAILSAFE_UPGRADE_TYPE_FIRMWARE;
+
+	NetBootFileXferSize = 0;
+
+	// go to restart
+	goto restart;
+
+fail:
+	return(-1);
+}
+
+#endif /* MINI_WEB_SERVER_SUPPORT */
 
 #endif /* CFG_CMD_NET */
 

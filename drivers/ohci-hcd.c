@@ -49,6 +49,7 @@
 #include <asm/byteorder.h>
 #include <asm/addrspace.h>
 #include <asm/io.h>
+
 #include <rt_mmap.h>
 
 #define mdelay(n) ({unsigned long msec=(n); while (msec--) udelay(1000);})
@@ -1993,7 +1994,6 @@ static void hc_release_ohci(ohci_t *ohci)
 }
 
 /*-------------------------------------------------------------------------*/
-
 #define USB0_HOST_MODE 0x400
 
 static int rt_usb_set_host(void)
@@ -2020,6 +2020,7 @@ void rt_usb_leave_power_saving(void)
 #endif
         RALINK_REG(RT2880_CLKCFG1_REG) = val;
 }
+
 /*
  * low level initalisation routine, called from usb.c
  */

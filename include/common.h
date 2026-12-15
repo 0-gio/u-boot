@@ -36,6 +36,8 @@ typedef volatile unsigned char	vu_char;
 #include <linux/bitops.h>
 #include <linux/types.h>
 #include <linux/string.h>
+#include <linux/compiler.h>
+
 #include <asm/ptrace.h>
 #include <stdarg.h>
 #if defined(CONFIG_PCI) && defined(CONFIG_440)
@@ -93,8 +95,6 @@ typedef volatile unsigned char	vu_char;
 #define asmlinkage	/* nothing */
 #endif
 
-#include <flash_wrapper.h>
-
 #include <part.h>
 #include <flash.h>
 #include <image.h>
@@ -106,6 +106,25 @@ typedef volatile unsigned char	vu_char;
 #define debug(fmt,args...)
 #define debugX(level,fmt,args...)
 #endif	/* DEBUG */
+
+#define N_CONST_ARR(_x) (sizeof(_x)/sizeof(_x[0]))
+
+#define ALIGN_LEFT(x,y) (x/y*y)
+typedef struct
+   {
+   uint32_t magic;
+   uint32_t boot_address;
+   uint32_t boot_image_addr;
+   }
+uboot_data;
+extern uboot_data g_uboot_data;
+enum ERR_BOOTM_t
+{	
+	ERR_BOOTM_OK = 0,
+	ERR_BOOTM_MAGIC_DISMATCH,
+	ERR_BOOTM_TYPE_DISMATCH,
+	ERR_BOOTM_TRY_UBOOT,
+};
 
 #ifndef BUG
 #define BUG() do { \
@@ -128,8 +147,6 @@ typedef volatile unsigned char	vu_char;
 #define ALLOC_CACHE_ALIGN_BUFFER(type, name, size)                      \
         ALLOC_ALIGN_BUFFER(type, name, size, ARCH_DMA_MINALIGN)
 
-/* Force a compilation error if condition is true */
-#define BUILD_BUG_ON(condition) ((void)sizeof(char[1 - 2*!!(condition)]))
 
 typedef void (interrupt_handler_t)(void *);
 
@@ -182,24 +199,6 @@ typedef void (interrupt_handler_t)(void *);
 #define NUM_RX_DESC 24
 #define NUM_TX_DESC 24
 
-#define ARRAY_SIZE(x) (sizeof(x) / sizeof((x)[0]))
-
-#define ALIGN(x,a)		__ALIGN_MASK((x),(typeof(x))(a)-1)
-#define __ALIGN_MASK(x,mask)	(((x)+(mask))&~(mask))
-
-#define likely(x)	__builtin_expect(!!(x), 1)
-#define unlikely(x)	__builtin_expect(!!(x), 0)
-
-/**
- * container_of - cast a member of a structure out to the containing structure
- * @ptr:	the pointer to the member.
- * @type:	the type of the container struct this is embedded in.
- * @member:	the name of the member within the struct.
- *
- */
-#define container_of(ptr, type, member) ({			\
-	const typeof( ((type *)0)->member ) *__mptr = (ptr);	\
-	(type *)( (char *)__mptr - offsetof(type,member) );})
 
 //   For loopback test
 
@@ -258,7 +257,6 @@ int	checkdram     (void);
 char *	strmhz(char *buf, long hz);
 int	last_stage_init(void);
 extern ulong monitor_flash_len;
-int	reset_to_default(void);
 
 /* common/flash.c */
 void flash_perror (int);
@@ -269,7 +267,8 @@ int	autoscript (ulong addr);
 /* common/cmd_bootm.c */
 void	print_image_hdr (image_header_t *hdr);
 
-extern ulong load_addr;		/* Default Load Address */
+extern unsigned int load_addr;		/* Default Load Address */
+extern unsigned int load_uboot_data_addr;		/* Default Load Address */
 
 /* common/cmd_nvedit.c */
 int	env_init     (void);
@@ -682,4 +681,5 @@ void	show_boot_progress (int status);
 
 #define ALIGN(x,a)		__ALIGN_MASK((x),(typeof(x))(a)-1)
 #define __ALIGN_MASK(x,mask)	(((x)+(mask))&~(mask))
+
 #endif	/* __COMMON_H_ */

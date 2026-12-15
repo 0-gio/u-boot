@@ -335,8 +335,7 @@ extern int		NetState;		/* Network loop state		*/
 extern int		NetRestartWrap;		/* Tried all network devices	*/
 #endif
 
-typedef enum { BOOTP, RARP, ARP, TFTP, DHCP, PING, DNS, NFS, CDP, NETCONS, TFTPD } proto_t;
-//typedef enum { BOOTP, RARP, ARP, TFTP, DHCP, PING, DNS, NFS, CDP, NETCONS } proto_t;
+typedef enum { BOOTP, RARP, ARP, TFTP, DHCP, PING, DNS, NFS, CDP, NETCONS } proto_t;
 
 /* from net/net.c */
 extern char	BootFile[128];			/* Boot File name		*/
@@ -350,6 +349,15 @@ extern IPaddr_t	NetPingIP;			/* the ip address to ping 		*/
 extern ushort CDPNativeVLAN;
 extern ushort CDPApplianceVLAN;
 #endif
+
+#if defined(MINI_WEB_SERVER_SUPPORT)
+/* Initialize the httpd adapter */
+extern int	NetLoopHttpd(void);
+
+/* Transmit httpd message */
+extern void	NetSendHttpd(void);
+#endif
+
 
 /* Initialize the network adapter */
 extern int	NetLoop(proto_t);

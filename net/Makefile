@@ -28,6 +28,11 @@ include $(TOPDIR)/config.mk
 LIB	= libnet.a
 
 OBJS	= net.o tftp.o eth.o 
+
+ifeq ($(MINI_WEB_SERVER_SUPPORT), y)
+OBJS	+= httpd.o 
+endif
+
 all:	$(LIB)
 
 $(LIB):	$(START) $(OBJS)

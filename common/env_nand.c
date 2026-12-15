@@ -1,5 +1,13 @@
 #include <common.h>
 
+/* DETAIL:
+1)for the firstuboot, no knowledge of ubooenv. So USE_UBOOT_ENV is not enabled. 
+2)for the mainuboot, it knows the ubootenv partition and try to load data from it. If loading fails, it uses its default 
+ubootenv. But it can't modify the ubootenv partiton, so ENABLE_ENV_SAVE is not enabled here.  Only USE_UBOOT_ENV is enabled.
+3) for the imageuboot, it can modify the ubootenv parititon. If ubootenv partition is null, it will save its default ubootenv 
+into this partition. USE_UBOOT_ENV and ENABLE_ENV_SAVE are all enabled.
+*/
+
 #if defined(CFG_ENV_IS_IN_NAND) /* Environment is in NAND Flash */
 
 #include <command.h>
@@ -46,7 +54,7 @@ int env_init(void)
 int nand_env_init(void)
 {
 	DECLARE_GLOBAL_DATA_PTR;
-
+#ifdef USE_UBOOT_ENV
 	env_ptr = (env_t *)malloc(CFG_ENV_SIZE);
 	if (env_ptr == NULL)
 		return -1;
@@ -62,16 +70,20 @@ int nand_env_init(void)
 		gd->env_valid = 1;
 		return(0);
 	}
+#endif
 
 	gd->env_addr  = (ulong)&default_environment[0];
 	gd->env_valid = 0;
+
+
 	return (0);
 }
 
 #ifdef CMD_SAVEENV
-
 int saveenv(void)
 {
+
+#ifdef ENABLE_ENV_SAVE
 	int	len, rc;
 	ulong	flash_sect_addr;
 	int rcode = 0;
@@ -80,10 +92,13 @@ int saveenv(void)
 	uchar*   env_buffer = malloc(CFG_BLOCKSIZE);
 	if (env_buffer == NULL)
 		return -1;
+
+	
 #else	
 #if defined(CFG_BLOCKSIZE) && (CFG_BLOCKSIZE > CFG_ENV_SIZE)
 	ulong	flash_offset;
 	uchar	env_buffer[CFG_BLOCKSIZE];
+	
 #else
 	uchar *env_buffer = (char *)env_ptr;
 #endif	/* CFG_BLOCKSIZE */
@@ -95,19 +110,20 @@ int saveenv(void)
 	flash_sect_addr	= ((ulong)flash_addr) & ~(CFG_BLOCKSIZE-1);
 	len	= CFG_BLOCKSIZE;
 
-	/*
-	debug ( "copy old content: "
+	
+	printf ( "copy old content: "
 		"sect_addr: %08lX  env_addr: %08lX  offset: %08lX\n",
 		flash_sect_addr, (ulong)flash_addr, flash_offset);
-	*/
 
+/* TODO why? */
+#if 1
 	/* copy old contents to temporary buffer */
 	if (ranand_read(env_buffer, flash_sect_addr, len) != len)
 	{
 		rcode = 1;
 		goto out;
 	}
-
+#endif
 	/* copy current environment to temporary buffer */
 	memcpy ((uchar *)((unsigned long)env_buffer + flash_offset),
 		env_ptr, CFG_ENV_SIZE);
@@ -135,6 +151,10 @@ out:
 	free(env_buffer);
 #endif	
 	return rcode;
+#else/*ENABLE_ENV_SAVE*/
+	printf("env save is disabled! ");
+	return 0;
+#endif/*ENABLE_ENV_SAVE*/
 }
 
 #endif /* CMD_SAVEENV */
@@ -142,9 +162,11 @@ out:
 
 void env_relocate_spec (void)
 {
+#ifdef USE_UBOOT_ENV
 #if !defined(ENV_IS_EMBEDDED)
 	ranand_read((u8 *)env_ptr, (unsigned int)flash_addr, CFG_ENV_SIZE);
 #endif /* ! ENV_IS_EMBEDDED */
+#endif
 }
 
 #endif /* CFG_ENV_IS_IN_NAND */

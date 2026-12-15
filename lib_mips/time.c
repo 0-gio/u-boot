@@ -62,15 +62,6 @@ __attribute__((nomips16)) ulong get_timer(ulong base)
 	return mips_count_get() - base;
 }
 
-void vdelay (unsigned long usec)
-{
-	ulong tmo;
-	ulong start = get_timer(0);
-
-	tmo = usec * (580/2); // original mips_cpu_feq is 0 -> it should be the MTK's bug
-	while ((ulong)((mips_count_get() - start)) < tmo)
-		/*NOP*/;
-}
 
 __attribute__((nomips16)) void udelay (unsigned long usec)
 {

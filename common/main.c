@@ -456,6 +456,13 @@ void main_loop (void)
 	}
 #endif
 
+#if defined(MINI_WEB_SERVER_SUPPORT)
+	s = getenv("miniweb");
+	if (s)
+	{
+		run_command ("httpd", 0);
+	}
+#endif
 	/*
 	 * Main Loop for Monitor Command Processing
 	 */

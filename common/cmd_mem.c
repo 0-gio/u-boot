@@ -38,7 +38,6 @@
 
 extern ulong		NetBootFileXferSize;
 
-
 #if (CONFIG_COMMANDS & CFG_CMD_MEMORY)
 int cmd_get_data_size(char* arg, int default_size)
 {
@@ -210,7 +209,7 @@ int do_mem_nm ( cmd_tbl_t *cmdtp, int flag, int argc, char *argv[])
 {
 	return mod_mem (cmdtp, 0, flag, argc, argv);
 }
-#if !defined(SHRINK_UBOOT)
+
 int do_mem_base (cmd_tbl_t *cmdtp, int flag, int argc, char *argv[])
 {
 	if (argc > 1) {
@@ -369,10 +368,9 @@ int do_mem_loopw (cmd_tbl_t *cmdtp, int flag, int argc, char *argv[])
 	}
 }
 #endif /* CONFIG_LOOPW */
-#endif //SHRINK_UBOOT
 
-#ifdef RT2880_U_BOOT_CMD_OPEN
-#if !defined(SHRINK_UBOOT)
+
+#ifdef CONFIG_BOOT_CMD_MTEST
 /*
  * Perform a memory test. A more complete alternative test can be
  * configured using CFG_ALT_MEMTEST. The complete test loops until
@@ -681,7 +679,6 @@ int do_mem_mtest (cmd_tbl_t *cmdtp, int flag, int argc, char *argv[])
 	return rcode;
 #endif
 }
-#endif //SHRINK_UBOOT
 #endif /* RT2880_U_BOOT_CMD_OPEN */
 
 /* Modify memory.
@@ -791,7 +788,6 @@ mod_mem(cmd_tbl_t *cmdtp, int incrflag, int flag, int argc, char *argv[])
 	return 0;
 }
 
-#if !defined(SHRINK_UBOOT)
 #ifndef CONFIG_CRC32_VERIFY
 
 #ifdef RT2880_U_BOOT_CMD_OPEN
@@ -881,7 +877,7 @@ int do_mem_crc (cmd_tbl_t *cmdtp, int flag, int argc, char *argv[])
 }
 #endif
 #endif	/* CONFIG_CRC32_VERIFY */
-#endif //SHRINK_UBOOT
+
 /**************************************************/
 U_BOOT_CMD(
 	md,     3,     1,      do_mem_md,
@@ -945,8 +941,7 @@ U_BOOT_CMD(
 );
 #endif /* CONFIG_LOOPW */
 
-#if !defined(SHRINK_UBOOT)
-#ifdef RT2880_U_BOOT_CMD_OPEN
+#ifdef CONFIG_BOOT_CMD_MTEST
 U_BOOT_CMD(
 	mtest,    4,    1,     do_mem_mtest,
 	"mtest   - simple RAM test\n",
@@ -954,7 +949,7 @@ U_BOOT_CMD(
 	"    - simple RAM read/write test\n"
 );
 #endif
-#endif //SHRINK_UBOOT
+
 #ifdef RALINK_SSO_TEST_FUN
 int do_sso_test(cmd_tbl_t *cmdtp, int flag, int argc, char *argv[])
 {

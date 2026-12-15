@@ -49,8 +49,6 @@
 #define PHY_CONTROL_1 		0x0000   
 #define MDIO_PHY_CONTROL_0	(RALINK_ETH_SW_BASE + PHY_CONTROL_0)
 #define MDIO_PHY_CONTROL_1 	(RALINK_ETH_SW_BASE + PHY_CONTROL_1)
-
-
 #define enable_mdio(x)
 #define GPIO_MDIO_BIT		(1<<12)
 #define GPIO_PURPOSE_SELECT	0x60
@@ -86,88 +84,6 @@ void enable_mdio(int enable)
 #if defined (RT6855A_FPGA_BOARD) || defined (RT6855A_ASIC_BOARD)
 #define enable_mdio(x)
 #endif
-
-#if defined(SWITCH_CHIP_RTL8367RB)
-#if defined(MDC_MDIO_OPERATION)
-void ctrl_mdc_clock(int enable)
-{
-	u32 data = inw(GPIO_PRUPOSE);
-	if(enable)
-		data &= ~GPIO_MDIO_BIT;
-	else
-		data |= GPIO_MDIO_BIT;
-	outw(GPIO_PRUPOSE, data);
-}
-#else
-static inline void ctrl_mdc_clock(int enable) { }
-#endif
-
-/* Configure MDC frequency
- * @return:
- * 	0:	success
- * 	-1:	invalid parameter.
- */
-static int setup_mdc_freq(u32 freq)
-{
-	u32 data, mask = 0;
-
-	if (freq == 512)
-		mask = 3;
-	else if (freq == 1)
-		mask = 2;
-	else if (freq == 2)
-		mask = 1;
-	else if (freq == 4)
-		mask = 0;
-	else
-		return -1;
-
-	data = inw(MDIO_PHY_CONTROL_1);
-
-	data &= ~(3 << 6);
-	data |= (mask << 6);
-
-	/* Disable auto-polling and clear PHY device #1 address */
-	data &= ~(0x1F << 24);
-
-	outw(MDIO_PHY_CONTROL_1, data);
-
-	return 0;
-}
-
-static void print_mdc_freq(void)
-{
-	u32 data;
-	char *mdc_freq[4] = {"4MHz", "2MHz", "1MHz", "512kHz"};
-
-	data = inw(MDIO_PHY_CONTROL_1);
-	printf("MDC: %s\n", mdc_freq[(inw(MDIO_PHY_CONTROL_1) >> 6) & 3]);
-}
-
-void mii_mgr_init(void)
-{
-	int r;
-	char *f;
-	unsigned int freq = 512;
-	u32 data = inw(GPIO_PRUPOSE);
-
-	f = getenv("mdio.clk");
-	if (f)
-		freq = simple_strtoul(f, NULL, 10);
-	ctrl_mdc_clock(0);
-	do {
-		r = setup_mdc_freq(freq);
-		if (!r || (r && freq == 512))
-			break;
-		freq = 512;
-	} while (r);
-	print_mdc_freq();
-
-	/* Disable MDC clock by default */
-	data |= GPIO_MDIO_BIT;
-	outw(GPIO_PRUPOSE, data);
-}
-#endif /* SWITCH_CHIP_RTL8367RB */
 
 #if defined (RT6855_FPGA_BOARD) || defined (RT6855_ASIC_BOARD) || \
     defined (RT6855A_FPGA_BOARD) || defined (RT6855A_ASIC_BOARD) || \
@@ -273,7 +189,6 @@ u32 mii_mgr_write(u32 phy_addr, u32 phy_register, u32 write_data)
 		}
 	}
 }
-
 #elif defined (MT7621_FPGA_BOARD) || defined (MT7621_ASIC_BOARD) || defined (MT7620_ASIC_BOARD)
 u32 __mii_mgr_read(u32 phy_addr, u32 phy_register, u32 *read_data)
 {
@@ -281,6 +196,9 @@ u32 __mii_mgr_read(u32 phy_addr, u32 phy_register, u32 *read_data)
 	u32 volatile  			data 	= 0;
 	u32			  	rc		= 0;
 	unsigned long volatile  t_start = get_timer(0);
+	
+	//printf("\n MDIO Read operation!!\n");
+	// make sure previous read operation is complete
 	while(1)
 	{
 		// 0 : Read/write operation complet
@@ -292,11 +210,13 @@ u32 __mii_mgr_read(u32 phy_addr, u32 phy_register, u32 *read_data)
 			return rc;
 		}
 	}
-
+	
 	data  = (0x01 << 16) | (0x02 << 18) | (phy_addr << 20) | (phy_register << 25);
 	outw(MDIO_PHY_CONTROL_0, data);
 	data |= (1<<31);
 	outw(MDIO_PHY_CONTROL_0, data);
+	//printf("\n Set Command [0x%08X] to PHY 0x%8x!!\n", data, MDIO_PHY_CONTROL_0);
+
 	
 	// make sure read operation is complete
 	t_start = get_timer(0);
@@ -814,7 +734,7 @@ void dump_phy_reg(int port_no, int from, int to, int is_local, int page_no)
 int rt2880_mdio_access(cmd_tbl_t *cmdtp, int flag, int argc, char *argv[])
 {
 	u32 addr;
-	u32 phy_addr=0;
+	u32 phy_addr;
 	u32 value = 0,bit_offset,temp;
 	u32 i=0, j=0;
 
@@ -861,23 +781,24 @@ int rt2880_mdio_access(cmd_tbl_t *cmdtp, int flag, int argc, char *argv[])
 			printf ("Usage:\n%s\n", cmdtp->usage);
 			return 1;
 	    	}
-		phy_addr = simple_strtoul(argv[1], NULL, 0);
+		phy_addr = simple_strtoul(argv[1], NULL, 10);
 #if defined (MT7621_FPGA_BOARD) || defined (MT7621_ASIC_BOARD) || \
     defined (P5_RGMII_TO_MAC_MODE) || defined (MAC_TO_MT7530_MODE)
 		if(phy_addr == 31) {
 			addr = simple_strtoul(argv[2], NULL, 16);
 		} else {
-		addr = simple_strtoul(argv[2], NULL, 0);
+			addr = simple_strtoul(argv[2], NULL, 10);
 		}
 #else
-		addr = simple_strtoul(argv[2], NULL, 0);
+		addr = simple_strtoul(argv[2], NULL, 10);
 #endif
 		phy_addr &=0x1f;
 
 		if(mii_mgr_read(phy_addr, addr, &value))
-			printf("\n mdio.r phy_addr[0x%02X] reg[0x%08X]=0x%04X\n", phy_addr, addr, value);
-		else
-			printf("\n Read phy_addr[0x%02X] reg[0x%08X] is Fail!!\n", phy_addr, addr);
+			printf("\n mdio.r addr[0x%08X]=0x%08X\n",addr,value);
+		else {
+			printf("\n Read addr[0x%08X] is Fail!!\n",addr);
+		}
 	}
 	else if(!memcmp(argv[0],"mdio.w",sizeof("mdio.w")))
 	{
@@ -885,24 +806,26 @@ int rt2880_mdio_access(cmd_tbl_t *cmdtp, int flag, int argc, char *argv[])
 			printf ("Usage:\n%s\n", cmdtp->usage);
 			return 1;
 	    	}
-		phy_addr = simple_strtoul(argv[1], NULL, 0);
+		phy_addr = simple_strtoul(argv[1], NULL, 10);
 #if defined (MT7621_FPGA_BOARD) || defined (MT7621_ASIC_BOARD) || \
     defined (P5_RGMII_TO_MAC_MODE) || defined (MAC_TO_MT7530_MODE)
 		if(phy_addr == 31) {
 			addr = simple_strtoul(argv[2], NULL, 16);
 		} else {
-		addr = simple_strtoul(argv[2], NULL, 0);
+			addr = simple_strtoul(argv[2], NULL, 10);
 		}
 #else
-		addr = simple_strtoul(argv[2], NULL, 0);
+		addr = simple_strtoul(argv[2], NULL, 10);
 #endif
-		value = simple_strtoul(argv[3], NULL, 0);
+		value = simple_strtoul(argv[3], NULL, 16);
 		phy_addr &=0x1f;
 
-		if(mii_mgr_write(phy_addr, addr,value))
-			printf("\n mdio.w phy_addr[0x%02X] reg[0x%08X] value[0x%08X]\n", phy_addr, addr, value);
-		else
-			printf("\n Write phy_addr[0x%02X] reg[0x%08X] is Fail!!\n", phy_addr, addr);
+		if(mii_mgr_write(phy_addr, addr,value)) {
+			printf("\n mdio.w addr[0x%08X]  value[0x%08X]\n",addr,value);
+		}
+		else {
+			printf("\n Write[0x%08X] is Fail!!\n",addr);
+		}
 	}
 	else if(!memcmp(argv[0],"mdio.wb",sizeof("mdio.wb")))
 	{
@@ -910,11 +833,14 @@ int rt2880_mdio_access(cmd_tbl_t *cmdtp, int flag, int argc, char *argv[])
 			printf ("Usage:\n%s\n", cmdtp->usage);
 			return 1;
 		}
-		addr = simple_strtoul(argv[1], NULL, 0);
-		bit_offset = simple_strtoul(argv[2], NULL, 0);
-		value = simple_strtoul(argv[3], NULL, 0);
+		addr = simple_strtoul(argv[1], NULL, 10);
+		bit_offset = simple_strtoul(argv[2], NULL, 10);
+		value = simple_strtoul(argv[3], NULL, 10);
 
-		if(!mii_mgr_read(31, addr,&temp)) {
+		if(mii_mgr_read(31, addr,&temp)) {
+		    
+		}
+		else {
 			printf("\n Rasd PHY fail while mdio.wb was called\n");
 			return 1;
 		}
@@ -928,10 +854,12 @@ int rt2880_mdio_access(cmd_tbl_t *cmdtp, int flag, int argc, char *argv[])
 			temp &= ~(1<<bit_offset);
 		}
 
-		if(mii_mgr_write(31, addr,temp))
-			printf("\n mdio.wb phy_addr[0x%02X] reg[0x%08X]  value[0x%08X]\n", 31, addr, temp);
-		else
-			printf("\n Write phy_addr[0x%02X] reg[0x%08X] is Fail!!\n", phy_addr, addr);
+		if(mii_mgr_write(31, addr,temp)) {
+			printf("\n mdio.wb addr[0x%08X]  value[0x%08X]\n",addr,temp);
+		}
+		else {
+			printf("\n Write[0x%08X] is Fail!!\n",addr);
+		}
 	}
 	else if(!memcmp(argv[0],"mdio.d",sizeof("mdio.d")))
 	{
@@ -1019,11 +947,11 @@ int rt2880_mdio_access(cmd_tbl_t *cmdtp, int flag, int argc, char *argv[])
 U_BOOT_CMD(
  	mdio,	4,	1,	rt2880_mdio_access,
  	"mdio   - Ralink PHY register R/W command !!\n",
- 	"mdio.r phy_addr reg_addr \n"
- 	"mdio.w phy_addr reg_addr data \n"
+ 	"mdio.r [phy_addr(dec)] [reg_addr(dec)] \n"
+ 	"mdio.w [phy_addr(dec)] [reg_addr(dec)] [data(HEX)] \n"
  	"mdio.anoff GMAC1 Force link status enable !!  \n"
  	"mdio.anon GMAC1 Force link status disable !!  \n"
- 	"mdio.wb phy register bit offset Value(0/1)  \n"
+ 	"mdio.wb [phy register(dec)] [bit offset(Dec)] [Value(0/1)]  \n"
  	"mdio.d - dump all Phy registers \n"
- 	"mdio.d phy register - dump Phy registers \n"
+ 	"mdio.d [phy register(dec)] - dump Phy registers \n"
 );

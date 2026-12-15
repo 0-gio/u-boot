@@ -41,8 +41,6 @@
 #else
 #define FAT_PRINTF(fmt,args...)
 #endif
- 
- /*
 
 /*
  * Convert a string to lowercase.
@@ -305,6 +303,7 @@ get_cluster (fsdata *mydata, __u32 clustnum, __u8 *buffer,
 	if (size % mydata->sect_size) {
 		__u8 tmp_buf[mydata->sect_size];
 		__u8 *tmpbuf = (__u8 *)KSEG1ADDR(&tmp_buf[0]);
+
 		idx = size / mydata->sect_size;
 		ret = disk_read(startsect + idx, 1, tmpbuf);
 		if (ret != 1) {
@@ -331,12 +330,13 @@ get_contents (fsdata *mydata, dir_entry *dentptr, __u8 *tmp_buf,
 {
 	unsigned long filesize = FAT2CPU32(dentptr->size), gotsize = 0;
 	unsigned int bytesperclust = mydata->clust_size * mydata->sect_size;
+	unsigned long actsize;
 	__u32 curclust = START(dentptr);
 	__u32 endclust, newclust;
-	unsigned long actsize;
+	__u8 *buffer = (__u8 *)KSEG1ADDR(tmp_buf);
 
 	FAT_PRINTF("Filesize: %ld bytes\n", filesize);
-	__u8 *buffer = (__u8 *)KSEG1ADDR(tmp_buf);
+
 	if (maxsize > 0 && filesize > maxsize)
 		filesize = maxsize;
 
@@ -545,6 +545,7 @@ static __u8 mkcksum (const char *str)
  */
 __attribute__ ((__aligned__ (__alignof__ (dir_entry))))
 __u8 get_dentfromdir_block_buf[MAX_CLUSTSIZE];
+
 static dir_entry *get_dentfromdir (fsdata *mydata, int startsect,
 				   char *filename, dir_entry *retdent,
 				   int dols)
@@ -555,6 +556,7 @@ static dir_entry *get_dentfromdir (fsdata *mydata, int startsect,
 	__u8* get_dentfromdir_block = (__u8 *)KSEG1ADDR(&get_dentfromdir_block_buf[0]);
 
 	FAT_PRINTF("get_dentfromdir: %s\n", filename);
+
 	while (1) {
 		dir_entry *dentptr;
 
@@ -776,6 +778,7 @@ exit:
 
 __attribute__ ((__aligned__ (__alignof__ (dir_entry))))
 __u8 do_fat_read_block_buf[MAX_CLUSTSIZE];
+
 long
 do_fat_read (const char *filename, void *buffer, unsigned long maxsize,
 	     int dols)
@@ -797,6 +800,7 @@ do_fat_read (const char *filename, void *buffer, unsigned long maxsize,
 	int rootdir_size = 0;
 	int j;
 	__u8 *do_fat_read_block = KSEG1ADDR(&do_fat_read_block_buf[0]);
+
 	if (read_bootsectandvi(&bs, &volinfo, &mydata->fatsize)) {
 		FAT_PRINTF("Error: reading boot sector\n");
 		return -1;
@@ -836,7 +840,6 @@ do_fat_read (const char *filename, void *buffer, unsigned long maxsize,
 	}
 
 	mydata->fatbufnum = -1;
-
 	mydata->fatbuf = (__u8 *)KSEG1ADDR(malloc(FATBUFSIZE));
 	if (mydata->fatbuf == NULL) {
 		FAT_PRINTF("Error: allocating memory\n");
@@ -848,13 +851,11 @@ do_fat_read (const char *filename, void *buffer, unsigned long maxsize,
 #endif
 	FAT_PRINTF("FAT%d, fat_sect: %d, fatlength: %d\n",
 	       mydata->fatsize, mydata->fat_sect, mydata->fatlength);
-
 	FAT_PRINTF("Rootdir begins at cluster: %d, sector: %d, offset: %x\n"
 	       "Data begins at: %d\n",
 	       root_cluster,
 	       mydata->rootdir_sect,
 	       mydata->rootdir_sect * mydata->sect_size, mydata->data_begin);
-
 	FAT_PRINTF("Sector size: %d, cluster size: %d\n", mydata->sect_size,
 	      mydata->clust_size);
 
@@ -1032,7 +1033,6 @@ do_fat_read (const char *filename, void *buffer, unsigned long maxsize,
 
 			goto rootdir_done;	/* We got a match */
 		}
-
 		FAT_PRINTF("END LOOP: j=%d   clust_size=%d\n", j,
 		       mydata->clust_size);
 
@@ -1119,6 +1119,7 @@ rootdir_done:
 
 	ret = get_contents(mydata, dentptr, buffer, maxsize);
 	FAT_PRINTF("Size: %d, got: %ld\n", FAT2CPU32(dentptr->size), ret);
+
 exit:
 	free(KSEG0ADDR(mydata->fatbuf));
 	return ret;

@@ -26,7 +26,12 @@ include $(TOPDIR)/config.mk
 LIB	= lib$(BOARD).a
 
 
-OBJS	= $(BOARD).o serial.o 
+CPU=$(patsubst %_ASIC_BOARD,%,$(filter %_ASIC_BOARD,$(.VARIABLES)))
+
+CFLAGS+=-DCONFIG_RALINK_$(CPU)
+
+MODEL_NAME=$(patsubst TP_MODEL_%,%,$(filter TP_MODEL_%,$(.VARIABLES)))
+OBJS	= $(BOARD).o serial.o ralink_gpio_$(MODEL_NAME).o ralink_gpio_$(CPU).o
 ifeq ($(CFG_ENV_IS), IN_FLASH)
 OBJS	+= flash.o 
 endif

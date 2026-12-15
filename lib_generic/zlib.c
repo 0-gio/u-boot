@@ -2101,7 +2101,6 @@ z_stream *z;
 
 /* From: zutil.c,v 1.8 1995/05/03 17:27:12 jloup Exp */
 
-#if !defined(SHRINK_UBOOT)       
 char *zlib_version = ZLIB_VERSION;
 
 char *z_errmsg[] = {
@@ -2160,5 +2159,3 @@ uLong adler32(adler, buf, len)
     }
     return (s2 << 16) | s1;
 }
-
-#endif //SHRINK_UBOOT

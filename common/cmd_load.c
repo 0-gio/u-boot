@@ -30,10 +30,6 @@
 #include <net.h>
 #include <exports.h>
 
-#if defined(ASUS_RTN14U) || defined(ASUS_RTAC52U) || defined(ASUS_RTAC51U) || defined(ASUS_RTN11P) || defined(ASUS_RTN54U) || defined(ASUS_RTAC1200HP) || defined(ASUS_RTN56UB1) || defined(ASUS_RTAC1200GA1) || defined(ASUS_RTAC1200GU) || defined(ASUS_RTAC54U) || defined(ASUS_RTAC1200) || defined(ASUS_RPAC56)  || defined(ASUS_RPAC87)
-extern int do_bootm (cmd_tbl_t *cmdtp, int flag, int argc, char *argv[]);
-#endif
-
 #if (CONFIG_COMMANDS & CFG_CMD_LOADS)
 static ulong load_serial (ulong offset);
 static int read_record (char *buf, ulong len);
@@ -536,26 +532,6 @@ int do_load_serial_bin (cmd_tbl_t *cmdtp, int flag, int argc, char *argv[])
 		}
 	}
 
-#if defined(ASUS_RTN14U) || defined(ASUS_RTAC52U) || defined(ASUS_RTAC51U) || defined(ASUS_RTN11P) || defined(ASUS_RTN54U) || defined(ASUS_RTAC1200HP) || defined(ASUS_RTN56UB1) || defined(ASUS_RTAC1200GA1) || defined(ASUS_RTAC1200GU) || defined(ASUS_RTAC54U) || defined(ASUS_RTAC1200) || defined(ASUS_RPAC56)  || defined(ASUS_RPAC87)
-	if(argc==4) //run in sdram
-	{   
-		/* Loading ok, check if we should attempt an auto-start */
-		if (((s = getenv("autostart")) != NULL) && (strcmp(s,"yes") == 0)) {
-			char *local_args[2];
-			local_args[0] = argv[0];
-			local_args[1] = NULL;
-	
-	         	setenv("autostart", "no");
-       	  		s = getenv("bootfile");
-	      		printf("save bootfile= %s\n", s);
-         		saveenv();		
-      
-			printf ("Automatic boot of image at addr 0x%08lX ...\n",	load_addr);
-			rcode = do_bootm (cmdtp, 0, 1, local_args);
-
-		}
-	}
-#else	
 #ifdef CONFIG_AUTOSCRIPT
 	if (load_addr) {
 		char *s;
@@ -566,7 +542,6 @@ int do_load_serial_bin (cmd_tbl_t *cmdtp, int flag, int argc, char *argv[])
 		}
 	}
 #endif
-#endif	
 
 	return rcode;
 }

@@ -216,7 +216,6 @@ void usb_display_ep_desc(struct usb_endpoint_descriptor *epdesc)
 /* main routine to diasplay the configs, interfaces and endpoints */
 void usb_display_config(struct usb_device *dev)
 {
-
 	struct usb_config *config;
 	struct usb_interface *ifdesc;
 	struct usb_endpoint_descriptor *epdesc;
@@ -228,7 +227,7 @@ void usb_display_config(struct usb_device *dev)
 		ifdesc = &config->if_desc[i];
 	usb_display_if_desc(&ifdesc->desc, dev);
 		for (ii = 0; ii < ifdesc->no_of_ep; ii++) {
-		   	epdesc = &ifdesc->ep_desc[ii];
+			epdesc = &ifdesc->ep_desc[ii];
 			usb_display_ep_desc(epdesc);
 		}
 	}
@@ -291,7 +290,6 @@ void usb_show_tree_graph(struct usb_device *dev,char *pre)
 	pre[index]=0;
 	printf(" %s (%s, %dmA)\n",usb_get_class_desc(dev->config.if_desc[0].desc.bInterfaceClass),
 		portspeed(dev->speed),dev->config.desc.bMaxPower * 2);
-
 	if (strlen(dev->mf) ||
 	   strlen(dev->prod) ||
 	   strlen(dev->serial))
@@ -456,7 +454,6 @@ int do_usbboot (cmd_tbl_t *cmdtp, int flag, int argc, char *argv[])
  */
 int do_usb (cmd_tbl_t *cmdtp, int flag, int argc, char *argv[])
 {
-
 	int i;
 	struct usb_device *dev = NULL;
 #ifdef CONFIG_USB_STORAGE
@@ -655,3 +652,4 @@ U_BOOT_CMD(
 );
 #endif
 #endif
+

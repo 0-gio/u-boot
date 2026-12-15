@@ -35,7 +35,20 @@ extern int do_bootm (cmd_tbl_t *, int, int, char *[]);
 extern int modifies;
 static int netboot_common (int, cmd_tbl_t *, int , char *[]);
 
-#if !defined(SHRINK_UBOOT)
+#if defined(MINI_WEB_SERVER_SUPPORT)
+int do_httpd(cmd_tbl_t *cmdtp, int flag, int argc, char *argv[]){
+	all_led_on();
+	int ret = NetLoopHttpd();
+	all_led_off();
+	return ret;
+}
+U_BOOT_CMD(
+	httpd, 1, 1, do_httpd, 
+	"httpd -start www server for firmware recovery\n", 
+	NULL);
+#endif
+
+
 #ifdef RALINK_CMDLINE
 #ifdef RT2880_U_BOOT_CMD_OPEN
 int do_bootp (cmd_tbl_t *cmdtp, int flag, int argc, char *argv[])
@@ -50,7 +63,6 @@ U_BOOT_CMD(
 );
 #endif
 #endif
-#endif//SHRINK_UBOOT
 
 int do_tftpb (cmd_tbl_t *cmdtp, int flag, int argc, char *argv[])
 {
@@ -68,7 +80,6 @@ U_BOOT_CMD(
 );
 #endif
 
-#if !defined(SHRINK_UBOOT)
 #ifdef RT2880_U_BOOT_CMD_OPEN
 #ifdef RALINK_CMDLINE
 int do_rarpb (cmd_tbl_t *cmdtp, int flag, int argc, char *argv[])
@@ -83,7 +94,6 @@ U_BOOT_CMD(
 );
 #endif
 #endif
-#endif//SHRINK_UBOOT
 #if (CONFIG_COMMANDS & CFG_CMD_DHCP)
 int do_dhcp (cmd_tbl_t *cmdtp, int flag, int argc, char *argv[])
 {
@@ -193,12 +203,6 @@ netboot_common (int proto, cmd_tbl_t *cmdtp, int argc, char *argv[])
       printf("boot file= %s\n", BootFile);
    #endif      
 		break;
-		
-#if defined(ASUS_RTN14U) || defined(ASUS_RTAC52U) || defined(ASUS_RTAC51U) || defined(ASUS_RTN11P) || defined(ASUS_RTN54U) || defined(ASUS_RTAC1200HP) || defined(ASUS_RTN56UB1) || defined(ASUS_RTAC1200GA1) || defined(ASUS_RTAC1200GU) || defined(ASUS_RTAC54U) || defined(ASUS_RTAC1200) || defined(ASUS_RPAC56) || defined(ASUS_RPAC87)
-       case 5: load_addr = simple_strtoul(argv[1], NULL, 16);
-               copy_filename (BootFile, argv[2], sizeof(BootFile));
-               break;
-#endif     
 
 	default: printf ("Usage:\n%s\n", cmdtp->usage);
 		return 1;
@@ -233,22 +237,11 @@ netboot_common (int proto, cmd_tbl_t *cmdtp, int argc, char *argv[])
          s = getenv("bootfile");
 	      printf("save bootfile= %s\n", s);
       #endif
-
 #if (CONFIG_COMMANDS & CFG_CMD_ENV)
          saveenv();		
 #endif
       }
 
-#if defined(ASUS_RTN14U) || defined(ASUS_RTAC52U) || defined(ASUS_RTAC51U) || defined(ASUS_RTN11P) || defined(ASUS_RTN54U) || defined(ASUS_RTAC1200HP) || defined(ASUS_RTN56UB1) || defined(ASUS_RTAC1200GA1) || defined(ASUS_RTAC1200GU) || defined(ASUS_RTAC54U)  || defined(ASUS_RTAC1200) || defined(ASUS_RPAC56) || defined(ASUS_RPAC87)
-      //Eason
-	if((argc==5) && (modifies<1))
-	{
-#if (CONFIG_COMMANDS & CFG_CMD_ENV)
-	   printf("# save env parameters...#\n");
-     	   saveenv();
-#endif   
-	}
-#endif     	
 		printf ("Automatic boot of image at addr 0x%08lX ...\n",	load_addr);
 		rcode = do_bootm (cmdtp, 0, 1, local_args);
 	}

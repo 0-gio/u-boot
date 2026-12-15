@@ -1023,6 +1023,10 @@ int usb_lowlevel_init(int index, enum usb_init_type init, void **controller)
 	if (ehci_reset() != 0)
 		return -1;
 
+#if defined(MT7628_ASIC_BOARD)
+	mt7628_phy_init();
+#endif
+
 #if defined(CONFIG_EHCI_HCD_INIT_AFTER_RESET)
 	if (ehci_hcd_init() != 0)
 		return -1;

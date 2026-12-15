@@ -27,9 +27,7 @@
 #include <zlib.h>
 #include <asm/byteorder.h>
 #include <asm/addrspace.h>
-#include "../autoconf.h"
-#include <nand_api.h>
-
+#include <partition.h>
 #define	LINUX_MAX_ENVS		256
 #define	LINUX_MAX_ARGS		256
 
@@ -38,10 +36,6 @@
 # define SHOW_BOOT_PROGRESS(arg)	show_boot_progress(arg)
 #else
 # define SHOW_BOOT_PROGRESS(arg)
-#endif
-
-#ifdef crc32
-#undef crc32
 #endif
 
 extern image_header_t header;           /* from cmd_bootm.c */
@@ -58,18 +52,136 @@ static int	linux_env_idx;
 static void linux_params_init (ulong start, char * commandline);
 static void linux_env_set (char * env_name, char * env_val);
 
-#if defined(ASUS_RTAC85U) || defined(ASUS_RTAC85P) || defined (ASUS_RTACRH26)
-#define ROOT_MTD_DEV	"root=/dev/mtdblock5"
-#if defined(DUAL_TRX)
-#define ROOT_MTD_DEV2	"root=/dev/mtdblock7"
-#endif
-#else
-#define ROOT_MTD_DEV	"root=/dev/mtdblock4"
-#if defined(DUAL_TRX)
-#define ROOT_MTD_DEV2	"root=/dev/mtdblock6"
-#endif
-#endif	/* ASUS_RTAC85U */
+#if defined(CHECK_DUAL_IMAGE_AND_BOOT)
 
+static int modifyRootfsAddr(char *commandline)
+{
+	char addr_str[11];
+	mtd_partition *rootfspart = NULL, *backpart = NULL;
+	/* try sequency: BOOT_OS0_ADDR BOOT_OS1_ADDR CFG_NEXT_BOOT_OFFSET */
+	char *str = getenv(ENV_IMAGE_BOOT);
+	if (str && (strcmp(str, "1") == 0))
+	{
+		rootfspart = get_part(IMAGE1_PART_NAME);
+		backpart = get_part(IMAGE0_PART_NAME);
+	}
+	else
+	{
+		rootfspart = get_part(IMAGE0_PART_NAME);
+		backpart = get_part(IMAGE1_PART_NAME);
+	}
+	
+	BUG_ON(!rootfspart || !backpart);
+	
+/*flashname=MT7621-NAND 
+	mtdparts=MT7621-NAND:0x00160000@0x00000000(uboot)ro,0x000A0000@0x00160000(ubootenv),
+	0x03000000@0x002A0000(os0),0x03000000@0x032A0000(os1),0x00400000@0x04200000(tp_data),
+	0x03000000@0x04600000(data),128M@0(wholeflash),0x03000000@0x002A0000(rootfs)ro ,
+	0x02000000@0x02200000(backup) console=ttyS1,115200 root=/dev/mtdblock2 rootfstype=jffs2 
+	init=/sbin/init printk.time=1 nand0=MT7621-NAND*/
+	
+	char *rootfsstr = strstr(commandline, "(rootfs)");	
+	if (rootfsstr)
+	{
+		rootfsstr -= (sizeof("0x01DC0000@0x00240000")-1);
+		ulong len = simple_strtoul(rootfsstr, NULL, 16);
+		
+		ulong oldstart = simple_strtoul(rootfsstr +  (sizeof("0x01DC0000@")-1), NULL, 16);
+		
+		if ((rootfspart->offset - oldstart) !=0)
+		{
+			printf("len is 0x%08X\n", len);
+			printf("rootfs oldstart is 0x%08X\n", oldstart);
+			printf("boot_os_addr is 0x%08X\n", rootfspart->offset);
+
+			
+			/* modify start addr */
+			sprintf(addr_str, "0x%08X", rootfspart->offset);
+			/* do not including the last '\0' */
+			memcpy(rootfsstr+(sizeof("0x01DC0000@") - 1), addr_str, strlen(addr_str));
+			//printf("%s\n", commandline);
+		}	
+	}
+
+	char *backupstr= strstr(commandline, "(backup)");
+	if (backupstr)
+	{
+		backupstr-=(sizeof("0x01DC0000@0x00240000")-1);
+		ulong len = simple_strtoul(backupstr, NULL, 16);
+		
+		ulong oldstart = simple_strtoul(backupstr +  (sizeof("0x01DC0000@")-1), NULL, 16);
+		
+		if ((backpart->offset - oldstart) !=0)
+		{
+			printf("len is 0x%08X\n", len);
+			printf("backup oldstart is 0x%08X\n", oldstart);
+			printf("boot_os_addr is 0x%08X\n", backpart->offset);
+
+			
+			/* modify start addr */
+			sprintf(addr_str, "0x%08X", backpart->offset);
+			/* do not including the last '\0' */
+			memcpy(backupstr+(sizeof("0x01DC0000@")-1), addr_str, strlen(addr_str));
+			//printf("%s\n", commandline);
+		}	
+	}
+
+	return 0;
+
+}
+
+
+#if 0
+static int modifyBootMtd(char *commandline)
+{
+	int boot_num;
+	char addr_str[11];
+	/* try sequency: BOOT_OS0_ADDR BOOT_OS1_ADDR CFG_NEXT_BOOT_OFFSET */
+	char *str = getenv(BOOT_IMAGE_NAME);
+	if (str && (strcmp(str, "1") == 0))
+		boot_num = 1;
+	else
+		boot_num = 0;
+	
+/*CONFIG_BOOTARGS="flashname=MT7621-NAND 
+mtdparts=MT7621-NAND:0x00160000@0x00000000(uboot)ro,0x000A0000@0x00160000(ubootenv),
+0x03000000@0x002A0000(os0),0x03000000@0x032A0000(os1),0x00400000@0x04200000(tp_data),
+0x03000000@0x04600000(data),128M@0(wholeflash),0x03000000@0x002A0000(rootfs)ro ,
+0x02000000@0x02200000(backup) console=ttyS1,115200 root=/dev/mtdblock2 rootfstype=jffs2 
+init=/sbin/init printk.time=1 nand0=MT7621-NAND*/
+	str= strstr(commandline, "ubi.mtd=");
+	//printf("commandline %s\n", commandline);
+	if (str)
+	{
+		str +=  (sizeof("ubi.mtd=") - 1);
+		ulong oldnum = simple_strtoul(str, NULL, 10);
+		
+		
+		/* modify start addr */
+		sprintf(addr_str, "%d", oldnum + boot_num);
+		/* do not including the last '\0' */
+		memcpy(str, addr_str, strlen(addr_str));
+		printf("change ubimtd\n");		
+		
+	}
+
+	/* change another os to writable for upgrading*/
+	sprintf(addr_str, "(os%d)", 1-boot_num);
+	str= strstr(commandline, addr_str);
+	if (str)
+		{
+
+		str += sizeof("(os0)")-1;
+		memcpy(str, "rw",  strlen("rw"));
+		printf("change rw\n");		
+		}
+	
+	return 0;
+
+}
+#endif
+
+#endif
 void do_bootm_linux (cmd_tbl_t * cmdtp, int flag, int argc, char *argv[],
 		     ulong addr, ulong * len_ptr, int verify)
 {
@@ -83,72 +195,9 @@ void do_bootm_linux (cmd_tbl_t * cmdtp, int flag, int argc, char *argv[],
 	char *commandline = getenv ("bootargs");
 	char env_buf[12];
 	int i;
-	version_t *hw = &(hdr->u.tail.hw[0]);
-	union {
-		uint32_t rfs_offset_net_endian;
-		uint8_t p[4];
-	} u;
-	uint32_t rfs_offset, rfs_addr;
-	rfs_addr = rfs_offset = u.rfs_offset_net_endian = 0;
-	char commandline_buf[256], *p = commandline_buf, tmp_buf[256];
-	int load_ramdisk = 0;
-
+	
 	theKernel =
 		(void (*)(int, char **, char **, int *)) ntohl (hdr->ih_ep);
-
-	/* Check if bootargs is empty */
-	memset(commandline_buf, 0, sizeof(commandline_buf));
-	if (commandline) {
-		strcpy(p, commandline);
-		strcat(p, " ");
-	}
-	if (!strstr(p, "console="))
-#if (BAUDRATE == 57600)
-		strcat(p, "console=ttyS1,57600n8 ");
-#else // 115200 or not defined
-		strcat(p, "console=ttyS1,115200n8 ");
-#endif
-	if (addr >= CFG_FLASH_BASE) {
-#if defined(UBI_SUPPORT)
-#if defined(DUAL_TRX)
-		int seq = 4, shift = 0;
-		char mtdblock[] = "root=/dev/mtdblockXXYYYYYY";
-		const char *name = "linux";
-
-		if (addr >= CFG_KERN2_ADDR) {
-			name = "linux2";
-			shift = 1;
-		}
-
-		seq = get_ubi_volume_idseq_by_addr(name);
-		if (seq <= 0) {
-			seq = 4;
-			if (addr >= CFG_KERN2_ADDR)
-				seq++;
-		}
-
-		printf("volume %s seq: %d\n", name, seq);
-		sprintf(mtdblock, "root=/dev/mtdblock%d", seq + shift + 2);
-		strcat(p, mtdblock);
-		strcat(p, " ");
-#endif
-#else
-#if defined(DUAL_TRX)
-		if (addr >= CFG_KERN2_ADDR)
-			strcat(p, ROOT_MTD_DEV2);
-		else
-			strcat(p, ROOT_MTD_DEV);
-#else
-		strcat(p, ROOT_MTD_DEV);
-#endif	/* DUAL_TRX */
-		strcat(p, " ");
-#endif
-	} else {
-		load_ramdisk = 1;
-		strcat(p, "root=/dev/ram ");
-	}
-	if (!strstr(p, "rootfstype="))
-		strcat(p, "rootfstype=squashfs ");
 
 	/*
 	 * Check if there is an initrd image
@@ -234,32 +283,12 @@ void do_bootm_linux (cmd_tbl_t * cmdtp, int flag, int argc, char *argv[],
 		len = ntohl (len_ptr[1]);
 
 	} else {
-		if (load_ramdisk) {
-			memcpy(hdr, (void*)addr, sizeof(*hdr));
-			for (i = 0; i < (MAX_VER*2); i++, hw++) {
-				if (hw->major != ROOTFS_OFFSET_MAGIC)
-					continue;
-
-				u.p[1] = hw->minor;
-				hw++;
-				i++;
-				u.p[2] = hw->major;
-				u.p[3] = hw->minor;
-				rfs_offset = ntohl(u.rfs_offset_net_endian);
-				rfs_addr = addr + rfs_offset;
-
-				if (rfs_offset)
-					len = ntohl(hdr->ih_size) + sizeof(image_header_t) - rfs_offset;
-				break;
-			}
-		}
-
 		/*
-		 * no initrd image, if rfs_addr is zero.
+		 * no initrd image
 		 */
 		SHOW_BOOT_PROGRESS (14);
 
-		data = rfs_addr;
+		data = 0;
 	}
 
 #ifdef	DEBUG
@@ -268,17 +297,9 @@ void do_bootm_linux (cmd_tbl_t * cmdtp, int flag, int argc, char *argv[],
 	}
 #endif
 
-	if (data && len) {
-		initrd_start = gd->bd->bi_memstart + (8 << 20);	/* 8MB should enough to keep extracted kernel image */
-		initrd_start &= ~(4096 - 1);    /* align on page */
-		initrd_end = initrd_start + len;
-		memmove((void*)initrd_start, (void*)data, len);
-
-		sprintf(tmp_buf, "rd_start=0x%x rd_size=0x%x ", initrd_start, len);
-		strcat(p, tmp_buf);
-	} else if (data) {
+	if (data) {
 		initrd_start = data;
-		initrd_end = len;
+		initrd_end = initrd_start + len;
 	} else {
 		initrd_start = 0;
 		initrd_end = 0;
@@ -291,14 +312,25 @@ void do_bootm_linux (cmd_tbl_t * cmdtp, int flag, int argc, char *argv[],
 		(ulong) theKernel);
 #endif
 
-	linux_params_init (UNCACHED_SDRAM (gd->bd->bi_boot_params), p);
+#if defined(CHECK_DUAL_IMAGE_AND_BOOT)
+	modifyRootfsAddr(commandline);
+#endif
 
-	sprintf (env_buf, "%d", 0);
-	linux_env_set ("rambase", env_buf);
+	linux_params_init (UNCACHED_SDRAM (gd->bd->bi_boot_params), commandline);
 
-	printf ("## Giving linux ramsize: %lu (%lu MB)\n", gd->ram_size, gd->ram_size >> 20);
-	sprintf (env_buf, "%lu", (uint) UNCACHED_SDRAM (gd->ram_size));
-	linux_env_set ("ramsize", env_buf);
+#ifdef CONFIG_MEMSIZE_IN_BYTES
+	sprintf (env_buf, "%lu", gd->ram_size);
+#ifdef DEBUG
+	printf ("## Giving linux memsize in bytes, %lu\n", gd->ram_size);
+#endif
+#else
+	sprintf (env_buf, "%lu", gd->ram_size >> 20);
+#ifdef DEBUG
+	printf ("## Giving linux memsize in MB, %lu\n", gd->ram_size >> 20);
+#endif
+#endif /* CONFIG_MEMSIZE_IN_BYTES */
+
+	linux_env_set ("memsize", env_buf);
 
 	sprintf (env_buf, "0x%08X", (uint) UNCACHED_SDRAM (initrd_start));
 	linux_env_set ("initrd_start", env_buf);

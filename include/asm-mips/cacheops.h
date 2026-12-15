@@ -68,4 +68,5 @@
 #define FILL                    0x14
 #define HIT_WRITEBACK_I         0x18
 #define HIT_WRITEBACK_D         0x19
+
 #endif	/* __ASM_MIPS_CACHEOPS_H */

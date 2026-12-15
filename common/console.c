@@ -221,6 +221,15 @@ void puts (const char *s)
 	}
 }
 
+void putstring(unsigned char*s)
+{
+         while(*s!=0)
+         {
+           putc(*s++);
+         }
+    putc('\r');putc('\n');
+}
+
 void printf (const char *fmt, ...)
 {
 	va_list args;

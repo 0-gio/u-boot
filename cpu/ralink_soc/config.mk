@@ -20,24 +20,14 @@
 # Foundation, Inc., 59 Temple Place, Suite 330, Boston,
 # MA 02111-1307 USA
 #
--include $(TOPDIR)/.config
 v=$(shell \
 $(AS) --version|grep "GNU assembler"|awk -F . '{print $$2}')
-ifeq ($(MT7621_MP),y) 
 MIPSFLAGS=$(shell \
 if [ "$v" -lt "14" ]; then \
-         echo "-mabicalls"; \
+	echo "-mabicalls"; \
 else \
-         echo "-mabicalls"; \
+	echo "-mabicalls"; \
 fi)
-else 
-MIPSFLAGS=$(shell \
-if [ "$v" -lt "14" ]; then \
-	echo "-mcpu=4kc -mabicalls"; \
-else \
-	echo "-march=4kc -mtune=4kc -mabicalls"; \
-fi)
-endif
 # 	Dennis Lee, Big Endian need -EB otherwise remove -EB
 #	echo "-mcpu=4kc -EB -mabicalls"; 
 #	echo "-march=4kc -mtune=4kc -Wa,-mips_allow_branch_to_undefined -mabicalls"; 

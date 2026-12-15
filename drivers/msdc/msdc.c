@@ -1460,8 +1460,8 @@ int msdc_dma_config(struct mmc_host *host, struct dma_config *cfg)
         MSDC_WRITE32(RALINK_MSDC_BASE+0xa8, sg->len);
 #else
         MSDC_SET_FIELD(MSDC_DMA_CTRL, MSDC_DMA_CTRL_XFERSZ, sg->len);
-#endif    
-    	MSDC_SET_FIELD(MSDC_DMA_CTRL, MSDC_DMA_CTRL_BRUSTSZ, cfg->burstsz);
+#endif
+        MSDC_SET_FIELD(MSDC_DMA_CTRL, MSDC_DMA_CTRL_BRUSTSZ, cfg->burstsz);
         MSDC_SET_FIELD(MSDC_DMA_CTRL, MSDC_DMA_CTRL_MODE, 0);
         break;
     case MSDC_MODE_DMA_DESC:
@@ -2811,7 +2811,6 @@ done:
 void msdc_config_clksrc(struct mmc_host *host, clk_source_t clksrc)
 {
     // u32 clks[] = {26000000, 197000000, 208000000, 0};
-
 #if defined (MT7620_FPGA_BOARD) || defined (MT7620_ASIC_BOARD) || defined (MT7628_FPGA_BOARD) || defined (MT7628_ASIC_BOARD)
     u32 clks[] = {48000000};   /* MT7620 fixs 48M - chhung */
 #elif defined (MT7621_FPGA_BOARD) || defined (MT7621_ASIC_BOARD) 
@@ -2899,7 +2898,7 @@ void msdc_config_clock(struct mmc_host *host, int ddr, u32 hz)
             sclk = (host->clk >> 2) / div;
         }
     }
-#endif    
+#endif
     host->sclk = sclk;
 
     if (hz > 100000000 && mmc_card_uhs1(host->card)) {

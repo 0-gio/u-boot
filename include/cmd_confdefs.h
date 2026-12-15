@@ -32,7 +32,11 @@
  */
 #define CFG_CMD_BDI		0x00000001ULL	/* bdinfo			*/
 #define CFG_CMD_LOADS		0x00000002ULL	/* loads			*/
+#ifdef RALINK_UPGRADE_BY_SERIAL
 #define CFG_CMD_LOADB		0x00000004ULL	/* loadb			*/
+#else
+#define CFG_CMD_LOADB		0x00000000ULL
+#endif
 #define CFG_CMD_IMI		0x00000008ULL	/* iminfo			*/
 #define CFG_CMD_CACHE		0x00000010ULL	/* icache, dcache		*/
 #define CFG_CMD_FLASH		0x00000020ULL	/* flinfo, erase, protect	*/
@@ -92,9 +96,6 @@
 #define CFG_CMD_XIMG	0x0400000000000000ULL	/* Load part of Multi Image	*/
 #define CFG_CMD_UNIVERSE 0x0800000000000000ULL	/* Tundra Universe Support      */
 #define CFG_CMD_EXT2    0x1000000000000000ULL	/* EXT2 Support                 */
-
-#define CFG_CMD_TFTPSERVER 0x2000000000000000ULL/* TftpServer                   */
-#define CFG_CMD_LEDCTRL    0x4000000000000000ULL   /* Led Control                  */
 
 #define CFG_CMD_ALL	0xFFFFFFFFFFFFFFFFULL	/* ALL commands			*/
 

@@ -133,30 +133,28 @@
  * all data in network byte order (aka natural aka bigendian)
  */
 
-/* If hw[i].kernel == ROOTFS_OFFSET_MAGIC,
- * rootfilesystem offset (uImage header size + kernel size)
- * can be calculated by following equation:
- * (hw[i].minor << 16) | (hw[i+1].major << 8) | (hw[i+1].minor)
- */
-#define ROOTFS_OFFSET_MAGIC	0xA9	/* Occupy two version_t		*/
+typedef struct image_header {
+	uint32_t	ih_magic;	/* Image Header Magic Number	*/
+	uint32_t	ih_hcrc;	/* Image Header CRC Checksum	*/
+	uint32_t	ih_time;	/* Image Creation Timestamp	*/
+	uint32_t	ih_size;	/* Image Data Size		*/
+	uint32_t	ih_load;	/* Data	 Load  Address		*/
+	uint32_t	ih_ep;		/* Entry Point Address		*/
+	uint32_t	ih_dcrc;	/* Image Data CRC Checksum	*/
+	uint8_t		ih_os;		/* Operating System		*/
+	uint8_t		ih_arch;	/* CPU architecture		*/
+	uint8_t		ih_type;	/* Image Type			*/
+	uint8_t		ih_comp;	/* Compression Type		*/
+	uint8_t		ih_name[IH_NMLEN];	/* Image Name		*/
+} image_header_t;
 
-#define MAX_STRING 12
-#define MAX_VER 4
+/**************************************************************************/
 
-typedef struct {
-       uint8_t major;
-       uint8_t minor; 
-} version_t;
-   
-typedef struct {
-       version_t kernel;
-       version_t fs;
-       char      productid[MAX_STRING];
-       version_t hw[MAX_VER*2];
-} TAIL;
+/* stolen from mkimage tools */
 
-typedef struct  __attribute__ ((packed)) dram_header {
-#if defined(MT7620_ASIC_BOARD) || defined(MT7620_FPGA_BOARD)
+/**************************************************************************/
+typedef struct dram_header {
+#if defined(MT7620_ASIC_BOARD) || defined(MT7620_FPGA_BOARD) || defined(MT7628_ASIC_BOARD) || defined(MT7628_FPGA_BOARD)
 	uint16_t	ddr_self_refresh;
 	uint16_t	ddr_cfg11;
 	uint32_t	ddr_cfg10;
@@ -214,8 +212,45 @@ typedef struct  __attribute__ ((packed)) dram_header {
 		}sdr;
 	};
 #endif
-} dram_header_t;
-typedef struct image_header {
+} dram_header_t ;
+
+typedef struct  nand_badblock_info1_type {
+	uint32_t	ecc_bits	:	3;
+	uint32_t	rsvd		:	5;
+	uint32_t	ecc_offset	:	8;
+	uint32_t	bad_block_offser	:	8;
+	uint32_t	checksum	:	8;
+} nand_badblock_info1_t ;
+
+typedef struct  nand_info_1_type {	
+	uint32_t	pagesize 	: 2;
+	uint32_t	rsvd0		: 2;	
+	uint32_t	addr_cycle 	: 2;
+	uint32_t	rsvd1		: 2;	
+	uint32_t	spare_size	: 2;
+	uint32_t	rsvd2		: 2;	
+	uint32_t	total_size	: 3;
+	uint32_t	rsvd3		: 1;
+	uint32_t	block_size	: 2;
+	uint32_t	rsvd4		: 2;	
+	uint32_t	magic_id	: 12;	
+} nand_info_1_t ;
+
+	
+typedef struct nand_header {
+	uint32_t			nand_ac_timing;
+	uint32_t				ih_stage_offset;			/* stage1 offset */
+	uint32_t				ih_bootloader_offset;		/* bootloader offset */
+	union 
+	{
+	nand_info_1_t			nand_info_1;
+		uint32_t				nand_info_1_data;
+	};
+	//nand_badblock_info1_t	nand_badblock_info1;
+	uint32_t				crc;
+} nand_header_t;
+
+typedef struct mtk_image_header {
 	uint32_t	ih_magic;	/* Image Header Magic Number	*/
 	uint32_t	ih_hcrc;	/* Image Header CRC Checksum	*/
 	uint32_t	ih_time;	/* Image Creation Timestamp	*/
@@ -227,11 +262,19 @@ typedef struct image_header {
 	uint8_t		ih_arch;	/* CPU architecture		*/
 	uint8_t		ih_type;	/* Image Type			*/
 	uint8_t		ih_comp;	/* Compression Type		*/
-	union {
-		uint8_t		ih_name[IH_NMLEN];	/* Image Name		*/
-		TAIL		tail;		/* ASUS firmware infomation	*/
-	} u;
-} image_header_t;
+	uint8_t		ih_name[12];	/* Image Name		*/
+#if defined (MT7621_ASIC_BOARD) || defined (MT7621_FPGA_BOARD)
+	nand_header_t	ih_nand;
+#else
+	dram_header_t   ih_dram;
+#endif	
+} mtk_image_header_t ;
+
+/**************************************************************************/
+
+/* stolen from mkimage tools end*/
+
+/**************************************************************************/
 
 
 #endif	/* __IMAGE_H__ */

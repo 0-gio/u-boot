@@ -130,7 +130,6 @@
 
 #define IH_MAGIC	0x27051956	/* Image Magic Number		*/
 
-#if defined (ON_BOARD_NAND_FLASH_COMPONENT)
 #if defined (MT7621_ASIC_BOARD) || defined (MT7621_FPGA_BOARD)
 #if defined (ON_BOARD_NAND_FLASH_COMPONENT)
 #define IH_NMLEN		(16-4)
@@ -144,48 +143,13 @@
 #else
 #define IH_NMLEN		16	/* Image Name Length		*/
 #endif
-#else
-#define IH_NMLEN		32	/* Image Name Length		*/
-/// NOTE by Vic: SDK 4.1.0.0 expand dram_header size, but it is not used in current SoC
-#if 0
-#if defined (MT7620_ASIC_BOARD) || defined (MT7620_FPGA_BOARD) || defined (MT7621_ASIC_BOARD) || defined (MT7621_FPGA_BOARD)
-#define IH_NMLEN		(16-4*2)	/* Image Name Length		*/
-#elif defined (RT6855A_ASIC_BOARD) || defined (RT6855A_FPGA_BOARD)
-#define IH_NMLEN		(16-4*4)
-#else
-#define IH_NMLEN		16	/* Image Name Length		*/
-#endif
-#endif
-#endif
-
 /*
  * all data in network byte order (aka natural aka bigendian)
  */
 
-#define MAX_STRING 12
-#define MAX_VER 4
 
-/* If hw[i].kernel == ROOTFS_OFFSET_MAGIC,
- * rootfilesystem offset (uImage header size + kernel size)
- * can be calculated by following equation:
- * (hw[i].minor << 16) | (hw[i+1].major << 8) | (hw[i+1].minor)
- */
-#define ROOTFS_OFFSET_MAGIC	0xA9	/* Occupy two version_t		*/
-
-typedef struct {
-       uint8_t major;
-       uint8_t minor; 
-} version_t;
-   
-typedef struct {
-       version_t kernel;
-       version_t fs;
-       char      productid[MAX_STRING];
-       version_t hw[MAX_VER*2];
-} TAIL;
-
-typedef struct  __attribute__ ((packed)) dram_header {
-#if defined(MT7620_ASIC_BOARD) || defined(MT7620_FPGA_BOARD) || defined(MT7621_ASIC_BOARD) || defined(MT7621_FPGA_BOARD) 
+typedef struct dram_header {
+#if defined(MT7620_ASIC_BOARD) || defined(MT7620_FPGA_BOARD) || defined(MT7628_ASIC_BOARD) || defined(MT7628_FPGA_BOARD)
 	uint16_t	ddr_self_refresh;
 	uint16_t	ddr_cfg11;
 	uint32_t	ddr_cfg10;
@@ -293,20 +257,13 @@ typedef struct image_header {
 	uint8_t		ih_arch;	/* CPU architecture		*/
 	uint8_t		ih_type;	/* Image Type			*/
 	uint8_t		ih_comp;	/* Compression Type		*/
-#if defined(CONFIG_ASUS_PRODUCT) && defined(ON_BOARD_SPI_FLASH_COMPONENT)
-	union {
-		uint8_t		ih_name[IH_NMLEN];	/* Image Name		*/
-		TAIL		tail;		/* ASUS firmware infomation	*/
-	} u;
-#else
 	uint8_t		ih_name[IH_NMLEN];	/* Image Name		*/
 #if defined (MT7621_ASIC_BOARD) || defined (MT7621_FPGA_BOARD)
 	nand_header_t	ih_nand;
 #else
 	dram_header_t   ih_dram;
-#endif
 #endif	
-} image_header_t;
+} image_header_t __attribute__((packed));
 
 
 #endif	/* __IMAGE_H__ */

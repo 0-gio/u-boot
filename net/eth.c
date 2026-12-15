@@ -25,10 +25,6 @@
 #include <command.h>
 #include <net.h>
 
-#ifdef ASUS_PRODUCT
-#include "replace.h"
-#endif
-
 #if (CONFIG_COMMANDS & CFG_CMD_NET)
 
 #ifdef CFG_GT_6426x
@@ -129,13 +125,6 @@ int eth_register(struct eth_device* dev)
 
 int eth_initialize(bd_t *bis)
 {
-
-#if defined(ASUS_PRODUCT) && defined(ASUS_RTN14U)
-        unsigned char enetvar[32], env_enetaddr[6];
-	int i;
-        char *tmp, *end;
-        uchar mac_temp[7];
-#endif  
 	unsigned char rt2880_gmac1_mac[6];
 	int eth_number = 0, regValue=0;
 
@@ -232,9 +221,7 @@ int eth_initialize(bd_t *bis)
 	} else {
 		struct eth_device *dev = eth_devices;
 		char *ethprime = getenv ("ethprime");
-#if !defined(UBOOT_STAGE1)
 		unsigned char empty_mac[6]={0xFF,0xFF,0xFF,0xFF,0xFF,0xFF};
-#endif
 
 
 		do {
@@ -246,61 +233,25 @@ int eth_initialize(bd_t *bis)
 				puts (" [PRIME]");
 			}
 
-#ifdef ASUS_PRODUCT
-#if defined(ASUS_RTN14U)
-			sprintf(enetvar, eth_number ? "eth%daddr" : "ethaddr", eth_number);
-			tmp = getenv (enetvar);
-			//kaiker ++
-			tmp = rt2880_gmac1_mac;
-			/*ASUS*/
-                        if (0xff != *(unsigned char *)0xBC440004)
-                        {
-                                tmp = (unsigned char *)0xBC440004;
-                                for (i=0; i<6; i++)
-                                        env_enetaddr[i] = tmp[i];
-                        }
-                        else
-                        {
-                                for (i=0; i<6; i++)
-                                {
-                                        env_enetaddr[i] = tmp ? simple_strtoul(tmp, &end, 16) : 0;
-                                        mac_temp[i] = env_enetaddr[i];
-                                        if(tmp)
-                                                tmp = (*end) ? end+1 : end;
-                                }
-                                mac_temp[i] = '\0';
-                                printf("\nSystem boot for the FIRST time ,Setting the MAC Address...\n");
-                                //replace(0x04, mac_temp);	// disable for tmp
-                        }
-			if (memcmp(env_enetaddr, "\0\0\0\0\0\0", 6)) {
-				if (memcmp(dev->enetaddr, "\0\0\0\0\0\0", 6) &&
-				    memcmp(dev->enetaddr, env_enetaddr, 6))
-				{
-					printf ("\nWarning: %s MAC addresses don't match:\n",
-						dev->name);
-					printf ("Address in SROM is         "
-					       "%02X:%02X:%02X:%02X:%02X:%02X\n",
-					       dev->enetaddr[0], dev->enetaddr[1],
-					       dev->enetaddr[2], dev->enetaddr[3],
-					       dev->enetaddr[4], dev->enetaddr[5]);
-					printf ("Address in environment is  "
-					       "%02X:%02X:%02X:%02X:%02X:%02X\n",
-					       env_enetaddr[0], env_enetaddr[1],
-					       env_enetaddr[2], env_enetaddr[3],
-					       env_enetaddr[4], env_enetaddr[5]);
-				}
-				
-				memcpy(dev->enetaddr, env_enetaddr, 6);
-			}
-#endif	/* ASUS_RTN14U */
+#define GMAC0_OFFSET    0x28
+#define GDMA1_MAC_ADRL  0x2C
+#define GDMA1_MAC_ADRH  0x30
+
+			//get Ethernet mac address from flash
+			/* our mac address is not here. */
+
+#if 0
+#if defined (CFG_ENV_IS_IN_NAND)
+			ranand_read(rt2880_gmac1_mac, 
+				CFG_FACTORY_ADDR - CFG_FLASH_BASE + GMAC0_OFFSET, 6);
+#elif defined (CFG_ENV_IS_IN_SPI)
+			raspi_read(rt2880_gmac1_mac, 
+				CFG_FACTORY_ADDR - CFG_FLASH_BASE + GMAC0_OFFSET, 6);
+#else //CFG_ENV_IS_IN_FLASH
+			memmove(rt2880_gmac1_mac, 
+				CFG_FACTORY_ADDR + GMAC0_OFFSET, 6);
 #endif
 
-#if defined(UBOOT_STAGE1)
-			eth_parse_enetaddr(CONFIG_ETHADDR, rt2880_gmac1_mac);
-#else
-#define RAMAC0_OFFSET	0x04
-			//get Ethernet mac address from flash
-			ra_factory_read(rt2880_gmac1_mac, RAMAC0_OFFSET, 6);
 
 			//if flash is empty, use default mac address
 			if (memcmp(rt2880_gmac1_mac, empty_mac, 6) == 0)
@@ -308,12 +259,12 @@ int eth_initialize(bd_t *bis)
 
 			if (memcmp (rt2880_gmac1_mac, "\0\0\0\0\0\0", 6) == 0)
 				eth_parse_enetaddr(CONFIG_ETHADDR, rt2880_gmac1_mac);
-#endif	/* ! UBOOT_STAGE1 */
+#else/*if 0*/
 
+			eth_parse_enetaddr(CONFIG_ETHADDR, rt2880_gmac1_mac);
+#endif
 			memcpy(dev->enetaddr, rt2880_gmac1_mac, 6);
 
-#define GDMA1_MAC_ADRL  0x2C
-#define GDMA1_MAC_ADRH  0x30
 			//set my mac to gdma register
 			regValue = (rt2880_gmac1_mac[0] << 8)|(rt2880_gmac1_mac[1]);
 			*(volatile u_long *)(dev->iobase + GDMA1_MAC_ADRH)= regValue;

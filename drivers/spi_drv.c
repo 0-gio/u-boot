@@ -21,7 +21,6 @@
 #include <common.h>
 #include <command.h>
 #include <rt_mmap.h>
-#include "../autoconf.h"
 #include <configs/rt2880.h>
 #include "ralink_spi.h"
 #include "vtss.h"
@@ -161,9 +160,10 @@ static void spi_master_init(void)
         RT2880_REG(RT2880_SPI0_CTL_REG) = (~SPIARB_SPI0_ACTIVE_MODE)&0x1;     //disable first
         RT2880_REG(RT2880_SPI1_CTL_REG) = (~SPIARB_SPI1_ACTIVE_MODE)&0x1;     //disable first
 #endif
-	RT2880_REG(RT2880_SPICFG_REG) = SPICFG_MSBFIRST | SPICFG_RXCLKEDGE_FALLING | SPICFG_TXCLKEDGE_FALLING | CFG_CLK_DIV;
-
-	RT2880_REG(RT2880_SPICFG_REG) = SPICFG_MSBFIRST | SPICFG_RXCLKEDGE_FALLING | SPICFG_TXCLKEDGE_FALLING | SPICFG_SPICLK_DIV8;
+	RT2880_REG(RT2880_SPICFG_REG) = SPICFG_MSBFIRST | 
+									SPICFG_RXCLKEDGE_FALLING |
+									SPICFG_TXCLKEDGE_FALLING |
+									SPICFG_SPICLK_DIV8;
 	spi_chip_select(DISABLE);
 
 #ifdef DBG

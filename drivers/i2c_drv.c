@@ -52,7 +52,6 @@
 #define RT2880_I2C_STATUS_REG  		(RALINK_I2C_BASE+0x18)
 #define RT2880_I2C_STARTXFR_REG		(RALINK_I2C_BASE+0x1C)
 #define RT2880_I2C_BYTECNT_REG		(RALINK_I2C_BASE+0x20)
-
 #define RT2880_I2C_SM0_IS_AUTOMODE	(RALINK_I2C_BASE+0x28)
 #define RT2880_I2C_SM0CTL0		(RALINK_I2C_BASE+0x40)
 
@@ -67,13 +66,12 @@
 #define IS_SDOEMPTY	(RT2880_REG(RT2880_I2C_STATUS_REG) & 0x02)
 #define IS_DATARDY	(RT2880_REG(RT2880_I2C_STATUS_REG) & 0x04)
 
-
 /*
  *  * max SCLK : 400 KHz
  *   * CLKDIV < I2C_CLK / SCLK = I2C_CLK / 0.4
  *    */
 #define CLKDIV_VALUE    333
- 
+
 #define i2c_busy_loop		(CLKDIV_VALUE*30)
 #define max_ee_busy_loop	(CLKDIV_VALUE*25)
 						  
@@ -83,16 +81,13 @@
  *	-- address : 8-bits
  * AT24C512 (512K)
  *  -- address : two 8-bits
- */ 
+ */    
 #if defined (MT7621_FPGA_BOARD)
 //MT7621 FPGA board use AT24C64 EEPROM (need 2bytes word address support)
 //#define CONFIG_EEPROM_ADDRESS_BYTES  2
 //connected to PCI-E/USB3 DTB
 #define CONFIG_EEPROM_ADDRESS_BYTES  1
 #endif
-
- #if (CONFIG_EEPROM_ADDRESS_BYTES == 2)
-
 
 #if (CONFIG_EEPROM_ADDRESS_BYTES == 2)
 #define ADDRESS_BYTES	2
@@ -132,7 +127,6 @@
 /* Prototypes of External Functions                                    */
 /*---------------------------------------------------------------------*/
 
-u32 i2c_devaddr = 0x50;
 
 
 /*---------------------------------------------------------------------*/
@@ -147,8 +141,7 @@ void i2c_master_init(void);
 /*---------------------------------------------------------------------*/
 /* External Variable Definitions                                       */
 /*---------------------------------------------------------------------*/
-
-
+u32 i2c_devaddr = 0x50;
 
 
 
@@ -175,6 +168,7 @@ void i2c_master_init(void)
 #endif
 	
 	RT2880_REG(RT2880_I2C_CONFIG_REG) = I2C_CFG_DEFAULT;
+
 #if defined (MT7621_ASIC_BOARD) || defined (MT7621_FPGA_BOARD)
 	val = 1 << 31; // the output is pulled hight by SIF master 0
 	val |= 1 << 28; // allow triggered in VSYNC pulse
@@ -187,6 +181,7 @@ void i2c_master_init(void)
 #else
 	RT2880_REG(RT2880_I2C_CLKDIV_REG) = CLKDIV_VALUE;
 #endif
+
 	/*
 	 * Device Address : 
 	 *
@@ -205,8 +200,8 @@ void i2c_master_init(void)
 	 * if device address is 0, 
 	 * write 0xA0 >> 1 into DEVADDR(max 7-bits) REG  
 	 */
-	//RT2880_REG(RT2880_I2C_DEVADDR_REG) = 0xA0 >> 1;
 	RT2880_REG(RT2880_I2C_DEVADDR_REG) =  i2c_devaddr;
+
 	/*
 	 * Use Address Disabled Transfer Options
 	 * because it just support 8-bits, 
@@ -302,7 +297,6 @@ static inline void random_read_block(u32 address, u8 *data)
 		
 		page = ((address >> 8) & 0x7) << 1;
 		/* device id always 0 */
-	//	RT2880_REG(RT2880_I2C_DEVADDR_REG) = (0xA0|page) >> 1;
 		RT2880_REG(RT2880_I2C_DEVADDR_REG) = (i2c_devaddr | (page >> 1));
 	}
 
@@ -321,7 +315,6 @@ static inline u8 random_read_one_byte(u32 address)
 		
 		page = ((address >> 8) & 0x7) << 1;
 		/* device id always 0 */
-	//	RT2880_REG(RT2880_I2C_DEVADDR_REG) = (0xA0|page) >> 1;
 		RT2880_REG(RT2880_I2C_DEVADDR_REG) = (i2c_devaddr | (page >> 1));
 	}
 
@@ -369,7 +362,6 @@ static inline void random_write_block(u32 address, u8 *data)
 		
 		page = ((address >> 8) & 0x7) << 1;
 		/* device id always 0 */
-	//	RT2880_REG(RT2880_I2C_DEVADDR_REG) = (0xA0|page) >> 1;
 		RT2880_REG(RT2880_I2C_DEVADDR_REG) = (i2c_devaddr | (page >> 1));
 	}
 
@@ -386,7 +378,6 @@ static inline void random_write_one_byte(u32 address, u8 *data)
 		
 		page = ((address >> 8) & 0x7) << 1;
 		/* device id always 0 */
-	//	RT2880_REG(RT2880_I2C_DEVADDR_REG) = (0xA0|page) >> 1;
 		RT2880_REG(RT2880_I2C_DEVADDR_REG) = (i2c_devaddr | (page >> 1));
 	}
 
@@ -448,7 +439,7 @@ int rt2880_i2c_toolkit(cmd_tbl_t *cmdtp, int flag, int argc, char *argv[])
 #if defined (MT7621_FPGA_BOARD) || defined (MT7621_ASIC_BOARD)
 	RT2880_REG(RT2880_GPIOMODE_REG) &= ~(1 << 2);
 #elif defined (MT7628_FPGA_BOARD) || defined (MT7628_ASIC_BOARD)
-	RT2880_REG(RT2880_GPIOMODE_REG) &= ~(1 << 16);
+	RT2880_REG(RT2880_GPIOMODE_REG) &= ~(0x3 << 20);
 #else
 	RT2880_REG(RT2880_GPIOMODE_REG) &= ~1;
 #endif

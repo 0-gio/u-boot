@@ -136,7 +136,7 @@ table_entry_t comp_name[] = {
     {	IH_COMP_BZIP2,	"bzip2",	"bzip2 compressed",	},
     {	IH_COMP_GZIP,	"gzip",		"gzip compressed",	},
     {	IH_COMP_LZMA,	"lzma",		"lzma compressed",	},
-    {  IH_COMP_XZ,     "xz",           "xz compressed",        },
+    {	IH_COMP_XZ,	"xz",		"xz compressed",	},
     {	-1,		"",		"",			},
 };
 
@@ -171,15 +171,11 @@ int opt_comp = IH_COMP_GZIP;
 
 image_header_t header;
 image_header_t *hdr = &header;
-//Eason add
-TAIL tail_pre;
 
 int
 main (int argc, char **argv)
 {
 	int ifd;
-	int i=0;
-	uint32_t ksz=0;
 	uint32_t checksum;
 	uint32_t addr;
 	uint32_t ep;
@@ -195,8 +191,6 @@ main (int argc, char **argv)
 	uint32_t dram_cfg1;
 	uint16_t cpu_pll;
 	uint32_t stage1_start, bootloader_start;
-
-	 memset(&tail_pre, 0, sizeof(tail_pre));
 	cmdname = *argv;
 
 	addr = ep = 0;
@@ -256,11 +250,6 @@ main (int argc, char **argv)
 					exit (EXIT_FAILURE);
 				}
 				eflag = 1;
-				goto NXTARG;
-			case 'k':	
-				if (--argc <= 0)
-					usage ();
-				ksz = (uint32_t)atoi(*++argv);
 				goto NXTARG;
 			case 'r':
 				if (--argc <= 0)
@@ -359,16 +348,6 @@ main (int argc, char **argv)
 					usage ();
 				name = *++argv;
 				goto NXTARG;
-
-			case 'V':
-                               if ((argc-=10) < 0)
-	 		            usage ();
-	     	               sscanf(argv[1], "%d.%d", &tail_pre.kernel.major, &tail_pre.kernel.minor);
-	                       sscanf(argv[2], "%d.%d", &tail_pre.fs.major, &tail_pre.fs.minor);   
-                               for(i=0; i<8; i++)
-                                        sscanf(argv[i+3], "%d.%d", &tail_pre.hw[i].major, &tail_pre.hw[i].minor);
-                               argv+=10;
-			       goto NXTARG; 
 			case 'v':
 				vflag++;
 				break;
@@ -636,9 +615,6 @@ NXTARG:		;
 	hdr->ih_type  = opt_type;
 	hdr->ih_comp  = opt_comp;
 
-#if defined(CONFIG_ASUS_PRODUCT) && defined(ON_BOARD_SPI_FLASH_COMPONENT)
-	strncpy((char *)hdr->u.ih_name, name, IH_NMLEN);
-#else
 	strncpy((char *)hdr->ih_name, name, IH_NMLEN);
 
 	
@@ -768,7 +744,6 @@ NXTARG:		;
     crc((const char *)hdr, &checksum, sizeof(image_header_t));
     hdr->ih_nand.crc = htonl(checksum);
 #endif	
-#endif	/* CONFIG_ASUS_PRODUCT && ON_BOARD_SPI_FLASH_COMPONENT */
 	checksum = crc32(0,(const char *)hdr,sizeof(image_header_t));
 
 	hdr->ih_hcrc = htonl(checksum);
@@ -911,11 +886,7 @@ print_header (image_header_t *hdr)
 	timestamp = (time_t)ntohl(hdr->ih_time);
 	size = ntohl(hdr->ih_size);
 
-#if defined(CONFIG_ASUS_PRODUCT) && defined(ON_BOARD_SPI_FLASH_COMPONENT)
-	printf ("Image Name:   %.*s\n", IH_NMLEN, hdr->u.ih_name);
-#else
 	printf ("Image Name:   %.*s\n", IH_NMLEN, hdr->ih_name);
-#endif
 	printf ("Created:      %s", ctime(&timestamp));
 	printf ("Image Type:   "); print_type(hdr);
 	printf ("Data Size:    %d Bytes = %.2f kB = %.2f MB\n",

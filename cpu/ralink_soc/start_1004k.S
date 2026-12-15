@@ -5,7 +5,6 @@
 #include <sysdefs.h>
 #include <ArchDefs.h>
 #include <launch.h>
-#include "../../autoconf.h"
 
 #define CODE_ALIGN      .align  2
 
@@ -272,43 +271,6 @@ check_nmi: # Verify we are here due to a reset (and not NMI.)
     sw	t9, 0(t0) /* output */
     sw	t9, 0x40(t0) /* low */
 #endif
-#if 0
-#if defined(CONFIG_RPAC56) //example code if you need to set jtag interface as gpio mode.
-        li      t0, 0xbe000060
-        lw      t1, 0(t0)
-        li      t2, 1<<7
-        or      t1, t1, t2
-        sw      t1, 0(t0)
-        la  t0, 0xbe000600
-        li  t9,  1<<16
-        sw  t9, 0(t0) /* output */
-        sw  t9, 0x40(t0) /* low */
-#endif
-#endif
-
-#if defined(CONFIG_RPAC56)
-	/* pwr & 5G led on */
-        li      t0, 0xbe000060
-        lw      t1, 0(t0)
-        li      t2, 0x9<<15	/* set gpio mode (JTAG/EPHY_LED, NAND/SD_BT) */
-        or      t1, t1, t2
-        sw      t1, 0(t0)
-        la  t0, 0xbe000604
-        li  t9,  0x11<<12
-        sw  t9, 0(t0) /* output */
-        sw  t9, 0x20(t0) /* low */
-
-	/* 2G led on */
-        li      t0, 0xbe000060
-        lw      t1, 0(t0)
-        li      t2, 0x1<<7	/* set gpio mode (JTAG) */
-        or      t1, t1, t2
-        sw      t1, 0(t0)
-        la  t0, 0xbe000600
-        li  t9,  0x1<<13
-        sw  t9, 0(t0) /* output */
-        sw  t9, 0x20(t0) /* low */
-#endif
 	
 #ifdef USE_PIO_DBG
 	la		r5_temp_addr, RALINK_PIO_BASE
@@ -333,31 +295,6 @@ check_nmi: # Verify we are here due to a reset (and not NMI.)
 
 	set_tag 0x01
 
-#if defined(CONFIG_RTN56UB1) || defined(CONFIG_RTAC1200GA1) || defined(CONFIG_RTAC1200GU)
-       //turn on LEDs at assemble code
-       la              r5_temp_addr, RALINK_GPIOMODE_REG
-       lw              r4_temp_data, 0(r5_temp_addr)
-       li              r7_temp_mark, ~(0x1F<<3)   //clear gpio mode
-       and             r4_temp_data, r4_temp_data, r7_temp_mark
-       or             r4_temp_data, (0x1<<3)|(0x1<<5)|(0x1<<7)
-       sw              r4_temp_data, 0(r5_temp_addr)
-   
-       la              r5_temp_addr, RALINK_PIO_BASE
-       lw              r4_temp_data, 0(r5_temp_addr)
-       li              r7_temp_mark, (0x1f<<12)|(0x1<<7)  //set gpio mode
-       or             r4_temp_data, r7_temp_mark
-       sw              r4_temp_data, 0(r5_temp_addr)
-   
-       la              r5_temp_addr, RALINK_PIO_BASE+0x20
-       lw              r4_temp_data, 0(r5_temp_addr)
-       li              r7_temp_mark, ~((0x1f<<12)|(0x1<<7))
-       and             r4_temp_data, r4_temp_data, r7_temp_mark
-       sw              r4_temp_data, 0(r5_temp_addr)
-       nop
-       //li            r7_temp_mark, (0xf<<13)|(0x1<<7)
-       //or            r4_temp_data, r7_temp_mark
-       //sw            r4_temp_data, 0(r5_temp_addr)
-#endif
 #if 0	// set GPIO19(PERST_N) to output mode and pull low
 	li	t0, 0xbe000600
 	lw	t1, 0(t0)

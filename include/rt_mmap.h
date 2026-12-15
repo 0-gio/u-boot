@@ -364,7 +364,6 @@
 #define RALINK_RBUS_MATRIXCTL_BASE      0xB0000400
 #define RALINK_MIPS_CNT_BASE            0x10000500
 #define RALINK_PIO_BASE                 0xB0000600
-#define RALINK_NAND_CTRL_BASE           0xB0000810
 #define RALINK_I2C_BASE                 0xB0000900
 #define RALINK_I2S_BASE                 0xB0000A00
 #define RALINK_SPI_BASE                 0xB0000B00
@@ -375,7 +374,7 @@
 #define RALINK_GDMA_BASE                0xB0002800
 #define RALINK_AES_ENGING_BASE          0xB0004000
 #define RALINK_CRYPTO_ENGING_BASE       RALINK_AES_ENGING_BASE
-#define RALINK_RGCTRL_BASE              0xB0001000
+#define RALINK_RGCTRL_BASE				0xB0001000
 #define RALINK_FRAME_ENGINE_BASE        0xB0100000
 #define RALINK_ETH_SW_BASE              0xB0110000
 #define RALINK_USB_DEV_BASE             0x10120000

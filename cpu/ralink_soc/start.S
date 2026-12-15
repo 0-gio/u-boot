@@ -304,7 +304,7 @@ reset:
 	//	t1, 0x04000400
 	sw	t1, 0(t0)
 #endif	
-#endif
+#endif	
 # Initialize Misc. Cop0 state	
 
 	# Read status register
@@ -359,7 +359,6 @@ reset:
 	# Can be skipped if using magic simulation cache flush
 
 	# Determine how big the I$ is
-#if ! defined(UBOOT_STAGE2)
 /*
  ************************************************************************
  *         C O N F I G 1   R E G I S T E R   ( 1 6, SELECT 1 )          *
@@ -458,6 +457,25 @@ reset:
 	add	$14, $11		# Get next line address
 
 
+#if 0 //MTK: 64K I$->32K I$
+      mfc0    t0, CP0_CONFIG
+      or      t0,(1<<19)
+      mtc0    t0, CP0_CONFIG
+      nop
+
+      mfc0    t0, CP0_CONFIG,1
+      move    t1 ,t0
+      and     t0,~(0x7 << 22)
+      or      t0,(2 <<22)
+      mtc0    t0, CP0_CONFIG,1
+      nop
+
+      mfc0    t0, CP0_CONFIG
+      and     t0,~(1<<19)
+      mtc0    t0, CP0_CONFIG
+      nop
+      nop
+#endif
 	#
 	# Now go through and initialize the L2$
 10:	
@@ -556,9 +574,7 @@ reset:
 
 15:
 
-#endif
 #endif	
-#if ! defined(UBOOT_STAGE2)
 #if defined(RT3350_ASIC_BOARD) 
 	// force SDRAM_MD_DRV and SDRAM_MA_DRV from 8mA --> 4mA
         li      t0, RALINK_SYSCTL_BASE + 0x10
@@ -594,7 +610,7 @@ reset:
 #endif
 
 #if (TEXT_BASE == 0xBFC00000) || (TEXT_BASE == 0xBF000000) || (TEXT_BASE == 0xBC000000)
-#if defined(MT7620_ASIC_BOARD) || defined(MT7620_FPGA_BOARD) 
+#if defined(MT7620_ASIC_BOARD) || defined(MT7620_FPGA_BOARD)
 	/* warm reset will skip CPU PLL CONFIG */
 	la      t0, RALINK_SYSCTL_BASE+0x38
 	lw      t1, 0(t0)
@@ -607,13 +623,7 @@ reset:
 #elif defined(CPLL_FROM_XTAL)
 	li      a0, 1<<12
 #elif defined(CPLL_FROM_CONF)
-#if defined(ASUS_RTN14U) || defined(ASUS_RTAC52U) || defined(ASUS_RTAC51U) || defined(ASUS_RTAC51UP)|| defined(ASUS_RTN11P) || defined(ASUS_RTN54U) || defined(ASUS_RTAC1200HP) || defined(ASUS_RTAC54U) 
-	li	a0, CPLL_PRO_PATH_CFG
-	sll	a0, a0, 5
-	ori     a0, CPLL_MULTI_RATIO_CFG
-#else
 	li      a0, CPLL_MULTI_RATIO_CFG
-#endif	
 	sll     a0, a0, 2
 	ori     a0, a0, CPLL_DIV_RATIO_CFG
 	sll     a0, a0, 6
@@ -636,7 +646,6 @@ reset:
 #endif
 CPLL_DONE:
 #endif
-
 #if defined(MT7628_ASIC_BOARD) || defined(MT7628_FPGA_BOARD)
 	/* polling CPLL is ready */
 	li		t1, DELAY_USEC(1000000)
@@ -714,6 +723,7 @@ CPLL_READY:
 #endif
 CPLL_DONE:
 #endif
+
 	/* SDR and DDR initialization: delay 200us
 	 */
 	li t0, DELAY_USEC(200+40)
@@ -724,12 +734,10 @@ CPLL_DONE:
 	nop
 
 #if defined(ON_BOARD_DDR1)||defined(ON_BOARD_DDR2)
-        
-
+ 
 #if defined(RT6855_FPGA_BOARD)||defined(RT6855_ASIC_BOARD) || \
     defined(MT7620_FPGA_BOARD)||defined(MT7620_ASIC_BOARD)
 	/* Use default SYSCFG1 setting */
-
 #if defined(MT7620_FPGA_BOARD) || defined(MT7620_ASIC_BOARD)
 	li t1, RALINK_SYSCTL_BASE + 0x14
     lw t2, 0(t1)
@@ -742,7 +750,6 @@ CPLL_DONE:
 #elif defined (RT6855A_FPGA_BOARD) || defined (RT6855A_ASIC_BOARD)
 	/* set DRAM IO PAD for DDR2 */
 #if defined(ON_BOARD_DDR2)
-
 #if 0
 	la t0, RALINK_SYSCTL_BASE + 0x4
 	lw t1, 0(t0)
@@ -759,7 +766,6 @@ CPLL_DONE:
 	sw t1, 0(t0)
 	nop
 #endif
-
 #endif /* defined(ON_BOARD_DDR2) */
 #elif defined(MT7628_FPGA_BOARD) || defined(MT7628_ASIC_BOARD)
 	/* set DRAM IO PAD for MT7628IC */
@@ -1006,7 +1012,7 @@ DDR_READY:
 	lw t2, 0(t1)
 #ifdef ON_BOARD_DDR2
 	#disable ODT; reference board ok, ev board fail
-#if defined(MT7620_ASIC_BOARD) || defined(MT7628_ASIC_BOARD)
+#if defined(MT7620_ASIC_BOARD) 	|| defined(MT7628_ASIC_BOARD)
 	and t2, ~(1<<6)
 	or	t2, (1<<2)
 #else
@@ -1050,7 +1056,6 @@ DDR_READY:
 	or	t1, (AdditiveLatency_VALUE<<AdditiveLatency_OFFSET)
 	sw	t1, 0(t0)
 #endif
-
 #if defined(MT7620_ASIC_BOARD) || defined(MT7628_ASIC_BOARD)
 	li  t0, RALINK_MEMCTRL_BASE + 0x50
 	lw  t1, 0(t0)
@@ -1069,14 +1074,12 @@ DDR_READY:
 #endif
 	sw	t1, 0(t0)
 	nop
-
 #elif defined(MT7628_FPGA_BOARD) || defined(MT7620_FPGA_BOARD)
 	li  t0, RALINK_MEMCTRL_BASE + 0x50
 	li  t1, 0x0
 	sw      t1, 0(t0)
 	nop
 #endif
-
 #if defined (RT3352_FPGA_BOARD) || defined (RT3883_FPGA_BOARD) || defined (RT6855_FPGA_BOARD) || defined(MT7620_FPGA_BOARD) || defined(MT7628_FPGA_BOARD)
 	/* DDR initialization: DDR_CFG0 bit 12:0 (refresh interval) to 0x64
 	 * Note. this may have a bad affect on efficiency if the clock rate is 40MHz
@@ -1090,7 +1093,7 @@ DDR_READY:
 	li t2, 0x110860f9
 #else
 	li t2, 0x21086141
-#endif	
+#endif
 #else
 	or t2, 0x64
 #endif	
@@ -1445,7 +1448,7 @@ DDR_READY:
 
 #if defined(ON_BOARD_DDR1)
 #if defined (ON_BOARD_64M_DRAM_COMPONENT)
-	addiu 	t4, zero, 0
+	addiu	t4, zero, 0
 #elif defined (ON_BOARD_128M_DRAM_COMPONENT)
 	addiu	t4, zero, 1
 #elif defined (ON_BOARD_256M_DRAM_COMPONENT)
@@ -1551,7 +1554,7 @@ DDR_READY:
 	li		t1, 0x40404848
 	sw		t1, 0(t0)
 #endif
-#endif	
+#endif
 
 #if defined(MT7628_ASIC_BOARD)
 	li  t1, RALINK_SYSCTL_BASE+0xC
@@ -1560,14 +1563,13 @@ DDR_READY:
 	andi t9, t9, 0x1
 	beqz t9, 1f
 	la      t0, RALINK_DDR_CFG8
-li      t1, 0x00008282
+	li      t1, 0x00008282
 	sw      t1, 0(t0)
 	la      t0, RALINK_DDR_CFG9
 	li      t1, 0x00008383
 	sw      t1, 0(t0)
 1:	
 #endif
-   
     la      t0, RALINK_DDR_CFG0
 	sw		DDR_CFG0_MIPSREG, 0(t0)
 	nop
@@ -2013,7 +2015,7 @@ tRFCinit:
 	li	t0, RALINK_MEMCTRL_BASE + 0x14
 #else
 	li	t0, RALINK_MEMCTRL_BASE + 0x1C
-#endif	
+#endif
 	lw	t1, 0(t0)
 	nop
 	and	t1, 0xff000000
@@ -2023,8 +2025,8 @@ tRFCinit:
 #if defined(MT7628_FPGA_BOARD) || defined(MT7628_ASIC_BOARD)
 	li	t0, RALINK_MEMCTRL_BASE + 0x10
 #else
-   	li	t0, RALINK_MEMCTRL_BASE + 0x18
-#endif	
+	li	t0, RALINK_MEMCTRL_BASE + 0x18
+#endif
 	lw	t1, 0(t0)
 	nop
 	or	t1, 0x10
@@ -2044,7 +2046,7 @@ tRFCinit:
 	li	t0, RALINK_MEMCTRL_BASE + 0x14
 #else
 	li	t0, RALINK_MEMCTRL_BASE + 0x1C
-#endif	
+#endif
 	lw	t1, 0(t0)
 	nop
 	and	t1, 0xff000000
@@ -2114,7 +2116,7 @@ tRFCinit:
 #endif
 #endif
 
-#if defined(RT3052_ASIC_BOARD) || defined(RT3352_ASIC_BOARD) || defined(RT6855_ASIC_BOARD) 
+#if defined(RT3052_ASIC_BOARD) || defined(RT3352_ASIC_BOARD) || defined(RT6855_ASIC_BOARD)
 #if defined(P5_MAC_TO_PHY_MODE)
 	//set mdio pin to normal mode
 	and t6, ~0x80
@@ -2133,7 +2135,7 @@ tRFCinit:
 #endif
 #endif
 
-#if defined(MT7620_ASIC_BOARD) 
+#if defined(MT7620_ASIC_BOARD)
 #if defined(P5_MAC_TO_PHY_MODE)
 	//set mdio pin to normal mode
 	and t6, ~(0x2<<7)
@@ -2173,10 +2175,6 @@ tRFCinit:
 
 #endif
 
-#if defined(ASUS_RTN11P)	//GPIOMODE
-	or t6, ((1<<15) | (1<<17) | (1<<22))
-#endif
-
 	//set GPIOMODE
 	nop
 	sw t6, 0(t5)
@@ -2199,7 +2197,7 @@ tRFCinit:
 	/* SPI_HOLD should not set as GPIO output */	
 	//set all GPIO to output high
         li t5, RALINK_PIO_BASE + 0x24
-#if defined(MT7620_ASIC_BOARD) || defined(MT7620_FPGA_BOARD) 
+#if defined(MT7620_ASIC_BOARD) || defined(MT7620_FPGA_BOARD)
 	/* for MT7620 RFB power saving, change UARTF pins to input mode */
         li t6, 0x00ff807f
 #else
@@ -2296,38 +2294,10 @@ tRFCinit:
 	//turn on power LED (GPIO ?)
 #elif defined(RT5350_ASIC_BOARD)
 	//turn on power LED (GPIO ?)
-#elif defined(RT6855_ASIC_BOARD) || defined(MT7620_ASIC_BOARD) 
+#elif defined(RT6855_ASIC_BOARD) || defined(MT7620_ASIC_BOARD)
 	//turn on power LED (GPIO ?)
 #elif defined(RT3883_ASIC_BOARD)
 	//turn on power LED (GPIO ?)
-#endif
-#endif
-
-#if defined(ALL_LED_OFF)
-#if ALL_LED_OFF_GPIO_NR >= 7 && ALL_LED_OFF_GPIO_NR <= 14
-	/* If gpio pin of UARTF is used to control ALL_LED_OFF, configure UARTF as gpio mode. */
-	li t5, RALINK_SYSCTL_BASE + 0x0060
-	lw t6, 0(t5)
-	nop
-	or t6, 0x1c
-	sw t6, 0(t5)
-	nop
-#endif
-#if ALL_LED_OFF_GPIO_NR >= 0 && ALL_LED_OFF_GPIO_NR <= 23
-	/* Inhibit all LED. (power LED might be excluded according to schematic) */
-	li t5, RALINK_PIO_BASE + 0x24	/* GPIO23_00_DIR */
-	lw t6, 0(t5)
-	nop
-	or t6, 1<<ALL_LED_OFF_GPIO_NR
-	sw t6, 0(t5)
-	nop
-	li t5, RALINK_PIO_BASE + 0x2C	/* GPIO23_00_SET */
-	li t6, 1<<ALL_LED_OFF_GPIO_NR
-	nop
-	sw t6, 0(t5)
-	nop
-#else
-#error Configure ALL_LED_OFF GPIO by your self.
 #endif
 #endif
 
@@ -2377,7 +2347,6 @@ tRFCinit:
 	li	t0, CONF_CM_CACHABLE_NONCOHERENT
 	mtc0	t0, CP0_CONFIG
 #endif
-#endif
 
 	/* Set up temporary stack.
 	 */
@@ -2414,7 +2383,7 @@ tRFCinit:
 	nop
 	bal		fill_icache
 	nop
-	li		sp, 0x89000000+0x1F00
+	li		sp, 0x89000000+0x2F00
 #endif	
 #endif	
 	la	t9, board_init_f
@@ -2667,16 +2636,11 @@ PLL_DONE:
 	nop
 	.end            rt6855A_cpu_pll
 #endif
-
 #if defined(MT7620_ASIC_BOARD) || defined(MT7620_FPGA_BOARD) || defined(MT7628_ASIC_BOARD) || defined(MT7628_FPGA_BOARD)
 /************************************************************************************/
 /*																					*/	
 /*	void init_cpu_pll(const u16 cpll_param)											*/
 /*	cpll_param = a0 = AUX1[12],AUX0[11],MULTI_RATIO[10:8],DIV_RATIO[7:6],SSC[5:0]   */
-
-/*
-	RTN-14U:*/
-/*  	cpll_param = a0 = PRO_PATH_OPT[14:13],AUX1[12],AUX0[11],MULTI_RATIO[10:8],DIV_RATIO[7:6],SSC[5:0]   */
 /*																					*/
 /************************************************************************************/
 	.globl		init_cpu_pll
@@ -2738,21 +2702,9 @@ init_cpu_pll:
 	srl			t4, a0, 8
 	and			t4, t4, 0x7
 	sll			t4, t4, 16
-#if defined(ASUS_RTN14U) || defined(ASUS_RTAC52U) || defined(ASUS_RTAC51U) || defined(ASUS_RTAC51UP) || defined(ASUS_RTN11P) || defined(ASUS_RTN54U) || defined(ASUS_RTAC1200HP) || defined(ASUS_RTAC54U) || defined(ASUS_RTAC1200) 
-	srl			t6, a0, 13
-	and			t6, t6, 0x3
-#endif       	
 	or			t2, t2, t3
 	or			t2, t2, t4
-#if defined(ASUS_RTN14U) || defined(ASUS_RTAC52U) || defined(ASUS_RTAC51U) || defined(ASUS_RTAC51UP) || defined(ASUS_RTN11P) || defined(ASUS_RTN54U) || defined(ASUS_RTAC1200HP) || defined(ASUS_RTAC54U) || defined(ASUS_RTAC1200)
-	or			t2, t2, t6
-#endif	
-
-#if defined(ASUS_RTN14U) || defined(ASUS_RTAC52U) || defined(ASUS_RTAC51U) || defined(ASUS_RTAC51UP) || defined(ASUS_RTN11P) || defined(ASUS_RTN54U) || defined(ASUS_RTAC1200HP) || defined(ASUS_RTAC54U) || defined(ASUS_RTAC1200) 
-	li			t3, ~((0x7<<16)|(0x3<<10)|(0x1F<<4)|0x3) 
-#else   
-	li			t3, ~((0x7<<16)|(0x3<<10)|(0x1F<<4)) 
-#endif   
+	li			t3, ~((0x7<<16)|(0x3<<10)|(0x1F<<4))
 	and			t1, t1, t3
 	or			t1, t1, t2
 	li			t5, 1<<31
@@ -2820,48 +2772,49 @@ SDR_CFG1_TBL:
 		.word  		0xF81108E8,     	0xF811073F      /* 16MB */
 		.word   	0xF8120475,     	0xF812039F      /* 32MB */
 		.word   	0xF8220475,     	0xF822039F      /* 64MB */
+		
 		.text
 		.global	DDR1_CFG0_TBL
 		.align	3
 DDR1_CFG0_TBL:
-						/* 200MHZ */		/* 160MHZ */	
+					/* 200MHZ */		/* 160MHZ */
         .word       0x34A1EB94,         0x239964A1		/* 8MB */
 		.word       0x34A1EB94,         0x239964A1		/* 16MB */
-		.word		0x34A1E5CA, 		0x239964A1			/* 32MB */
-		.word		0x3421E5CA, 		0x239984A1			/* 64MB */
-		.word		0x241B05CA, 		0x239AB4A1			/* 128MB */	
+		.word		0x34A1E5CA, 		0x239964A1		/* 32MB */
+		.word		0x3421E5CA, 		0x239984A1		/* 64MB */
+		.word		0x241B05CA, 		0x239AB4A1		/* 128MB */	
 
 		
 		.text
 		.global	DDR1_CFG1_TBL
 		.align	3
 DDR1_CFG1_TBL:
-						/* 200MHZ */		/* 160MHZ */
+					/* 200MHZ */		/* 160MHZ */
 		.word       0x20262324,         0x20262323		/* 8MB */
 		.word       0x202A2324,         0x202A2323		/* 16MB */
-		.word		0x202E2324, 		0x202E2323			/* 32MB */
-		.word		0x20322324, 		0x20322323			/* 64MB */
-		.word		0x20362334, 		0x20362333			/* 128MB */	
+		.word		0x202E2324, 		0x202E2323		/* 32MB */
+		.word		0x20322324, 		0x20322323		/* 64MB */
+		.word		0x20362334, 		0x20362333		/* 128MB */	
 		
 		.text
 		.align	3
-						/* 200MHZ */		/* 160MHZ */
+					/* 200MHZ */		/* 160MHZ */
 DDR1_CFG2_TBL:
-		.word		0x28000033, 		0x00000033
-		.word		0x28000033, 		0x00000033
+		.word       0x28000033,         0x00000033
+		.word       0x28000033,         0x00000033		
 		.word		0x28000033, 		0x00000033
 		.word		0x28000033, 		0x00000033
 		.word		0x28000033, 		0x00000033
 			
 DDR1_CFG3_TBL:
-		.word		0x00000002, 		0x00000002
-		.word		0x00000002, 		0x00000002
+		.word       0x00000002,         0x00000002
+		.word       0x00000002,         0x00000002
 		.word		0x00000002, 		0x00000002
 		.word		0x00000002, 		0x00000002
 		.word		0x00000002, 		0x00000002
 DDR1_CFG4_TBL:
-		.word		0x00000000, 		0x00000000
-		.word		0x00000000, 		0x00000000
+		.word       0x00000000,         0x00000000
+		.word       0x00000000,         0x00000000
 		.word		0x00000000, 		0x00000000
 		.word		0x00000000, 		0x00000000
 		.word		0x00000000, 		0x00000000
@@ -2870,7 +2823,7 @@ DDR1_CFG4_TBL:
 		.global	DDR2_CFG0_TBL
 		.align	3
 DDR2_CFG0_TBL:
-						/* 200MHZ */		/* 160MHZ */
+					/* 200MHZ */		/* 160MHZ */
 		.word		0x2519E2E5, 		0x23918250			/* 32MB */
 		.word		0x249AA2E5, 		0x239A2250			/* 64MB */
 		.word		0x249B42E5,		 	0x2392A250			/* 128MB */
@@ -2880,7 +2833,7 @@ DDR2_CFG0_TBL:
 		.global	DDR2_CFG1_TBL
 		.align	3
 DDR2_CFG1_TBL:
-						/* 200MHZ */		/* 160MHZ */
+					/* 200MHZ */		/* 160MHZ */
 		.word		0x222E2323,		 	0x222E2322			/* 32MB */
 		.word		0x22322323,		 	0x22322322			/* 64MB */
 		.word		0x22362323,		 	0x22362322			/* 128MB */
@@ -2888,7 +2841,7 @@ DDR2_CFG1_TBL:
 		
 		.text
 		.align	3
-						/* 200MHZ */		/* 160MHZ */
+					/* 200MHZ */		/* 160MHZ */
 DDR2_CFG2_TBL:
 		.word		0x68000C43, 		0x40000A43
 		.word		0x68000C43, 		0x40000A43
@@ -2904,8 +2857,9 @@ DDR2_CFG3_TBL:
 		.word       0x00000452,         0x00000452
 		.word       0x00000452,         0x00000452
 		.word       0x00000452,         0x00000452
+
 #else
-						/* 200MHZ */		/* 160MHZ */
+					/* 200MHZ */		/* 160MHZ */
 		.word		0x00000416, 		0x00000416
 		.word		0x00000416, 		0x00000416
 		.word		0x00000416, 		0x00000416
@@ -2914,7 +2868,7 @@ DDR2_CFG3_TBL:
 		.text
 		.align	3
 DDR2_CFG4_TBL:
-						/* 200MHZ */		/* 160MHZ */
+					/* 200MHZ */		/* 160MHZ */
 		.word		0x0000000A, 		0x00000006
 		.word		0x0000000A, 		0x00000008
 		.word		0x0000000A, 		0x00000008
@@ -3008,7 +2962,7 @@ DDR2_CFG4_TBL:
 lock_dcache:
 		lui	$14, 0x8900		# Get a KSeg0 address for cacheops
 		move	$12, $14
-		li		$10, 4
+		li		$10, 4*1
 2:	
 		# Set TagLo registers
 		li	$13, 0x1FFFF800
@@ -3016,16 +2970,16 @@ lock_dcache:
 		ori	$13, $13, (0x1<<5)|(0x1<<7)
 		mtc0	$13, $28, 2
 		move	$9, $12
-		li	$15, 64
+		li	$15, 128
 		li	$11, 32
 		# Index Store Tag Cache Op
-		# Will invalidate the tag entry, clear the lock bit, and clear the LRF bit
+		# Will validate the tag entry, set the lock bit
 1:	cache	0x9, 0($9)
 		add	$15, -1			# Decrement set counter
 		bne	$15, $0, 1b
 		add	$9, $11		# Get next line address
 				
-		addiu	$12, 0x800
+		addiu	$12, 0x1000
 		subu	$10, 1
 		bgtz	$10, 2b
 		nop
@@ -3034,34 +2988,37 @@ lock_dcache:
 		jr		ra
 		nop
 		.end	lock_dcache
-		
-		/* === unlock d$ === */	
-		.globl	unlock_dcache
-		.ent	unlock_dcache
+
+        .globl  unlock_dcache
+        .ent    unlock_dcache
 unlock_dcache:
-		lui	$14, 0x8000		# Get a KSeg0 address for cacheops
-		move	$12, $14
-		li		$10, 4
-2:	
-		# Clear TagLo/TagHi registers
-		mtc0	$0, $28, 2
-		move	$9, $12
-		li	$15, 64
-		li	$11, 32
-		# Index Store Tag Cache Op
-		# Will invalidate the tag entry, clear the lock bit, and clear the LRF bit
-1:	cache	0x9, 0($9)
-		add	$15, -1			# Decrement set counter
-		bne	$15, $0, 1b
-		add	$9, $11		# Get next line address		
-		
-		subu	$10, 1
-		bgtz	$10, 2b
-		nop
-		jr		ra
-		nop
-		
-		.end	unlock_dcache
+        lui $14, 0x8900     # Get a KSeg0 address for cacheops
+        move    $12, $14
+        li      $10, 4*1
+2:
+        # Set TagLo registers
+        li  $13, 0x1FFFF800
+        and $13, $13, $12
+        mtc0    $13, $28, 2
+        move    $9, $12
+        li  $15, 128
+        li  $11, 32
+        # Index Store Tag Cache Op
+        # Will invalidate the tag entry, clear the lock bit, and clear the LRF bit
+1:  cache   0x9, 0($9)
+        add $15, -1         # Decrement set counter
+        bne $15, $0, 1b
+        add $9, $11     # Get next line address
+
+        addiu   $12, 0x1000
+		subu    $10, 1
+        bgtz    $10, 2b
+        nop
+        jr      ra
+        nop
+        jr      ra
+        nop
+        .end    unlock_dcache
 
 		/* === fill I$ === */			
 		.globl	fill_icache

@@ -101,7 +101,7 @@ env_t environment __PPCENV__ = {
 #endif
 	{
 #if defined(CONFIG_BOOTARGS)
-	"bootargs="	CONFIG_BOOTARGS			"\0"
+	"bootargs=" CONFIG_BOOTARGS		"\0"
 #endif
 #if defined(CONFIG_BOOTCOMMAND)
 	"bootcmd="	CONFIG_BOOTCOMMAND		"\0"
@@ -112,8 +112,10 @@ env_t environment __PPCENV__ = {
 #if defined(CONFIG_NFSBOOTCOMMAND)
 	"nfsboot="	CONFIG_NFSBOOTCOMMAND		"\0"
 #endif
+#if 0
 #if defined(CONFIG_BOOTDELAY) && (CONFIG_BOOTDELAY >= 0)
 	"bootdelay="	MK_STR(CONFIG_BOOTDELAY)	"\0"
+#endif
 #endif
 #if defined(CONFIG_BAUDRATE) && (CONFIG_BAUDRATE >= 0)
 	"baudrate="	MK_STR(CONFIG_BAUDRATE)		"\0"

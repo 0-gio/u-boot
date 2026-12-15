@@ -25,7 +25,7 @@ include $(TOPDIR)/config.mk
 
 LIB	= libgeneric.a
 
-OBJS	= crc32.o ctype.o display_options.o string.o vsprintf.o
+OBJS	= crc32.o ctype.o display_options.o string.o vsprintf.o sscanf.o
 
 ifeq ($(CONFIG_GZIP),ON)
 OBJS   += zlib.o
@@ -43,9 +43,15 @@ ifeq ($(CONFIG_XZ),ON)
 OBJS   += decompress_unxz.o xz_dec_bcj.o xz_dec_lzma2.o xz_dec_stream.o
 endif
 
-ifeq ($(UBI_SUPPORT),y)
-OBJS += div64.o rbtree.o
+ifeq ($(CONFIG_SECURE),ON)
+OBJS   += integer.o misc.o sha256.o sha.o rsa.o asn.o   
 endif
+
+ifeq ($(CONFIG_CHECK_UP_SIG),y)
+OBJS   += integer.o misc.o sha256.o sha.o rsa.o asn.o  
+endif 
+
+OBJS   += md5.o
 
 $(LIB):	.depend $(OBJS)
 	$(AR) crv $@ $(OBJS)

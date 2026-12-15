@@ -27,35 +27,18 @@ LIB	= libcommon.a
 
 AOBJS	=
 
-
-ifeq ($(CONFIG_ASUS_PRODUCT),y)
-COBJS   = main.o cmd_bdinfo.o cmd_boot.o cmd_bootm.o  cmd_console.o cmd_tftpServer.o \
-        cmd_mem.o cmd_misc.o cmd_net.o cmd_ledctrl.o \
-        cmd_nvedit.o command.o console.o devices.o dlmalloc.o \
-        env_common.o exports.o lists.o gpio.o  
-
-ifneq ($(CONFIG_SHRINK),y)
-COBJS += cmd_load.o   
-endif   
-ifneq ($(UBOOT_STAGE1),y)
-COBJS  += replace.o
-endif
-else	
 ifeq ($(RALINK_CMDLINE),ON)
 COBJS	= main.o cmd_bdinfo.o cmd_boot.o cmd_bootm.o cmd_console.o \
 	cmd_load.o cmd_misc.o cmd_net.o cmd_mem.o \
 	cmd_nvedit.o command.o console.o devices.o dlmalloc.o \
 	env_common.o exports.o lists.o  
 else
-
 COBJS = console.o devices.o dlmalloc.o \
 	env_common.o exports.o lists.o cmd_nvedit.o cmd_bootm.o cmd_net.o
 endif
 
-
 ifeq ($(RALINK_UPGRADE_BY_SERIAL),ON)
 COBJS += cmd_load.o
-endif
 endif
 
 ifeq ($(RALINK_USB),ON)
@@ -72,14 +55,10 @@ ifeq ($(CFG_ENV_IS), IN_FLASH)
 OBJS	+= cmd_flash.o env_flash.o flash.o cmd_mem.o
 endif
 ifeq ($(CFG_ENV_IS), IN_SPI)
-OBJS	+= env_spi.o cmd_mem.o
+OBJS	+= env_spi.o
 endif
 ifeq ($(CFG_ENV_IS), IN_NAND)
-OBJS	+= env_nand.o cmd_mem.o
-endif
-
-ifeq ($(UBI_SUPPORT),y)
-COBJS += cmd_ubi.o cmd_mtdparts.o
+OBJS	+= env_nand.o
 endif
 
 CPPFLAGS += -I..

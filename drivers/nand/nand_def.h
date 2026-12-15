@@ -1,5 +1,6 @@
 #ifndef __NAND_DEF_H__
 #define __NAND_DEF_H__
+#include "../../autoconf.h"
 
 #define VERSION  	"v2.1 Fix AHB virt2phys error"
 #define MODULE_NAME	"# MTK NAND #"
@@ -15,7 +16,12 @@
 #ifdef CONFIG_BADBLOCK_CHECK
 //#define MTK_NAND_BMT	1
 #endif
+
+#ifdef CONFIG_SKIP_BAD_BLOCK
+#define SKIP_BAD_BLOCK 1
 #define FACT_BBT		1
+#endif
+
 #define ECC_ENABLE		1
 #define MANUAL_CORRECT	1
 //#define __INTERNAL_USE_AHB_MODE__ 	(0)

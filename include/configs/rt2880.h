@@ -50,9 +50,9 @@ extern unsigned int  CFG_BLOCKSIZE;
     defined (RT5350_FPGA_BOARD) || defined (RT6855_FPGA_BOARD) || \
     defined (MT7620_FPGA_BOARD) || defined (MT7621_FPGA_BOARD) || \
     defined (RT6855A_FPGA_BOARD) || defined (MT7628_FPGA_BOARD)
-#define FPGA_BOARD_CLOCK_RATE 40000000UL
+#define FPGA_BOARD_CLOCK_RATE 40000000
 #else
-#define FPGA_BOARD_CLOCK_RATE 25000000UL
+#define FPGA_BOARD_CLOCK_RATE 25000000
 #endif
 #define PALMCHIP_CLOCK_DIVISOR 16
 #define FPGA_BOARD_CLOCK_DIVISOR 32
@@ -61,15 +61,17 @@ extern unsigned int  CFG_BLOCKSIZE;
 #if 1 /* for CFG_HZ only */
 
 #ifdef RT2880_ASIC_BOARD
-#define CPU_CLOCK_RATE	266666666UL /* default: 150 MHz clock for the MIPS core */
+#define CPU_CLOCK_RATE	266666666 /* default: 150 MHz clock for the MIPS core */
 #elif defined (RT3052_ASIC_BOARD)
-#define CPU_CLOCK_RATE	384000000UL
+#define CPU_CLOCK_RATE	384000000 
 #elif defined (RT3352_ASIC_BOARD)
-#define CPU_CLOCK_RATE	400000000UL
+#define CPU_CLOCK_RATE	400000000 
 #elif defined (RT6855_ASIC_BOARD) || defined (RT6855A_ASIC_BOARD)
-#define CPU_CLOCK_RATE	500000000UL
+#define CPU_CLOCK_RATE	500000000 
 #elif defined (MT7620_ASIC_BOARD)
-#define CPU_CLOCK_RATE	600000000UL
+#define CPU_CLOCK_RATE	600000000 
+#elif defined (MT7628_ASIC_BOARD)
+#define CPU_CLOCK_RATE	600000000 
 #elif defined (MT7621_ASIC_BOARD)
 #if defined (MT7621_CPU_FREQUENCY)
 #define CPU_CLOCK_RATE	(MT7621_CPU_FREQUENCY*1000000)
@@ -77,11 +79,11 @@ extern unsigned int  CFG_BLOCKSIZE;
 #define CPU_CLOCK_RATE  (800000000)
 #endif
 #elif defined (RT2883_ASIC_BOARD)
-#define CPU_CLOCK_RATE	400000000UL
+#define CPU_CLOCK_RATE	400000000 
 #elif defined (RT3883_ASIC_BOARD)
-#define CPU_CLOCK_RATE	500000000UL
+#define CPU_CLOCK_RATE	500000000 
 #elif defined (RT5350_ASIC_BOARD)
-#define CPU_CLOCK_RATE	360000000UL
+#define CPU_CLOCK_RATE	360000000 
 #else
 #define CPU_CLOCK_RATE	FPGA_BOARD_CLOCK_RATE /* default: 150 MHz clock for the MIPS core */
 #endif
@@ -90,27 +92,21 @@ extern unsigned int  CFG_BLOCKSIZE;
 
 #define SERIAL_CLOCK_DIVISOR 16
 
-#if defined(CONFIG_RTAC52U)
-#define CONFIG_BOOTDELAY	1	/* autoboot after 1 seconds	*/
-#else
-#define CONFIG_BOOTDELAY	2	/* autoboot after 2 seconds	*/
+#ifndef CONFIG_BOOTDELAY
+#define CONFIG_BOOTDELAY	5	/* autoboot after 5 seconds	*/
 #endif
 
-#if BAUDRATE == 57600 || BAUDRATE == 115200
-#define CONFIG_BAUDRATE		BAUDRATE
-#else
-#define CONFIG_BAUDRATE		57600
-#endif
+#define CONFIG_BAUDRATE		115200
 
-#define CONFIG_SERVERIP 192.168.1.75
-#define CONFIG_IPADDR 192.168.1.1
+#define CONFIG_IPADDR 192.168.0.1
+#define CONFIG_SERVERIP 192.168.0.5
+
 #define CONFIG_ETHADDR "00:AA:BB:CC:DD:10"
 /* valid baudrates */
 #define CFG_BAUDRATE_TABLE	{ 9600, 19200, 38400, 57600, 115200 }
 
 //#define	CONFIG_TIMESTAMP		/* Print image info with timestamp */
 
-#undef	CONFIG_BOOTARGS
 
 #define CONFIG_BOOTCOMMAND	"tftp" //"run flash_self"
 
@@ -151,17 +147,10 @@ extern unsigned int  CFG_BLOCKSIZE;
 #define	CFG_PBSIZE (CFG_CBSIZE+sizeof(CFG_PROMPT)+16)  /* Print Buffer Size */
 #define	CFG_MAXARGS		16		/* max number of command args*/
 
-#if defined(CONFIG_RTAC52U)
-
-#if defined(UBOOT_STAGE1)
-/* stage1 only need to handle stage2, reduce malloc length to save boot time */
-#define CFG_MALLOC_LEN		(2 * 1048576UL)
+#if defined (MTK_NAND)
+#define CFG_MALLOC_LEN      1*1024*1024
 #else
-#define CFG_MALLOC_LEN		(16 * 1048576UL)
-#endif
-
-#else
-#define CFG_MALLOC_LEN		1024*1024
+#define CFG_MALLOC_LEN		256*1024
 #endif
 
 #define CFG_BOOTPARAMS_LEN	128*1024
@@ -179,39 +168,36 @@ extern unsigned int  CFG_BLOCKSIZE;
  * for TEST 
  */
 #define CFG_CONSOLE_INFO_QUIET	
+#define	CFG_LOAD_ADDR		(CFG_SDRAM_BASE + (gd->ram_size)/2)	/* default load address	*/
 
 #if defined (RT2880_FPGA_BOARD) || defined (RT2880_ASIC_BOARD)
-#define	CFG_LOAD_ADDR		0x8A100000	/* default load address	*/
 #define CFG_HTTP_DL_ADDR	0x8A300000
-
 #define CFG_MEMTEST_START	0x8A100000
 #define CFG_MEMTEST_END		0x8A400000
 #else
-
-#if defined(CFG_ENV_IS_IN_NAND)
-#define	CFG_LOAD_ADDR		(TEXT_BASE + 0x1000000)	/* default load address	*/
-#else
-#define	CFG_LOAD_ADDR		0x81000000	/* default load address	*/
-#endif
-
-#if defined(CONFIG_RTAC52U)
-#define MAX_LOAD_LENGTH		(32 * 1048576UL)
-#else
-#define MAX_LOAD_LENGTH		(16 * 1048576UL)
-#endif
-#define CFG_LOAD_ADDR_2		(CFG_LOAD_ADDR + MAX_LOAD_LENGTH)
-
 #define CFG_HTTP_DL_ADDR	0x80300000
 #if defined(RT6855A_FPGA_BOARD) || defined(RT6855A_ASIC_BOARD) || defined(MT7620_FPGA_BOARD) || defined(MT7620_ASIC_BOARD) || defined(MT7628_FPGA_BOARD) || defined(MT7628_ASIC_BOARD)
-#define CFG_SPINAND_LOAD_ADDR	0x81000000
+#define CFG_SPINAND_LOAD_ADDR	0x80c00000
 #else
 #define CFG_SPINAND_LOAD_ADDR	0x80500000
 #endif
 
-#define CFG_MEMTEST_START	CFG_LOAD_ADDR
+#define CFG_MEMTEST_START	0x80100000
 #define CFG_MEMTEST_END		0x80400000
 #endif
 
+/* space address for swap */
+#define CFG_NAND_LOAD_SWAP_ADDR		(CFG_LOAD_ADDR + 0x1000000)
+/* address for factory boot load the boot2 */
+#define CFG_NAND_LOAD_BOOT2_ADDR	(CFG_NAND_LOAD_SWAP_ADDR + 0x100000)
+/* space address for environment params transform to next uboot */
+#define CFG_BOOT_ENV_MEM_ADDR		(CFG_NAND_LOAD_BOOT2_ADDR + 0x0f0000)
+/* space size for environment params transform to next uboot */
+#define CFG_BOOT_ENV_MEM_SIZE		(0x010000)
+/* space address for kernel */
+#define CFG_NAND_LOAD_KERNEL_ADDR	(CFG_NAND_LOAD_BOOT2_ADDR + 0x100000)
+/* spare address for load whole flash */
+#define CFG_NAND_LOAD_IMAGE_ADDR	(CFG_NAND_LOAD_KERNEL_ADDR + 0x400000)
 
 #define CFG_EMBEDED_SRAM_START 0xA0800000
 #define CFG_EMBEDED_SRAM_FOR_RXRING0_DESC 0xA0800000
@@ -338,54 +324,10 @@ extern unsigned int  CFG_BLOCKSIZE;
 #define CFG_ETH_LINK_UP_TOUT	(5 * CFG_HZ) /* Timeout for Flash Write */
 #define CFG_FLASH_STATE_DISPLAY_TOUT  (2 * CFG_HZ) /* Timeout for Flash Write */
 
-#if defined(UBI_SUPPORT)
-#define MTDIDS			"nand0=nand0"
-/* Keep Bootloader size and environment size equal to CFG_BOOTLOADER_SIZE and CFG_CONFIG_SIZE respectively. */
-#define MTDPARTS		"mtdparts=nand0:896k(Bootloader),128k(environment),-(UBI_DEV)"
-
-#define CFG_UBI_DEV_OFFSET	(CFG_BOOTLOADER_SIZE + CFG_CONFIG_SIZE)
-
-/* Don't define size for tailed reserved space due to it's size varies. */
-#define PEB_SIZE			(128 * 1024)
-#define LEB_SIZE			(PEB_SIZE - (2 * 2 * 1024))
-#define CFG_UBI_NVRAM_NR_LEB		1
-#define CFG_UBI_FACTORY_NR_LEB		2
-#define CFG_UBI_FIRMWARE_NR_LEB		265	/* 124KB x 265 = 30.089MB */
-#define CFG_UBI_FIRMWARE2_NR_LEB	265
-#define CFG_UBI_APP_NR_LEB		483	/* 124KB x 483 = 58.488MB. This volume size cannot reach requested size due to UBI's overhead. */
-
-#define CFG_UBI_NVRAM_SIZE		(LEB_SIZE * CFG_UBI_NVRAM_NR_LEB)
-#define CFG_UBI_FACTORY_SIZE		(LEB_SIZE * CFG_UBI_FACTORY_NR_LEB)
-#define CFG_UBI_FACTORY2_SIZE		(LEB_SIZE * CFG_UBI_FACTORY_NR_LEB)
-#define CFG_UBI_FIRMWARE_SIZE		(LEB_SIZE * CFG_UBI_FIRMWARE_NR_LEB)
-#define CFG_UBI_FIRMWARE2_SIZE		(LEB_SIZE * CFG_UBI_FIRMWARE2_NR_LEB)
-#define CFG_UBI_APP_SIZE		(LEB_SIZE * CFG_UBI_APP_NR_LEB)
-
-#define CFG_NVRAM_SIZE		CFG_UBI_NVRAM_SIZE
-#else
-#define CFG_NVRAM_SIZE		0x0
-#if defined(DUAL_TRX)
-#define CFG_FIRMWARE_SIZE	(50 * 1024 * 1024) 	//50 MB
-#endif
-#endif
-
-#if defined(CFG_ENV_IS_IN_NAND) && !defined(MTK_NAND)
-#define CFG_BOOTLOADER_SIZE	0xE0000	/* 128KB boot strap + 3 x 256KiB bootloader  = 896k */
-#define CFG_MAX_BOOTLOADER_BINARY_SIZE	0x40000	/* bootloader size is limited under 256KiB */
-#define CFG_CONFIG_SIZE		0x20000
-#define CFG_BOOTSTAGE1_SIZE	0x20000									/* 2 STAGE */
-#define CFG_BOOTSTAGE2_SIZEALL	(CFG_BOOTLOADER_SIZE - CFG_BOOTSTAGE1_SIZE)				/* 2 STAGE */
-#define CFG_BOOTSTAGE2_OFFSET	(CFG_BOOTSTAGE1_SIZE)							/* 2 STAGE */
-#define CFG_BOOTSTAGE2_ADDR	(CFG_FLASH_BASE + CFG_BOOTSTAGE2_OFFSET)				/* 2 STAGE */
-#if defined(UBI_SUPPORT)
-#define CFG_FACTORY_SIZE	(CFG_UBI_FACTORY_SIZE + CFG_UBI_FACTORY2_SIZE)
-#else
-#define CFG_FACTORY_SIZE	((128 * 1024 * 2) * 2)  //0x80000, 2 Block(128 * 1024) per Factory area, totally 2 Factory area.
-#endif
-#else
+/* we do not use mtk partition table. */
+#if 0
 #if defined (ON_BOARD_32M_FLASH_COMPONENT) && !defined (DUAL_IMAGE_SUPPORT)
 #define CFG_BOOTLOADER_SIZE	0x40000
-#define CFG_MAX_BOOTLOADER_BINARY_SIZE	CFG_BOOTLOADER_SIZE
 #define CFG_CONFIG_SIZE		0x20000
 #define CFG_FACTORY_SIZE	0x20000
 #define CFG_ENV_ADDR		(PHYS_FLASH_2 + 0x1000000 - CFG_BOOTLOADER_SIZE)
@@ -395,61 +337,166 @@ extern unsigned int  CFG_BLOCKSIZE;
 #else
 #if defined(SMALL_UBOOT_PARTITION)
 #define CFG_BOOTLOADER_SIZE	0x20000
-#define CFG_MAX_BOOTLOADER_BINARY_SIZE	CFG_BOOTLOADER_SIZE
 #define CFG_CONFIG_SIZE		0x10000
 #define CFG_FACTORY_SIZE	0x00000
 #else
 #if defined(MTK_NAND) || defined (CFG_ENV_IS_IN_NAND)
-#if defined(DUAL_TRX)
-#define CFG_BOOTLOADER_SIZE	(CFG_BLOCKSIZE * 7)	// 7 blocks (892 KB)
-#define CFG_CONFIG_SIZE		(CFG_BLOCKSIZE * 8)	// 8 blocks (1 MB)
-#define CFG_FACTORY_SIZE	(CFG_BLOCKSIZE * 8)	// 8 blocks (1 MB)
-#define CFG_FACTORY2_SIZE	(CFG_BLOCKSIZE * 8)	// 8 blocks (1 MB)
-#else
 #define CFG_BOOTLOADER_SIZE	(CFG_BLOCKSIZE<<2)
 #define CFG_CONFIG_SIZE		(CFG_BLOCKSIZE<<2)
 #define CFG_FACTORY_SIZE	(CFG_BLOCKSIZE<<1)
-#define CFG_FACTORY2_SIZE	0
-#endif
-#define CFG_MAX_BOOTLOADER_BINARY_SIZE	CFG_BOOTLOADER_SIZE
 #else
-#define CFG_BOOTLOADER_SIZE	0x30000
-#define CFG_MAX_BOOTLOADER_BINARY_SIZE	CFG_BOOTLOADER_SIZE
-#define CFG_CONFIG_SIZE		0x10000
-#define CFG_FACTORY_SIZE	0x10000
+#define CFG_BOOTLOADER_SIZE	0x20000
+#define CFG_CONFIG_SIZE		0x00000
+#define CFG_FACTORY_SIZE	0x00000
 #endif
 #endif
 #endif
-#endif	/* CFG_ENV_IS_IN_NAND */
+#endif /* if 0*/
 
-#if defined(CFG_ENV_IS_IN_NAND)
-/* Basically, CFG_FACTORY_ADDR and CFG_KERN_ADDR are used to compatible to original code infrastructure.
- * Real nvram area would be moved into the nvram volume of UBI device.
- * Real Factory area would be moved into the Factory volume of UBI device.
- * Real firmware area would be moved into the linux and linux2 volume of UBI device.
- */
-#define CFG_ENV_ADDR		(CFG_FLASH_BASE + CFG_BOOTLOADER_SIZE)
-#define CFG_FACTORY_ADDR	(CFG_FLASH_BASE + CFG_BOOTLOADER_SIZE + CFG_CONFIG_SIZE + CFG_NVRAM_SIZE)
-#define CFG_FACTORY2_ADDR	(CFG_FLASH_BASE + CFG_BOOTLOADER_SIZE + CFG_CONFIG_SIZE + CFG_NVRAM_SIZE + CFG_FACTORY2_SIZE)
-#define CFG_KERN_ADDR		(CFG_FLASH_BASE + (CFG_BOOTLOADER_SIZE + CFG_CONFIG_SIZE + CFG_NVRAM_SIZE + CFG_FACTORY_SIZE + CFG_FACTORY2_SIZE))
-#if defined(UBI_SUPPORT)
-#define CFG_KERN2_ADDR		(CFG_FLASH_BASE + (CFG_BOOTLOADER_SIZE + CFG_CONFIG_SIZE + CFG_NVRAM_SIZE + CFG_FACTORY_SIZE + CFG_UBI_FIRMWARE_SIZE))
-#elif defined(DUAL_TRX)
-#define CFG_KERN2_ADDR		(CFG_FLASH_BASE + (CFG_BOOTLOADER_SIZE + CFG_CONFIG_SIZE + CFG_NVRAM_SIZE + CFG_FACTORY_SIZE + CFG_FACTORY2_SIZE + CFG_FIRMWARE_SIZE))
-#endif /* UBI_SUPPORT */
+
+
+//#define CFG_FACTORY_ADDR	(CFG_FLASH_BASE + CFG_BOOTLOADER_SIZE + CFG_CONFIG_SIZE)
+
+#define CFG_NEXT_BOOT_OFFSET	( (CONFIG_NEXT_BOOT_OFFSET))
+
+#ifdef BOOT_NEXT_UBOOT
+#define CFG_NEXT_BOOT_TYPE IH_TYPE_STANDALONE
+#elif defined(BOOT_NEXT_KERNEL)
+#define CFG_NEXT_BOOT_TYPE IH_TYPE_KERNEL
+#elif defined(BOOT_NEXT_IMAGE)
+#define CFG_NEXT_BOOT_TYPE IH_TYPE_FIRMWARE
+#elif defined(BOOT_NEXT_ALL)
+#define CFG_NEXT_BOOT_TYPE IH_TYPE_INVALID
 #else
-#define CFG_ENV_ADDR		(CFG_FLASH_BASE + CFG_BOOTLOADER_SIZE)
-#define CFG_FACTORY_ADDR	(CFG_FLASH_BASE + CFG_BOOTLOADER_SIZE + CFG_CONFIG_SIZE)
-#define CFG_KERN_ADDR		(CFG_FLASH_BASE + (CFG_BOOTLOADER_SIZE + CFG_CONFIG_SIZE + CFG_FACTORY_SIZE))
+#define CFG_NEXT_BOOT_TYPE IH_TYPE_INVALID
 #endif
 
-#ifdef DUAL_IMAGE_SUPPORT
-#define CFG_KERN2_ADDR		(CFG_FLASH2_BASE + (CFG_BOOTLOADER_SIZE + CFG_CONFIG_SIZE + CFG_FACTORY_SIZE))
+#ifndef CONFIG_BREAK_BOOTING_BUTTON
+#define CONFIG_BREAK_BOOTING_BUTTON 4
 #endif
 
-#define CFG_ENV_SECT_SIZE	CFG_CONFIG_SIZE
+#ifndef CONFIG_PRESS_BUTTON_ENTER_RECOVERY_SECONDS
+#define CONFIG_PRESS_BUTTON_ENTER_RECOVERY_SECONDS 3
+#endif
+
+#ifndef CONFIG_UBOOT_NAME
+#define CONFIG_UBOOT_NAME "uboot"
+#endif
+
 #define CFG_ENV_SIZE		0x1000
 
+#if 0
+#define BOOT_OS0_ADDR		"BootOs0Addr"
+#define BOOT_OS1_ADDR		"BootOs1Addr"
+#endif
+
+#define IMAGE0_PART_NAME "os0"
+#define IMAGE1_PART_NAME "os1"
+#define UBOOTENV_PART_NAME "ubootenv"
+#define UBOOT_PART_NAME "uboot"
+
+
+
+//#define BOOT_IMAGE_NAME "BootImage"
+
+//#define BAD_IMAGE "BadImage"
+#define ENV_MAGIC		0x48534C46	/* 'FLSH' */
+
+#define NO_FIRMWARE_CHECK_ENV "no_firmware_check"
+
+#define NAND_FLASH_BOOT_IMAGE_LZ "vmlinuz"
+#define NAND_CFE_RAM_NAME		 "cferam.000"
+#define NAND_KERNEL_TAG			 "tag_kernel"
+#define NAND_IMAGE_OFFSET_MAX_NUM	8
+
+#define ENV_IMAGE_BOOT 		"image_boot"
+#define ENV_IMAGE_LEN 		"image_len"
+#define ENV_IMAGE_COPY		"image_copy"
+#define IMAGE_NEED_COPY		'0'
+#define IMAGE_NOT_COPY		"1"
+
+#if 0
+#define FACT_BOOT_OS_ADDR "FactBootOsAddr"
+#endif
+
+#ifdef CHECK_DUAL_IMAGE_AND_BOOT
+
+#if 0
+#define CFG_IMAGE0_ADDR		(CFG_FLASH_BASE +(CONFIG_FIRST_IMAGE_OFFSET))
+#define CFG_IMAGE0_SIZE			(CONFIG_IMAGE_SIZE)
+
+#define CFG_IMAGE1_SIZE			(CONFIG_IMAGE_SIZE)
+#define CFG_IMAGE1_ADDR		(CFG_FLASH_BASE +(CONFIG_SECOND_IMAGE_OFFSET))
+#endif
+
+#define UPGRADE_FLAG_NAME "UpgradeStatus"
+/* This status indicates the system is doing firmware upgrading. Set by user-space.*/
+#define UPGRADE_STATUS_UPGRADING	"UPGRADING"
+/* This status indicates the upgrading is completed, but need to checked by uboot. Set by user-space.*/
+//#define UPGRADE_STATUS_UPGRADED_NEED_CHECK	"UPGRADING_NEED_CHECK"
+
+/* This status indicates the upgrading is completed, but need to checked by uboot. Set by user-space.*/
+//#define UPGRADE_STATUS_CHECKED_BY_UBOOT	"UPGRADING_CHECKED_BY_UBOOT"
+
+/* This status indicated the upgrade firmware is wrong. The user-space should read it and take action. */
+//#define UPGRADE_STATUS_UP_FIRMWARE_ERROR		"UPBIN_ERROR"
+/* The upgrade process is terrupted! */
+//#define UPGRADE_STATUS_INTERRUPTED			"UPGRADING_INTERRUPTED"
+
+//#define UPGRADE_STATUS_CHECK_OK			"UPGRADING_CHECK_OK"
+
+//#define DEFAULT_BOOT_IMAGE "0"
+
+//#define UPGRADE_IMAGE_NAME "UpgradeImage"
+
+//#define UPGRADE_IMAGE_TRY_TIMES "UpgradeImageTry"
+
+//#define MAX_TRY_TIMES 1
+
+#endif
+
+#ifdef USE_UBOOT_ENV
+
+#define CFG_ENV_ADDR		(CFG_FLASH_BASE + CONFIG_ENV_OFFSET)
+
+#define CFG_ENV_SECT_SIZE	CFG_CONFIG_SIZE
+
+#endif
+
+#if defined(MINI_WEB_SERVER_SUPPORT)
+/*
+ * Web Failsafe configuration
+ */
+#define CONFIG_FW_RECOVERY_ADDR					0x80500000
+#define WEBFAILSAFE_UPLOAD_RAM_ADDRESS			CONFIG_FW_RECOVERY_ADDR
+
+// ART partition size and offset
+//#define WEBFAILSAFE_DISABLE_UBOOT_UPGRADE
+
+//#define WEBFAILSAFE_DISABLE_ART_UPGRADE
+
+// max. firmware size <= (FLASH_SIZE -  WEBFAILSAFE_UPLOAD_LIMITED_AREA_IN_BYTES)
+#define WEBFAILSAFE_UPLOAD_LIMITED_AREA_IN_BYTES	(0)
+
+// progress state info
+#define WEBFAILSAFE_PROGRESS_START				0
+#define WEBFAILSAFE_PROGRESS_TIMEOUT			1
+#define WEBFAILSAFE_PROGRESS_UPLOAD_READY		2
+#define WEBFAILSAFE_PROGRESS_UPGRADE_READY		3
+#define WEBFAILSAFE_PROGRESS_UPGRADE_FAILED		4
+#define WEBFAILSAFE_PROGRESS_CHECK_FAILED		5
+
+// update type
+#define WEBFAILSAFE_UPGRADE_TYPE_FIRMWARE		0
+#define WEBFAILSAFE_UPGRADE_TYPE_UBOOT			1
+#define WEBFAILSAFE_UPGRADE_TYPE_ART			2
+
+#endif /* defined(MINI_WEB_SERVER_SUPPORT) */
+
+
+
+/* we do not use mtk partition table. */
+#if 0
 #if defined(SMALL_UBOOT_PARTITION)
 #define CFG_UBOOT_SECT_SIZE	CFG_BOOTLOADER_SIZE
 #define CFG_UBOOT_SIZE		0x19000 // must <= CFG_FACTORY_ADDR
@@ -458,6 +505,7 @@ extern unsigned int  CFG_BLOCKSIZE;
 #define CFG_FACTORY_ADDR	(CFG_BOOTLOADER_SIZE - (2 * CFG_RF_PARAM_SIZE))
 #define CFG_FACTORY_ADDR2	(CFG_BOOTLOADER_SIZE - CFG_RF_PARAM_SIZE)
 #endif
+
 
 #if defined (DUAL_IMAGE_SUPPORT)
 #if defined (ON_BOARD_2M_FLASH_COMPONENT)
@@ -481,6 +529,8 @@ extern unsigned int  CFG_BLOCKSIZE;
 #define CFG_KERN_SIZE		(0x1000000 - (CFG_BOOTLOADER_SIZE + CFG_CONFIG_SIZE + CFG_FACTORY_SIZE))
 #endif
 #endif
+
+#endif/* if 0*/
 
 #define CONFIG_FLASH_16BIT
 
@@ -520,7 +570,7 @@ extern unsigned int  CFG_BLOCKSIZE;
 #define RT2880_CLKCFG1_REG			(RT2880_SYS_CNTL_BASE+0x30)
 #define RT2880_RSTCTRL_REG			(RT2880_SYS_CNTL_BASE+0x34)
 #define RT2880_RSTSTAT_REG			(RT2880_SYS_CNTL_BASE+0x38)
-#define RT2880_SYSCLKCFG_REG  		(RT2880_SYS_CNTL_BASE+0x3c)
+#define RT2880_SYSCLKCFG_REG			(RT2880_SYS_CNTL_BASE+0x3c)
 #if defined (MT7628_ASIC_BOARD)
 #define RT2880_AGPIOCFG_REG			(RT2880_SYS_CNTL_BASE+0x3c)
 #endif
@@ -588,7 +638,7 @@ extern unsigned int  CFG_BLOCKSIZE;
 #define CONFIG_SYS_USB_OHCI_SLOT_NAME		"rt3680"
 #define CONFIG_USB_EHCI		1
 #define CONFIG_USB_STORAGE    1
-#define CONFIG_DOS_PARTITION  1
+#define CONFIG_DOS_PARTITION	1
 #define LITTLEENDIAN
 #define CONFIG_CRC32_VERIFY
 #endif

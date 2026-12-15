@@ -21,8 +21,6 @@ __attribute__((nomips16)) unsigned long get_timer(unsigned long);
 void vprintf(const char *, va_list);
 void do_reset (void);
 
-int ustrtoul(const char *cp, char **endp, unsigned int base);
-
 void app_startup(char **);
 
 #endif    /* ifndef __ASSEMBLY__ */

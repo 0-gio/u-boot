@@ -66,9 +66,9 @@
 #endif
 
 #include "bmt.h"
-#if defined(__KERNEL_NAND__)
+//#if defined(__KERNEL_NAND__)
 #include "partition.h"
-#endif
+//#endif
 //#include <asm/system.h>
 
 #ifdef PMT
@@ -88,6 +88,10 @@ unsigned int CFG_BLOCKSIZE;
 //#define PMT 							1
 //#define _MTK_NAND_DUMMY_DRIVER_
 //#define __INTERNAL_USE_AHB_MODE__ 	(1)
+static int shift_on_bbt = 0;
+static int is_skip_bad_block(struct mtd_info *mtd, int page);
+static int is_fact_bad(unsigned int page);
+static int set_fact_bad(unsigned int page);
 
 void show_stack(struct task_struct *tsk, unsigned long *sp);
 extern void mt_irq_set_sens(unsigned int irq, unsigned int sens);
@@ -244,10 +248,11 @@ static u8 g_running_dma = 0;
 #ifdef DUMP_NATIVE_BACKTRACE
 static u32 g_dump_count = 0;
 #endif
-#if defined (__KERNEL_NAND__)
-extern struct mtd_partition g_pasStatic_Partition[];
-int part_num = NUM_PARTITIONS;
-#endif
+//#if defined (__KERNEL_NAND__)
+
+
+
+//#endif
 #ifdef PMT
 extern void part_init_pmt(struct mtd_info *mtd, u8 * buf);
 extern struct mtd_partition g_exist_Partition[];
@@ -888,11 +893,17 @@ static bool mtk_nand_check_bch_error(struct mtd_info *mtd, u8 * pDataBuf, u32 u4
                     u4ErrByteLoc = u4ErrBitLoc1th / 8;
                     u4BitOffset = u4ErrBitLoc1th % 8;
                     pDataBuf[u4ErrByteLoc] = pDataBuf[u4ErrByteLoc] ^ (1 << u4BitOffset);
-                    mtd->ecc_stats.corrected++;
+#if defined(SKIP_BAD_BLOCK)
+		    if (!is_skip_bad_block(mtd, u4PageAddr))
+#endif
+                        mtd->ecc_stats.corrected++;
                 } else
                 {
-                    mtd->ecc_stats.failed++;
-                    //printk(KERN_ERR"UnCorrectable ErrLoc=%d\n", au4ErrBitLoc[i]);
+#if defined(SKIP_BAD_BLOCK)
+		    if (!is_skip_bad_block(mtd, u4PageAddr))
+#endif
+                    mtd->ecc_stats.corrected++;
+                    printk(KERN_ERR"UnCorrectable ErrLoc=%d\n", au4ErrBitLoc[i]);
                 }
                 u4ErrBitLoc2nd = (au4ErrBitLoc[i] >> 16) & 0x1FFF;
                 if (0 != u4ErrBitLoc2nd)
@@ -902,11 +913,17 @@ static bool mtk_nand_check_bch_error(struct mtd_info *mtd, u8 * pDataBuf, u32 u4
                         u4ErrByteLoc = u4ErrBitLoc2nd / 8;
                         u4BitOffset = u4ErrBitLoc2nd % 8;
                         pDataBuf[u4ErrByteLoc] = pDataBuf[u4ErrByteLoc] ^ (1 << u4BitOffset);
-                        mtd->ecc_stats.corrected++;
+#if defined(SKIP_BAD_BLOCK)
+			if (!is_skip_bad_block(mtd, u4PageAddr))
+#endif
+                            mtd->ecc_stats.corrected++;
                     } else
                     {
-                        mtd->ecc_stats.failed++;
-                        //printk(KERN_ERR"UnCorrectable High ErrLoc=%d\n", au4ErrBitLoc[i]);
+#if defined(SKIP_BAD_BLOCK)
+		    	if (!is_skip_bad_block(mtd, u4PageAddr))
+#endif
+                        mtd->ecc_stats.corrected++;
+                        printk(KERN_ERR"UnCorrectable High ErrLoc=%d\n", au4ErrBitLoc[i]);
                     }
                 }
             }
@@ -2214,6 +2231,490 @@ int mtk_nand_exec_write_page(struct mtd_info *mtd, u32 u4RowAddr, u32 u4PageSize
         return 0;
 }
 
+
+
+#if defined(SKIP_BAD_BLOCK)
+
+static int get_start_end_block(struct mtd_info *mtd, int block, int *start_blk, int *end_blk)
+{
+	/* mtd here is the master mtd. We are looking for the boundry of the mtd partition which the input block is located. */
+	struct nand_chip *chip = mtd->priv;
+	int i;
+	
+	*start_blk = 0;	
+        for (i = 0; i < g_part_num; i++)
+        {
+        /* we are sure that the last partition do not cover the last block, cause FACT_BBT is located there. So no need to check it here.
+        By xjb, 2017.11.16*/
+        #if 0
+		if (i == (g_part_num  -1) )
+		{
+			// try the last reset partition
+			*end_blk = (chip->chipsize >> chip->phys_erase_shift) - 1;
+			if (*start_blk <= *end_blk)
+			{
+				if ((block >= *start_blk) && (block <= *end_blk))
+					break;
+			}
+		}
+		// skip All partition entry
+		else if (g_pasStatic_Partition[i].size == MTDPART_SIZ_FULL)
+		{
+			continue;
+		}
+		#endif
+		*start_blk =  (g_pasStatic_Partition[i].offset >> chip->phys_erase_shift) ;
+                *end_blk = *start_blk + (g_pasStatic_Partition[i].size >> chip->phys_erase_shift) - 1;
+                if ((block >= *start_blk) && (block <= *end_blk))
+		{
+#ifdef CONFIG_RT2880_ROOTFS_IN_FLASH
+/* why??? Disable it. by xjb, 2017.11.16 */
+#if 0
+			if ( i == (NAND_MTD_ROOTFS_PARTITION_NO-1))
+			{
+				*end_blk += (g_pasStatic_Partition[i+1].size >> chip->phys_erase_shift);
+			}
+			if (i == NAND_MTD_ROOTFS_PARTITION_NO)
+			{
+				*start_blk -= (g_pasStatic_Partition[i-1].size >> chip->phys_erase_shift);
+			}
+#endif
+#endif
+                        break;
+		}
+#if 0
+                *start_blk = *end_blk + 1;
+#endif
+        }
+        if (*start_blk > *end_blk)
+	{
+                return -1;
+	}
+	return 0;
+}
+
+static int block_remap(struct mtd_info *mtd, int block)
+{
+	struct nand_chip *chip = mtd->priv;
+	int start_blk = 0, end_blk = 0;
+	int j = 0, block_offset;
+	int bad_block = 0;
+
+	if (chip->bbt == NULL)
+	{
+		printk("ERROR!! no bbt table for block_remap\n");
+		return -1;
+	}
+
+	if (get_start_end_block(mtd, block, &start_blk, &end_blk) < 0)
+	{
+		printk("ERROR!! can not find start_blk and end_blk\n");
+		return -1;
+	}
+#if defined(CONFIG_SUPPORT_OPENWRT)
+	if ((block >= (rootfs_offset >> chip->phys_erase_shift)) && (block < (rootfs_data_offset >> chip->phys_erase_shift)))
+	{
+		if (OpenWRT_rootfs_upgrading)
+		{
+			//printk("OpenWRT_rootfs_upgrading = 1 force unmap block %x\n", block);
+			return block;
+		}
+		start_blk = rootfs_offset >> chip->phys_erase_shift;
+		end_blk = rootfs_data_offset >> chip->phys_erase_shift;
+	}
+	else
+		return block;
+#endif
+
+	block_offset = block - start_blk;
+	/* look for a good block which is on the right side(or the same place) of block, and there are the same number of good blocks between them*/
+	/* upper virtual block:1 2 3 4 5 6, flash block 1(OK) 2(bad) 3(OK) 4(bad) 5(OK) 5(OK) 6(OK) 
+		now input block 3, it's map to block 5 in flash. 
+		*/
+	for (j = start_blk; j <= end_blk;j++)
+	{
+		/* check if this block is bad. 
+			i.e. byte 10-11-11-00 represents block3(page1 page0)-block2(page1 page0)-block1(page1 page0)-block0(page1 page0) */
+			/* j=0 1 2 3->(j<<1) & 0x6)->j=0 2 4 6 */
+		if (((chip->bbt[j >> 2] >> ((j<<1) & 0x6)) & 0x3) == 0x0)
+		{
+			if (!block_offset)
+				break;
+			block_offset--;
+		}
+		else
+		{	
+			bad_block++;
+		}
+	}
+	/* if we can find a good one in this mtd, use it */
+	if (j <= end_blk)
+	{
+		return j;
+	}
+	else
+	{
+		// remap to the bad block
+		/* look for a bad block reversely for this input block. Leave enough bad blocks for the later input blocks. */
+		for (j = end_blk; bad_block > 0; j--)
+		{
+			if (((chip->bbt[j >> 2] >> ((j<<1) & 0x6)) & 0x3) != 0x0)
+			{
+				bad_block--;
+				if (bad_block <= block_offset)
+					return j;
+			}
+		}
+	}
+	
+	printk("Error!! block_remap error\n");
+	return -1;
+}
+
+int check_block_remap(struct mtd_info *mtd, int block)
+{
+	struct nand_chip *chip = mtd->priv;
+	int page_per_block_bit = chip->phys_erase_shift - chip->page_shift;
+
+	if ((shift_on_bbt) && (is_skip_bad_block(mtd, (block << page_per_block_bit))))
+		return  block_remap(mtd, block);
+	else
+		return block;
+}
+//EXPORT_SYMBOL(check_block_remap);
+
+
+static int write_next_on_fail(struct mtd_info *mtd, char *write_buf, int page, int * to_blk)
+{
+	struct nand_chip *chip = mtd->priv;
+        int i, j, to_page = 0, first_page;
+        char *buf, *oob;
+        int start_blk = 0, end_blk = 0;
+        int mapped_block;
+	int page_per_block_bit = chip->phys_erase_shift - chip->page_shift;
+        int block = page >> page_per_block_bit;
+
+        // find next available block in the same MTD partition 
+        mapped_block = block_remap(mtd, block);
+        if (mapped_block == -1)
+                return NAND_STATUS_FAIL;
+
+        get_start_end_block(mtd, block, &start_blk, &end_blk);
+
+        //buf = kzalloc(mtd->writesize + mtd->oobsize, GFP_KERNEL | GFP_DMA);
+	buf = malloc(mtd->writesize + mtd->oobsize);
+        
+        if (buf == NULL)
+                return -1;
+
+        oob = buf + mtd->writesize;
+        for ((*to_blk) = block + 1; (*to_blk) <= end_blk ; (*to_blk)++)
+        {
+		if (is_fact_bad((*to_blk) << page_per_block_bit) == 0)
+		{
+			int status;
+
+			status = mtk_nand_erase_hw(mtd, (*to_blk) << page_per_block_bit);
+			if (status & NAND_STATUS_FAIL)
+			{
+				mtk_nand_block_markbad_hw(mtd, (*to_blk) << chip->phys_erase_shift);
+				//nand_bbt_set(mtd, (*to_blk) << page_per_block_bit, 0x3);
+				set_fact_bad((*to_blk) << page_per_block_bit);
+			}
+			else
+			{
+				/* good block */
+				to_page = (*to_blk) << page_per_block_bit;
+				break;
+			}
+		}
+        }
+	
+	if (!to_page)
+	{
+		//kfree(buf);
+		free(buf);
+		return -1;
+	}
+	
+	first_page = (page >> page_per_block_bit) << page_per_block_bit;
+	for (i = 0; i < (1 << page_per_block_bit); i++)
+	{
+		if ((first_page + i) != page)
+		{
+			mtk_nand_read_oob_hw(mtd, chip, (first_page+i));
+			for (j = 0; j < mtd->oobsize; j++)
+			{
+				if (chip->oob_poi[j] != (unsigned char)0xff)
+				{
+					break;
+				}
+			}
+			if (j < mtd->oobsize)
+                        {
+		        	mtk_nand_exec_read_page(mtd, (first_page+i), mtd->writesize, buf, oob);
+				memset(oob, 0xff, mtd->oobsize);
+				if (mtk_nand_exec_write_page(mtd, to_page + i, mtd->writesize, (u8 *)buf, oob) != 0)
+                                {
+					int ret, new_blk = 0;
+					//nand_bbt_set(mtd, to_page, 0x3);
+					set_fact_bad(to_page);
+					ret =  write_next_on_fail(mtd, buf, to_page + i, &new_blk);
+					if (ret)
+					{
+						//kfree(buf);
+						free(buf);
+						mtk_nand_block_markbad_hw(mtd, to_page << chip->page_shift);
+						return ret;
+					}
+					mtk_nand_block_markbad_hw(mtd, to_page << chip->page_shift);
+					*to_blk = new_blk;
+					to_page = ((*to_blk) <<  page_per_block_bit);
+				}
+				
+			}
+		}
+		else
+		{
+			memset(chip->oob_poi, 0xff, mtd->oobsize);
+			if (mtk_nand_exec_write_page(mtd, to_page + i, mtd->writesize, (u8 *)write_buf, chip->oob_poi) != 0)
+			{
+				int ret, new_blk = 0;
+				//nand_bbt_set(mtd, to_page, 0x3);
+				set_fact_bad(to_page);
+				ret =  write_next_on_fail(mtd, write_buf, to_page + i, &new_blk);
+				if (ret)
+				{
+					//kfree(buf);
+					free(buf);
+					mtk_nand_block_markbad_hw(mtd, to_page << chip->page_shift);
+					return ret;
+				}
+				mtk_nand_block_markbad_hw(mtd, to_page << chip->page_shift);
+				*to_blk = new_blk;
+				to_page = ((*to_blk) <<  page_per_block_bit);
+ 
+			}
+		}
+	}
+
+	//kfree(buf);
+	free(buf);
+	return 0;
+
+
+}
+
+
+static int is_skip_bad_block(struct mtd_info *mtd, int page)
+{
+	struct nand_chip *chip = mtd->priv;
+	uint64_t start_page = 0;
+	uint64_t end_page = 0;
+	int i = 0;
+	//printk("page_shift:0x%x, file system address:0x%x\n", chip->page_shift, FILE_SYSTEM_START_ADDRESS);
+	/* DO NOT check jffs2 bad block. Jffs2 will handle them */
+
+	for (i=0;i<g_part_num;i++)
+		{
+		start_page =  (g_pasStatic_Partition[i].offset >> chip->page_shift) ;
+		end_page = start_page+ (g_pasStatic_Partition[i].size >> chip->page_shift) - 1;
+		//printk("start_page 0x%lx, end_page 0x%lx, input page 0x%lx\n", (long unsigned)start_page,  (long unsigned)end_page,  (long unsigned)page);
+		if ((page >= start_page) && (page <= end_page))
+			{
+			/* If the partition is filesystem, the check should be performed by the filesystem driver. Do not manage bad block here. */
+			/* TODO: need revision */
+			/*
+			if (strncmp(g_pasStatic_Partition[i].name, "tp_data", sizeof("tp_data")) == 0)
+				{
+				return 0;
+				}
+			*/
+			/* For readonly partitions, it's OK to use skip-bad-block mechanism. */
+#if 0
+			if (strncmp(g_pasStatic_Partition[i].name, "rootfs", sizeof("rootfs")) == 0)
+				{
+				return 0;
+				}
+#endif
+			return 1;
+			}
+
+		}
+
+	/* if no partitions, do not enable skip_bad_block. */
+	return 0;
+}
+
+
+#endif
+
+#ifdef UBIFS_ECC_0_PATCH
+static int mtk_nand_read_oob_raw(struct mtd_info *mtd, uint8_t * buf, int page_addr, int len);
+static int check_ecc_0(struct mtd_info *mtd, int page)
+{
+	struct nand_chip *chip = mtd->priv;
+	u8 local_oob[NAND_MAX_OOBSIZE];
+
+	// for 4 bits ecc protection, the all 0xff is 26 20 98 1b 87 6e fc
+	if (chip->ecc.layout->eccbytes == 32)
+	{
+		if (mtk_nand_read_oob_raw(mtd, local_oob, page, mtd->oobsize) == 0)
+		{
+			int i;
+#if 0
+			for (i = 0; i < 64; i++)
+			{
+				printk("%02X ", local_oob[i]);
+				if (((i+1) & 0x1f) == 0x0)
+					printk("\n");
+			}
+#endif
+			for (i = 0; i < 64; i++)
+			{
+				switch (i & 0xf)
+				{
+				case 8:
+					if (local_oob[i] != 0x26)
+						return 0;
+					else
+						break;
+				case 9:
+					if (local_oob[i] != 0x20)
+						return 0;
+					else
+						break;
+				case 10:
+					if (local_oob[i] != 0x98)
+						return 0;
+					else
+						break;
+				case 11:
+					if (local_oob[i] != 0x1b)
+						return 0;
+					else
+						break;
+				case 12:
+					if (local_oob[i] != 0x87)
+						return 0;
+					else
+						break;
+				case 13:
+					if (local_oob[i] != 0x6e)
+						return 0;
+					else
+						break;
+				case 14:
+					if (local_oob[i] != 0xfc)
+						return 0;
+					else
+						break;
+				default:
+					break;
+				}
+			}
+		}
+	}
+	else
+	{
+		printk("Not support FIX_ECC_0 now\n");
+		return 0;
+	}
+	//printk("clean page with ECC at %x\n", page);
+	return 1;
+}
+
+static void fix_ecc_0(struct mtd_info *mtd, int page)
+{
+	struct nand_chip *chip = mtd->priv;
+	u8 *block_buf;
+	u8 oob_buf[NAND_MAX_OOBSIZE];
+	int i, j, page_is_empty, status;
+	int page_per_block_shift = chip->phys_erase_shift - chip->page_shift;
+	int page_per_block = 1 << page_per_block_shift;
+	int start_page = (page >> page_per_block_shift) << page_per_block_shift;
+
+	//printk("fix ecc 0 in page %x\n", page);
+	block_buf = (unsigned char *) kzalloc((mtd->writesize + mtd->oobsize) * page_per_block, GFP_KERNEL | GFP_DMA);
+	if(!block_buf)
+	{
+		printk("%s:can not allocate buffer\n", __func__);
+		return;
+	}
+	memset(block_buf, 0xff, (mtd->writesize + mtd->oobsize) * page_per_block);
+
+	// read all pages in the block
+	for(i=0; i < page_per_block; i++)
+	{
+		if (mtk_nand_exec_read_page(mtd, start_page+i, mtd->writesize, block_buf + (i* (mtd->writesize + mtd->oobsize)), oob_buf))
+		{
+#if 0
+			if (i < 10)
+			{
+				printk("data: ");
+				for (j = 0; j < 32; j++)
+					printk("%02x ",  *(block_buf + (i* (mtd->writesize + mtd->oobsize)) + j));
+				printk("\noob: ");
+				for (j = 32; j < 64; j++)
+					printk("%02x ",  *(block_buf + (i* (mtd->writesize + mtd->oobsize))+ mtd->writesize + j));
+				printk("\n");
+			}
+#endif
+		}
+		else
+		{
+			printk("%s: fix_ecc_0 0x%x read error\n",__func__, start_page+i);
+			kfree(block_buf);
+			return;
+		}
+
+	}
+	
+	// erase the block
+	mtk_nand_erase_hw(mtd, start_page);
+	if (status & NAND_STATUS_FAIL)
+	{
+
+		mtk_nand_block_markbad_hw(mtd, start_page << chip->page_shift);
+		nand_bbt_set(mtd, start_page, 0x3);
+		kfree(block_buf);
+		return -EIO;
+	}
+
+	// program, skip all 0xff pages
+	for(i=0; i < page_per_block; i++)
+	{
+		page_is_empty = 1;
+		for (j = 0; j < mtd->writesize; j++)
+		{
+			if (*(block_buf + j + (i * (mtd->writesize + mtd->oobsize))) != (unsigned char)0xff)
+			{
+				page_is_empty = 0;
+				break;
+			}
+		}
+		if (!page_is_empty)
+		{
+			// write page
+			if (mtk_nand_exec_write_page(mtd, start_page + i, mtd->writesize, block_buf + (i* (mtd->writesize + mtd->oobsize)), block_buf + (i* (mtd->writesize + mtd->oobsize))+ mtd->writesize))
+			{
+				printk("%s: fix_ecc_0 0x%x write error \n",__func__, start_page+i);
+				kfree(block_buf);
+				return;
+			}
+			else
+			{
+				printk("fixed page %x\n", start_page + i);
+			}
+		}
+	}
+
+	kfree(block_buf);
+	return;
+}
+#endif
+
+
 /******************************************************************************
  *
  * Write a page to a logical address
@@ -2226,15 +2727,41 @@ static int mtk_nand_write_page(struct mtd_info *mtd, struct nand_chip *chip, con
     u16 page_in_block = page % page_per_block;
     int mapped_block = block;
 
-#if 0 // defined(MTK_NAND_BMT)
-    mapped_block = get_mapping_block_index(block);
-    // write bad index into oob
-    if (mapped_block != block)
+#if defined(SKIP_BAD_BLOCK)
+    if (!is_skip_bad_block(mtd, page))
     {
-        set_bad_index_to_oob(chip->oob_poi, block);
-    } else
+#if defined(MTK_NAND_BMT)
+    	mapped_block = get_mapping_block_index(block);
+    	// write bad index into oob
+    	if (mapped_block != block)
+    	{
+    	    set_bad_index_to_oob(chip->oob_poi, block);
+    	} else
+    	{
+    	    set_bad_index_to_oob(chip->oob_poi, FAKE_INDEX);
+    	}
+#endif
+    }
+    else
     {
-        set_bad_index_to_oob(chip->oob_poi, FAKE_INDEX);
+	if (shift_on_bbt)
+	{
+		mapped_block = block_remap(mtd, block);
+		if (mapped_block == -1)
+			return NAND_STATUS_FAIL;
+/* block_remap has checked the fact bbt. */
+#if 1
+		if (is_fact_bad(mapped_block << (chip->phys_erase_shift - chip->page_shift)) != 0x0)
+			return NAND_STATUS_FAIL;
+#endif
+	}
+    }
+#endif
+
+#ifdef UBIFS_ECC_0_PATCH
+    if (check_ecc_0(mtd, page_in_block + mapped_block * page_per_block))
+    {
+    	fix_ecc_0(mtd, page_in_block + mapped_block * page_per_block);
     }
 #endif
 	do 
@@ -2242,19 +2769,38 @@ static int mtk_nand_write_page(struct mtd_info *mtd, struct nand_chip *chip, con
 	    if (mtk_nand_exec_write_page(mtd, page_in_block + mapped_block * page_per_block, mtd->writesize, (u8 *)buf, chip->oob_poi))
     {
         MSG(INIT, "write fail at block: 0x%x, page: 0x%x\n", mapped_block, page_in_block);
-#if 0 // defined(MTK_NAND_BMT)
-        if (update_bmt((page_in_block + mapped_block * page_per_block) << chip->page_shift, UPDATE_WRITE_FAIL, (u8 *) buf, chip->oob_poi))
-        {
-            MSG(INIT, "Update BMT success\n");
-            return 0;
-        } else
-        {
-            MSG(INIT, "Update BMT fail\n");
-            return -EIO;
-        }
+#if defined(SKIP_BAD_BLOCK)
+	if (!is_skip_bad_block(mtd, page))
+	{
+#if defined(MTK_NAND_BMT)
+        	if (update_bmt((page_in_block + mapped_block * page_per_block) << chip->page_shift, UPDATE_WRITE_FAIL, (u8 *) buf, chip->oob_poi))
+        	{
+        	    MSG(INIT, "Update BMT success\n");
+        	    return 0;
+        	} else
+        	{
+        	    MSG(INIT, "Update BMT fail\n");
+        	    return -EIO;
+        	}
 #else
-			MSG(INIT, "Skip bad block for write: 0x%x\n", mapped_block);
-			mapped_block += 1;
+        	return -EIO;
+#endif
+	}
+	else
+	{
+		int new_blk;
+		//nand_bbt_set(mtd, page_in_block + mapped_block * page_per_block, 0x3);
+		set_fact_bad(page_in_block + mapped_block * page_per_block);
+		if (write_next_on_fail(mtd, (char *)buf, page_in_block + mapped_block * page_per_block, &new_blk) != 0)
+		{
+			mtk_nand_block_markbad_hw(mtd, (page_in_block + mapped_block * page_per_block) << chip->page_shift);
+			return NAND_STATUS_FAIL;
+		}
+		mtk_nand_block_markbad_hw(mtd, (page_in_block + mapped_block * page_per_block) << chip->page_shift);
+		break;
+	}
+#else
+	return -EIO;
 #endif        
     }
 		else
@@ -2733,25 +3279,46 @@ static int mtk_nand_read_page(struct mtd_info *mtd, struct nand_chip *chip, u8 *
     u16 page_in_block = page % page_per_block;
     int mapped_block = block;
 
-#if 0 // defined (MTK_NAND_BMT)
+#if defined(SKIP_BAD_BLOCK)
+    if (!is_skip_bad_block(mtd, page))
+    {
+#if defined (MTK_NAND_BMT)
     mapped_block = get_mapping_block_index(block);
     if (mtk_nand_exec_read_page(mtd, page_in_block + mapped_block * page_per_block,
                 mtd->writesize, buf, chip->oob_poi))
         return 0;
     /* else
        return -EIO; */
-#else
-	do
+#endif
+	if (mtk_nand_exec_read_page(mtd, page_in_block + mapped_block * page_per_block, mtd->writesize, buf, chip->oob_poi))
+		return 0;
+	else
+		return -EIO;
+    }
+    else
+    {
+	if (shift_on_bbt)
 	{
-		if ((mtk_nand_exec_read_page(mtd, page_in_block + mapped_block * page_per_block,
-					mtd->writesize, buf, chip->oob_poi)) || (ignore_bad != 0))
-		{
-			if ((chip->oob_poi[nand_badblock_offset]==0xFF) || (ignore_bad != 0))
-				break;
-		}
-		MSG(INIT, "Skip bad block for read: 0x%x\n", mapped_block);
-			mapped_block +=1;
-	}while(1);	
+		mapped_block = block_remap(mtd, block);
+		if (mapped_block == -1)
+			return NAND_STATUS_FAIL;
+/* block_remap has checked fact bbt */
+#if 1
+		if (is_fact_bad(mapped_block << (chip->phys_erase_shift - chip->page_shift)) != 0x0)
+			return NAND_STATUS_FAIL;
+#endif
+	}
+
+	if (mtk_nand_exec_read_page(mtd, page_in_block + mapped_block * page_per_block, mtd->writesize, buf, chip->oob_poi))
+		return 0;
+	else
+		return -EIO;
+    }
+#else
+	if (mtk_nand_exec_read_page(mtd, page_in_block + mapped_block * page_per_block, mtd->writesize, buf, chip->oob_poi))
+		return 0;
+	else
+		return -EIO;
 #endif        
     return 0;
 }
@@ -2791,8 +3358,39 @@ static int mtk_nand_erase(struct mtd_info *mtd, int page)
     int block = page / page_per_block;
 	int mapped_block = block;
 
-#if 0 // defined(MTK_NAND_BMT)    
-	mapped_block = get_mapping_block_index(block);
+#if defined(CONFIG_SUPPORT_OPENWRT)
+	if (((page << chip->page_shift) >= (int)rootfs_offset) && ((page << chip->page_shift) < (int)rootfs_data_offset))
+	{
+		if (!OpenWRT_rootfs_upgrading)
+		{
+			OpenWRT_rootfs_upgrading = 1;
+			//printk("OpenWRT_rootfs_upgrading = 1\n");
+		}
+		//printk("Erasing page = %x\n", page);
+	}
+#endif
+
+#if defined(SKIP_BAD_BLOCK)
+	if (!is_skip_bad_block(mtd, page))
+	{
+#if defined(MTK_NAND_BMT)    
+		mapped_block = get_mapping_block_index(block);
+#endif
+	}
+	else
+	{
+		if (shift_on_bbt)
+		{
+			mapped_block = block_remap(mtd, block);
+			if (mapped_block == -1)
+				return NAND_STATUS_FAIL;
+/* block_remap has checked bbt */
+#if 1
+			if (is_fact_bad(mapped_block << (chip->phys_erase_shift - chip->page_shift)) != 0x0)
+				return NAND_STATUS_FAIL;
+#endif
+		}
+	}
 #endif    
 
 	do {	
@@ -2800,20 +3398,47 @@ static int mtk_nand_erase(struct mtd_info *mtd, int page)
 
     if (status & NAND_STATUS_FAIL)
     {
-#if 0 // defined (MTK_NAND_BMT)    	
+#if defined(SKIP_BAD_BLOCK)
+	if (!is_skip_bad_block(mtd, page))
+	{
+#if defined (MTK_NAND_BMT)    	
 	        if (update_bmt( (page_in_block + mapped_block * page_per_block) << chip->page_shift, 
 	                    UPDATE_ERASE_FAIL, NULL, NULL))
-        {
-            MSG(INIT, "Erase fail at block: 0x%x, update BMT success\n", mapped_block);
-            return 0;
-        } else
-        {
-            MSG(INIT, "Erase fail at block: 0x%x, update BMT fail\n", mapped_block);
-            return NAND_STATUS_FAIL;
-        }
+        	{
+        	    MSG(INIT, "Erase fail at block: 0x%x, update BMT success\n", mapped_block);
+        	    return 0;
+        	} else
+        	{
+        	    MSG(INIT, "Erase fail at block: 0x%x, update BMT fail\n", mapped_block);
+        	    return NAND_STATUS_FAIL;
+        	}
+#endif
+		mtk_nand_block_markbad_hw(mtd, (page_in_block + mapped_block * page_per_block) << chip->page_shift);
+		//nand_bbt_set(mtd, page_in_block + mapped_block * page_per_block, 0x3);
+		set_fact_bad(page_in_block + mapped_block * page_per_block);
+		return -EIO;
+	}
+	else
+	{ 
+		mtk_nand_block_markbad_hw(mtd, (page_in_block + mapped_block * page_per_block) << chip->page_shift);
+		//nand_bbt_set(mtd, page_in_block + mapped_block * page_per_block, 0x3);
+		set_fact_bad(page_in_block + mapped_block * page_per_block);
+		if (shift_on_bbt)
+		{
+			mapped_block = block_remap(mtd, block);
+			if (mapped_block == -1)
+				return NAND_STATUS_FAIL;
+/* block_remap has checked fact bbt */
+#if 1
+			if (is_fact_bad(mapped_block << (chip->phys_erase_shift - chip->page_shift)) != 0x0)
+				return NAND_STATUS_FAIL;
+#endif
+		}
+		else
+			return NAND_STATUS_FAIL;
+	}
 #else
-			MSG(INIT, "Skip bad block for erase: 0x%x\n", mapped_block);
-			mapped_block +=1;        
+	return NAND_STATUS_FAIL;
 #endif        
     }
 	    else
@@ -3153,6 +3778,19 @@ static int mtk_nand_write_oob_hw(struct mtd_info *mtd, struct nand_chip *chip, i
     {
         memcpy(&local_oob_buf[i * spare_per_sector], &chip->oob_poi[i * OOB_AVAI_PER_SECTOR], OOB_AVAI_PER_SECTOR);
     }
+#if 0
+		{
+		int i =0;
+		for (i = 0; i< mtd->oobsize;i++)
+			{
+			printf("%02x ", local_oob_buf[i]);
+			if (i%16==15)
+				printf("\n");
+			}
+		printf("\n");
+		printf("\n");
+		}
+	#endif
 
     return mtk_nand_write_oob_raw(mtd, local_oob_buf, page, mtd->oobsize);
 }
@@ -3164,35 +3802,82 @@ static int mtk_nand_write_oob(struct mtd_info *mtd, struct nand_chip *chip, int 
     u16 page_in_block = page % page_per_block;
 	int mapped_block = block;
 
-#if 0 // defined(MTK_NAND_BMT)
-    mapped_block = get_mapping_block_index(block);
-    // write bad index into oob
-    if (mapped_block != block)
-    {
-        set_bad_index_to_oob(chip->oob_poi, block);
-    } else
-    {
-        set_bad_index_to_oob(chip->oob_poi, FAKE_INDEX);
-    }
+#if defined(SKIP_BAD_BLOCK)
+	if (!is_skip_bad_block(mtd, page))
+	{
+#if defined(MTK_NAND_BMT)
+    		mapped_block = get_mapping_block_index(block);
+    		// write bad index into oob
+    		if (mapped_block != block)
+    		{
+    		    set_bad_index_to_oob(chip->oob_poi, block);
+    		} else
+    		{
+    		    set_bad_index_to_oob(chip->oob_poi, FAKE_INDEX);
+    		}
+#endif
+	}
+	else
+	{
+		if (shift_on_bbt)
+		{
+			mapped_block = block_remap(mtd, block);
+			if (mapped_block == -1)
+				return NAND_STATUS_FAIL;
+/* block_remap has checked fact bbt */
+#if 1
+			if (is_fact_bad(mapped_block << (chip->phys_erase_shift - chip->page_shift)) != 0x0)
+				return NAND_STATUS_FAIL;
+#endif
+		}
+	}
 #endif
 	do 
 	{
 	    if (mtk_nand_write_oob_hw(mtd, chip, page_in_block + mapped_block * page_per_block /* page */))
     {
         MSG(INIT, "write oob fail at block: 0x%x, page: 0x%x\n", mapped_block, page_in_block);
-#if 0 // defined(MTK_NAND_BMT)      
+#if defined (SKIP_BAD_BLOCK)
+	if (!is_skip_bad_block(mtd, page))
+	{
+#if defined(MTK_NAND_BMT)      
 	        if (update_bmt((page_in_block + mapped_block * page_per_block) << chip->page_shift, 
 	                    UPDATE_WRITE_FAIL, NULL, chip->oob_poi))
-        {
-            MSG(INIT, "Update BMT success\n");
-            return 0;
-        } else
-        {
-            MSG(INIT, "Update BMT fail\n");
-            return -EIO;
-        }
+        	{
+        	    MSG(INIT, "Update BMT success\n");
+        	    return 0;
+        	} else
+        	{
+        	    MSG(INIT, "Update BMT fail\n");
+        	    return -EIO;
+        	}
+#endif
+		mtk_nand_block_markbad_hw(mtd, (page_in_block + mapped_block * page_per_block) << chip->page_shift);
+		//nand_bbt_set(mtd, page_in_block + mapped_block * page_per_block, 0x3);
+		set_fact_bad(page_in_block + mapped_block * page_per_block);
+		return -EIO;
+	}
+	else
+	{
+		mtk_nand_block_markbad_hw(mtd, (page_in_block + mapped_block * page_per_block) << chip->page_shift);
+		//nand_bbt_set(mtd, page_in_block + mapped_block * page_per_block, 0x3);
+		set_fact_bad(page_in_block + mapped_block * page_per_block);
+		if (shift_on_bbt)
+		{
+			mapped_block = block_remap(mtd, mapped_block);
+			if (mapped_block == -1)
+				return NAND_STATUS_FAIL;
+/* block_remap has checked */
+#if 1
+			if (is_fact_bad(mapped_block << (chip->phys_erase_shift - chip->page_shift)) != 0x0)
+				return NAND_STATUS_FAIL;
+#endif
+		}
+		else
+			return NAND_STATUS_FAIL;
+	}
 #else
-			mapped_block += 1;
+	return -EIO;
 #endif        
     }
     	else
@@ -3217,6 +3902,21 @@ int mtk_nand_block_markbad_hw(struct mtd_info *mtd, loff_t offset)
     return ret;
 }
 
+int mtk_nand_block_eraseoob_hw(struct mtd_info *mtd, loff_t offset)
+{
+    struct nand_chip *chip = mtd->priv;
+    int block = (int)offset >> chip->phys_erase_shift;
+    int page = block * (1 << (chip->phys_erase_shift - chip->page_shift));
+    int ret;
+
+    u8 buf[64];
+    memset(buf, 0xFF, sizeof(buf));
+
+    ret = mtk_nand_write_oob_raw(mtd, buf, page, sizeof(buf));
+    return ret;
+}
+
+
 static int mtk_nand_block_markbad(struct mtd_info *mtd, loff_t offset)
 {
     struct nand_chip *chip = mtd->priv;
@@ -3226,19 +3926,28 @@ static int mtk_nand_block_markbad(struct mtd_info *mtd, loff_t offset)
 
     nand_get_device(chip, mtd, FL_WRITING);
 
-#if 0 // defined(MTK_NAND_BMT)    
-    mapped_block = get_mapping_block_index(block);
-   	ret = mtk_nand_block_markbad_hw(mtd, mapped_block << chip->phys_erase_shift);
-#else
-    do
+#if defined(SKIP_BAD_BLOCK)
+    if (!is_skip_bad_block(mtd, offset >> chip->page_shift))
     {
-    	ret = mtk_nand_block_markbad_hw(mtd, mapped_block << chip->phys_erase_shift);
-		if (!ret)
-			break;
-		else
-			mapped_block +=1;	
-	}while(1);
+#if defined(MTK_NAND_BMT)    
+    	mapped_block = get_mapping_block_index(block);
+#endif
+    }
+    else
+    {
+	if (shift_on_bbt)
+	{
+		mapped_block = block_remap(mtd, block);
+		if (mapped_block == -1)
+		{
+			printk("NAND mark bad failed\n");
+			nand_release_device(mtd);
+			return NAND_STATUS_FAIL;
+		}
+	}
+    }
 #endif	
+    ret = mtk_nand_block_markbad_hw(mtd, mapped_block << chip->phys_erase_shift);
     nand_release_device(mtd);
 
     return ret;
@@ -3279,6 +3988,20 @@ int mtk_nand_read_oob_hw(struct mtd_info *mtd, struct nand_chip *chip, int page)
     /*********************************************************/
 
     memcpy(local_oob_buf, chip->oob_poi, mtd->oobsize);
+#if 0
+	if (page == 0)
+		{
+	int i =0;
+			for (i = 0; i< mtd->oobsize;i++)
+				{
+				printf("%02x ", chip->oob_poi[i]);
+				if (i%16==15)
+					printf("\n");
+				}
+			printf("\n");
+			printf("\n");
+		}
+#endif
     // copy ecc data
     for (i = 0; i < chip->ecc.layout->eccbytes; i++)
     {
@@ -3302,20 +4025,31 @@ static int mtk_nand_read_oob(struct mtd_info *mtd, struct nand_chip *chip, int p
     u16 page_in_block = page % page_per_block;
     int mapped_block = block;
 
-#if 0 // defined (MTK_NAND_BMT)
-	mapped_block = get_mapping_block_index(block);
-    mtk_nand_read_oob_hw(mtd, chip, page_in_block + mapped_block * page_per_block);
-#else
-	do
+#if defined(SKIP_BAD_BLOCK)
+    if (!is_skip_bad_block(mtd, page))
     {
-    	if ((mtk_nand_read_oob_hw(mtd, chip, page_in_block + mapped_block * page_per_block)==0) || (ignore_bad != 0))
-    	{
-    		if ((chip->oob_poi[nand_badblock_offset]==0xFF) || (ignore_bad != 0))
-    		break;
-    	}
-    	mapped_block +=1;
-    }while(1);		
+#if defined (MTK_NAND_BMT)
+	mapped_block = get_mapping_block_index(block);
+	printk("read hw\n");
+	mtk_nand_read_oob_hw(mtd, chip, page_in_block + mapped_block * page_per_block);
 #endif
+    }
+    else
+    {
+	if (shift_on_bbt)
+	{
+		mapped_block = block_remap(mtd, block);
+		if (mapped_block == -1)
+		{
+			return NAND_STATUS_FAIL;
+		}
+		// allow to read oob even if the block is bad
+	}
+    }
+#endif
+	//printk("%s read page 0x%x's oob\n",  mtd->name, page_in_block + mapped_block * page_per_block);
+    	if (mtk_nand_read_oob_hw(mtd, chip, page_in_block + mapped_block * page_per_block)!=0)
+    		return -1;
     return 0;                   // the return value is sndcmd
 }
 
@@ -3362,33 +4096,51 @@ static int mtk_nand_block_bad(struct mtd_info *mtd, loff_t ofs, int getchip)
         chip->select_chip(mtd, chipnr);
     }
 
-#if 0 // defined(MTK_NAND_BMT)    
-    mapped_block = get_mapping_block_index(block);
+#if defined(SKIP_BAD_BLOCK)
+    if (!is_skip_bad_block(mtd, ofs >> chip->page_shift))
+    {
+#if defined(MTK_NAND_BMT)    
+    	mapped_block = get_mapping_block_index(block);
+#endif
+    }
+    else
+    {
+	if (shift_on_bbt)
+	{
+		mapped_block = block_remap(mtd, block);
+		if (mapped_block == -1)
+		{
+    			if (getchip)
+        			nand_release_device(mtd);
+			return NAND_STATUS_FAIL;
+		}
+	}
+    }
 #endif
 
 	do
 	{
 	    ret = mtk_nand_block_bad_hw(mtd, mapped_block << chip->phys_erase_shift);
-#if 0 // defined (MTK_NAND_BMT)	
-    if (ret)
-    {
-        MSG(INIT, "Unmapped bad block: 0x%x\n", mapped_block);
-        if (update_bmt(mapped_block << chip->phys_erase_shift, UPDATE_UNMAPPED_BLOCK, NULL, NULL))
-        {
-            MSG(INIT, "Update BMT success\n");
-            ret = 0;
-        } else
-        {
-            MSG(INIT, "Update BMT fail\n");
-            ret = 1;
-        }
-    }
-	    break;
-#else
+#if defined(SKIP_BAD_BLOCK)
+	    if (!is_skip_bad_block(mtd, ofs >> chip->page_shift))
+	    {
+#if defined (MTK_NAND_BMT)	
 		if (ret)
-			mapped_block += 1;
-		else
-			break;		    
+		{
+		    MSG(INIT, "Unmapped bad block: 0x%x\n", mapped_block);
+		    if (update_bmt(mapped_block << chip->phys_erase_shift, UPDATE_UNMAPPED_BLOCK, NULL, NULL))
+		    {
+		        MSG(INIT, "Update BMT success\n");
+		        ret = 0;
+		    } else
+		    {
+		        MSG(INIT, "Update BMT fail\n");
+		        ret = 1;
+		    }
+		}
+#endif
+ 	    }
+	    break;		    
 #endif 
 	}while(1);
 
@@ -3680,6 +4432,19 @@ static int is_fact_bad(unsigned int page)
 	return fact_bbt[block >> 2] & (0x3 << ((block * 2) & 6));
 }
 
+static int set_fact_bad(unsigned int page)
+{
+	struct mtd_info *mtd;
+	struct nand_chip *chip;
+	int block;
+
+	mtd = &host->mtd;
+	chip  = &host->nand_chip;
+	block = page >> (chip->phys_erase_shift - chip->page_shift);
+	fact_bbt[block  >> 2] |= 0x3 << ((block*2) & 6);
+	return 0;
+}
+
 int read_fact_bbt(unsigned int page)
 {
 	struct mtd_info *mtd;
@@ -3751,22 +4516,33 @@ int load_fact_bbt()
 	total_block = 1 << (chip->chip_shift - chip->phys_erase_shift);
 	bbt_size = total_block >> 2;
 
+	bool have_fact_bbt = false;
 	for (i = total_block - 1; i >= (total_block - FACT_BBT_BLOCK_NUM); i--)
 	{
 		if (read_fact_bbt(i << (chip->phys_erase_shift - chip->page_shift)) == 0)
 		{
 			printf("load_fact_bbt success %d\n", i);
-			return 0;
+			//return 0;
+			/* DO NO return here. We still need to scan the whole flash to get all bad blocks. */
+			have_fact_bbt = true;
+			break;
 		}
 	}
 
+	
 	// Did not have any record of factory BBT table, create one
-	memset(fact_bbt, 0x00, bbt_size);
+	if (!have_fact_bbt)
+		memset(fact_bbt, 0x00, bbt_size);
 
 	// calculate factory bad index position
 	fact_bad_pos = mtd->writesize - (mtd->oobsize - (mtd->oobsize/( mtd->writesize/512))) ;
 
 	// detect factory bad blocks
+	/* DETAIL: This process scans whole NAND FLASH to build FACTORY BAD BLOCK table.
+	After programming, there are MTK layout blocks and original layout blocks as well on the FLASH. 
+	The original layout's bad block sign position is not the same as that of MTK layout, so bbt is used. 
+	If factbbt is found, we still need to scan the whole flash to find those bad block mark bad in MTK format. 
+	*/
 	for (i = 0; i < total_block; i++)
 	{
 
@@ -3785,30 +4561,44 @@ int load_fact_bbt()
 			{
 				if (mtk_nand_read_oob_hw(mtd, chip, page)==0)
 				{
-					if (chip->buffers->databuf[fact_bad_pos] != 0xff)
+					/* if no fact bbt, this is a fresh FLASH. All bad blocks should be in the normal form. */
+					if (!have_fact_bbt)
 					{
-						int fact_bad = 0;
-
-						if (chip->oob_poi[0] != 0xff)
-							fact_bad = 1;
-
-						for (j = 0; j < chip->ecc.layout->eccbytes; j++)
+						if (chip->buffers->databuf[fact_bad_pos] != 0xff)
 						{
-							if ((chip->oob_poi[chip->ecc.layout->eccpos[j]] == 0xff) || (chip->oob_poi[chip->ecc.layout->eccpos[j]] == 0x0))
+							int fact_bad = 0;
+
+							if (chip->oob_poi[0] != 0xff)
+								fact_bad = 1;
+
+							for (j = 0; j < chip->ecc.layout->eccbytes; j++)
+							{
+								if ((chip->oob_poi[chip->ecc.layout->eccpos[j]] == 0xff) || (chip->oob_poi[chip->ecc.layout->eccpos[j]] == 0x0))
+									continue;
+								else
+									break;
+							}
+
+							if (j == chip->ecc.layout->eccbytes)
+							{
+								fact_bad = 1;
+							}
+
+							if (fact_bad)
+							{
+								fact_bbt[i >> 2] |= 0x3 << ((i*2) & 6);
+								printf("detect factory bad block at 0x%x (%d)\n", (unsigned int) i, (unsigned int)(page & 0x1)+1);
 								continue;
-							else
-								break;
+							}
 						}
-
-						if (j == chip->ecc.layout->eccbytes)
-						{
-							fact_bad = 1;
-						}
-
-						if (fact_bad)
+					}
+					else
+					/* we have fact bbt. Only check if oob[0] is 0xff or not. */
+					{
+						if (chip->oob_poi[0] != 0xff)
 						{
 							fact_bbt[i >> 2] |= 0x3 << ((i*2) & 6);
-							printf("detect bad block at 0x%x (%d)\n", (unsigned int) i, (unsigned int)(page & 0x1)+1);
+							printf("detect user-defined bad block at 0x%x (%d)\n", (unsigned int) i, (unsigned int)(page & 0x1)+1);
 							continue;
 						}
 
@@ -3833,35 +4623,39 @@ int load_fact_bbt()
 			printf("\n");
 	}
 #endif
-
-	copy = 0;
-	for (i = total_block - 1; i >= (total_block - FACT_BBT_BLOCK_NUM); i--)
-	{
-		if (fact_bbt[i >> 2] & (0x3 << ((i * 2) & 6))) // Skip to write Bad Block
+	if (!have_fact_bbt)
 		{
-			printf("Skip block 0x%x\n", i);
-			continue;
+		copy = 0;
+		for (i = total_block - 1; i >= (total_block - FACT_BBT_BLOCK_NUM); i--)
+		{
+			if (fact_bbt[i >> 2] & (0x3 << ((i * 2) & 6))) // Skip to write Bad Block
+			{
+				printf("Skip block 0x%x\n", i);
+				continue;
+			}
+
+			// erase block
+			if (mtk_nand_erase_hw(mtd, i << (chip->phys_erase_shift - chip->page_shift)) & NAND_STATUS_FAIL)
+				continue;
+
+			// write data and oob
+			if (write_fact_bbt(i << (chip->phys_erase_shift - chip->page_shift)) == 0)
+				copy++;
+		
+			if (copy >= FACT_BBT_BLOCK_COPY)
+			break;
+		}
+		
+		if (copy)
+		{
+			printf("write factory BBT * %d\n", copy);
+			return 0;
+		}
+		else
+			return -1;
 		}
 
-		// erase block
-		if (mtk_nand_erase_hw(mtd, i << (chip->phys_erase_shift - chip->page_shift)) & NAND_STATUS_FAIL)
-			continue;
-
-		// write data and oob
-		if (write_fact_bbt(i << (chip->phys_erase_shift - chip->page_shift)) == 0)
-			copy++;
-	
-		if (copy >= FACT_BBT_BLOCK_COPY)
-		break;
-	}
-	
-	if (copy)
-	{
-		printf("write factory BBT * %d\n", copy);
-		return 0;
-	}
-	else
-		return -1;
+	return 0;
 }
 #endif
 
@@ -4201,14 +4995,18 @@ int mtk_nand_probe()
     mtd->size = nand_chip->chipsize;	
     part_init_pmt(mtd, (u8 *) & g_exist_Partition[0]);
 #if defined (__KERNEL_NAND__)	
-	err = add_mtd_partitions(mtd, g_exist_Partition, part_num);	
-	//err = mtd_device_register(mtd, g_exist_Partition, part_num);
+	err = add_mtd_partitions(mtd, g_exist_Partition, g_part_num);	
+	//err = mtd_device_register(mtd, g_exist_Partition, g_part_num);
 #endif	
 #else
-#if defined (__KERNEL_NAND__)
-	//err = mtd_device_register(mtd, g_pasStatic_Partition, part_num);
-	err = add_mtd_partitions(mtd, g_pasStatic_Partition, part_num);
-#endif
+//#if defined (__KERNEL_NAND__)
+	//err = mtd_device_register(mtd, g_pasStatic_Partition, g_part_num);
+	//err = add_mtd_partitions(mtd, g_pasStatic_Partition, g_part_num);
+	/* we do not know the partition table. Just assum that it has only one partition. */
+	/* partition table should be init after env is read out! */
+	//init_partable(nand_chip);
+	
+//#endif
 #endif
 
 
@@ -4222,7 +5020,33 @@ int mtk_nand_probe()
 #ifdef FACT_BBT
 
 	if (load_fact_bbt() == 0)
+		{
 		printf("load fact bbt success\n");
+		int i;
+		int total_block, bbt_size;
+
+		total_block = 1 << (nand_chip->chip_shift - nand_chip->phys_erase_shift);
+		bbt_size = total_block >> 2;
+
+		//for (i = 0; i < 0x100; i++)
+		//{
+		//	printk("%02x ", fact_bbt[i]);
+		//	if (!((i+1) & 0x1f))
+		//		printk("\n");
+		//}
+		//for (i = 0; i < bbt_size; i++)
+		//{
+			//nand_chip->bbt[i] |= fact_bbt[i];
+		//}
+		nand_chip->bbt = fact_bbt;
+		//printk("\n");
+		for (i = 0; i < bbt_size; i++)
+		{
+			printk("%02x ", nand_chip->bbt[i]);
+			if (!((i+1) & 0x1f))
+				printk("\n");
+		}
+		}
 	else
 		printf("load fact bbt fail\n");
 #endif
@@ -4243,6 +5067,23 @@ int mtk_nand_probe()
         MSG(INIT, "[mtk_nand] probe successfully!\n");
         MSG(INIT, "mtd->writesize=%d mtd->oobsize=%d,	mtd->erasesize=%d  devinfo.iowidth=%d\n",mtd->writesize,mtd->oobsize, mtd->erasesize,devinfo.iowidth);
         nand_disable_clock();
+#if defined(SKIP_BAD_BLOCK)
+	shift_on_bbt = 1;
+#if defined(CONFIG_SUPPORT_OPENWRT)
+	printk("rootfs = %x to %x\n", (int)rootfs_offset, (int)rootfs_data_offset);
+#endif
+	// for debug
+	//{
+	//	int i;
+	//	for (i = 0; i < 0x100; i++)
+	//	{
+	//		printk("%02x ", nand_chip->bbt[i]);
+	//		if (!((i+1) & 0x1f))
+	//			printk("\n");
+	//	}
+	//}
+#endif
+
         return err;
     }
 
@@ -4257,6 +5098,189 @@ int mtk_nand_probe()
     nand_disable_clock();
     return err;
 }
+
+
+uint64_t get_nand_chip_size()
+{
+	return host->nand_chip.chipsize;
+}
+
+
+
+void add_partition(struct nand_chip *nand, const char *name, int offset, int size)
+{
+	strncpy(g_pasStatic_Partition[g_part_num].name, name, sizeof(g_pasStatic_Partition[g_part_num].name));
+	
+	if (offset > nand->chipsize)
+		offset = nand->chipsize;
+	g_pasStatic_Partition[g_part_num].offset = offset;
+	
+	if (size + offset > nand->chipsize)
+		size = nand->chipsize - offset;
+	g_pasStatic_Partition[g_part_num].size = size;
+
+	if (g_part_num > 0 && 
+		(g_pasStatic_Partition[g_part_num-1].size + g_pasStatic_Partition[g_part_num-1].offset > g_pasStatic_Partition[g_part_num].offset)
+		)
+		{
+		g_pasStatic_Partition[g_part_num-1].size = g_pasStatic_Partition[g_part_num].offset - g_pasStatic_Partition[g_part_num-1].offset;
+		}
+	
+	g_part_num ++;
+}
+
+int parse_mtdparts(mtd_partition *part, int part_len)
+{
+	int part_count = 0;
+	char *str = getenv("bootargs");
+	
+	if (str)
+		{
+		str = strstr(str, "mtdparts=");
+		if (str)
+			{
+			char *temp = NULL;
+			int name_len = 0;
+			while(*str != ' ' && part_count < part_len)
+				{
+				if (*str == '@')
+					{
+					part[part_count].size = simple_strtoul(str-sizeof("0x00240000") + 1, NULL, 16);
+					part[part_count].offset = simple_strtoul(str + sizeof("@") -1, NULL, 16);
+					str = strstr(str, "(");
+					temp = strstr(str,")");
+					if (str && temp)
+						
+						{
+						name_len = temp - str - 1;
+						if (name_len > sizeof(part[part_count].name) - 1)
+							name_len = sizeof(part[part_count].name)  -1;
+						
+						strncpy(part[part_count].name, str +1 ,name_len);
+
+						/* stop at wholeflash. wholeflash is a fake mtd for dynamic changing partition table.*/
+						if (strcmp(part[part_count].name, "wholeflash") == 0)
+							break;
+
+						str = temp;
+							
+						}
+					
+					
+					part_count ++;
+					}
+				str ++;
+				}
+			}
+		}
+	return part_count;
+}
+
+mtd_partition *get_part(const char *name)
+{	
+	int i = 0;
+	for (i=0;i<g_part_num; i++)
+		{
+		if (strcmp(g_pasStatic_Partition[i].name, name) == 0)
+			return &g_pasStatic_Partition[i];
+		}
+
+	return NULL;
+}
+
+
+/* 
+Detail:
+The partition table is stored in ubootenv partition as bootargs.
+For the firstuboot, no need to know the ubootenv;
+For the mainuboot, should know the address of ubootenv and read bootargs from it.
+For the imageuboot, if ubootenv is null, it should save its ubootenv into the ubootenv partition. 
+*/
+void init_partable(void)
+{
+	struct nand_chip *nand = &host->nand_chip;
+	/* parse bootargs in ubootenv . 
+	The firstuboot will return 0;
+	The mainuboot will return the whole partiton table if the ubootenv is correct; Or return 0.
+	Under such conditions, we should make up some virtual partitions for them. 
+	*/
+	g_part_num = parse_mtdparts(g_pasStatic_Partition, MAX_PARTITIONS_NUM);
+
+	if ( g_part_num <= 0)
+		{
+		add_partition(nand, "part0", 0, nand->chipsize);
+		int env_offset = 0;
+		int next_addr = CFG_NEXT_BOOT_OFFSET;
+#ifdef USE_UBOOT_ENV
+		env_offset = CFG_ENV_ADDR -CFG_FLASH_BASE;
+#endif
+		/* if ubootenv address is specified, we can make up a ubootenv partition. */
+		if (env_offset)
+			{
+			if (env_offset > next_addr)
+				{
+				add_partition(nand, "part1", next_addr, nand->chipsize);
+				add_partition(nand, "part2", env_offset, nand->chipsize);
+				}
+			else
+				{
+				add_partition(nand, "part1", env_offset, nand->chipsize);
+				add_partition(nand, "part2", next_addr, nand->chipsize);
+				
+				}
+			}
+		else
+			{
+			add_partition(nand, "part1", next_addr, nand->chipsize);
+			}
+		}
+
+
+	
+#if 0
+	add_partition(nand, "ubootfactory", 0, nand->chipsize);
+	
+#ifdef USE_UBOOT_ENV
+	add_partition(nand, "ubootenv", CFG_ENV_ADDR -CFG_FLASH_BASE , nand->chipsize);
+
+#endif
+
+#if defined(BOOT_FROM_IMAGE)
+	char *str = getenv(BOOT_OS0_ADDR);
+	if (str)
+		{
+		add_partition(nand, "os0", simple_strtoul(str, NULL, 16), nand->chipsize);
+		
+		str = getenv(BOOT_OS1_ADDR);
+		if (str)
+			{
+			add_partition(nand, "os1", simple_strtoul(str, NULL, 16), nand->chipsize);
+			}
+		}
+	else
+		{
+		add_partition(nand, "os0", CFG_NEXT_BOOT_OFFSET, nand->chipsize);
+		}
+#endif
+
+#if defined(DUAL_IMAGE_SUPPORT)
+	add_partition(nand, "os0", CFG_IMAGE0_ADDR-CFG_FLASH_BASE,  CFG_IMAGE0_SIZE);
+		
+	add_partition(nand, "os1", CFG_IMAGE1_ADDR-CFG_FLASH_BASE,  CFG_IMAGE0_SIZE);
+#endif
+#endif
+
+	int i = 0;
+	printf("\npartable is:\n");
+	for (i=0;i<g_part_num;i++)
+		{
+		printf("%s:0x%x@0x%x\n", g_pasStatic_Partition[i].name, g_pasStatic_Partition[i].size, g_pasStatic_Partition[i].offset);
+		}
+
+
+}
+
+
 #if defined (__KERNEL_NAND__)
 /******************************************************************************
  * mtk_nand_suspend
@@ -4885,6 +5909,8 @@ int ranand_read(char *buf, unsigned int from, int datalen)
 		int ret;
 		int offs;
 		page = (unsigned int)(addr >> nand_chip->page_shift); 
+		/* we use skip block. mtk_nand_read_page will handle it */
+#if 0
 #ifdef FACT_BBT
 		if (is_fact_bad(page) && (ignore_bad == 0)) {
 			printf("%s: skip reading a fact bad block %x ->", __func__, (unsigned int)addr);
@@ -4893,6 +5919,10 @@ int ranand_read(char *buf, unsigned int from, int datalen)
 			continue;
 		}
 #endif
+#endif
+/* we use skip block. mtk_nand_read_page will handle it */
+
+#if 0
 #ifdef CONFIG_BADBLOCK_CHECK
 		if (ignore_bad == 0)
 		{
@@ -4906,7 +5936,7 @@ int ranand_read(char *buf, unsigned int from, int datalen)
 			}
 		}
 #endif
-
+#endif
 		if ((datalen > mtd->writesize) && ((page & 0x1f) == 0))
 			printf(".");
 
@@ -4918,10 +5948,15 @@ int ranand_read(char *buf, unsigned int from, int datalen)
 		ret = mtk_nand_read_page(mtd, (struct nand_chip *)&host->nand_chip, buffers, page);
 		
 		if (ret)
-		{			
+		{		
+			#if 0
 			addr += mtd->erasesize;
 			printf("jump to %x\n", (unsigned int)addr);
 			continue;
+			#else
+			printf("read error, ret is %d\n", ret);
+			break;
+			#endif
 		}	
 		// data read
 		offs = addr & (mtd->writesize-1);
@@ -4973,6 +6008,8 @@ int ranand_erase(unsigned int offs, u32 len)
 	
 	while (len) {
 		page = (int)(offs >> nand_chip->page_shift); 
+		/* we use skip block. mtk_nand_erase will handle it. */
+#if 0
 #ifdef FACT_BBT
 		if (is_fact_bad(page)) {
 			printf("%s: attempt to erase a fact bad block at 0x%08x\n", __func__, offs);
@@ -4981,7 +6018,10 @@ int ranand_erase(unsigned int offs, u32 len)
 			continue;
 		}
 #endif
+#endif
 		/* select device and check wp */
+/* we use skip block. mtk_nand_erase will handle it. */
+#if 0
 #ifdef CONFIG_BADBLOCK_CHECK
 		/* if we have a bad block, we do not erase bad blocks */
 		result = mtk_nand_block_bad_hw(mtd, offs);
@@ -4992,13 +6032,14 @@ int ranand_erase(unsigned int offs, u32 len)
 			continue;
 		}
 #endif
-
+#endif
 		status = mtk_nand_erase(mtd, page);
 
 		/* See if block erase succeeded */
 		if (status & NAND_STATUS_FAIL) {
 			printf("%s: failed erase, page 0x%08x status=%08X\n", __func__, page, status);
 			//return -1;
+			/* let the erase process go ahead, because we may want to erase a whole partition. */
 			ret = -1;
 		}
 		printf(".");
@@ -5035,6 +6076,8 @@ int ranand_erase_raw(unsigned int offs, u32 len, int earse_fact_bbt)
 	
 	while (len) {
 		page = (int)(offs >> nand_chip->page_shift); 
+		/* mtk_nand_erase will handle it */
+#if 0
 #ifdef FACT_BBT
 		if (!earse_fact_bbt)
 		{
@@ -5046,16 +6089,29 @@ int ranand_erase_raw(unsigned int offs, u32 len, int earse_fact_bbt)
 			}
 		}
 #endif
+#endif
 		/* select device and check wp */
-
+		/* for erase raw, do not use skip bad block. */
+		/* erase oob first */
+		mtk_nand_block_eraseoob_hw(mtd, offs);
+#if defined(SKIP_BAD_BLOCK)
+		int shift_on_bbt_bak = 0;
+		shift_on_bbt_bak = shift_on_bbt;
+		shift_on_bbt = 0;
+#endif
 		status = mtk_nand_erase(mtd, page);
-
+#if defined(SKIP_BAD_BLOCK)
+		shift_on_bbt = shift_on_bbt_bak;
+#endif
 		/* See if block erase succeeded */
 		if (status & NAND_STATUS_FAIL) {
 			printf("%s: failed erase, page 0x%08x status=%08X\n", __func__, page, status);
 			//return -1;
+			/* let the erase process go ahead, because we may want to erase a whole partition. */
 			ret = -1;
 		}
+		
+		
 		printf(".");
 		/* Increment page address and decrement length */
 		len -= mtd->erasesize;
@@ -5065,6 +6121,148 @@ int ranand_erase_raw(unsigned int offs, u32 len, int earse_fact_bbt)
 	return ret;
 }
 
+
+
+int ranand_write_with_mtk_oob(char *buf, unsigned int to, int datalen)
+{
+	int page, i = 0;
+	size_t retlen = 0;
+	unsigned int addr = to;
+	char* buffers, *buffers_orig;
+	struct mtd_info *mtd;
+	struct nand_chip *nand_chip;
+  
+	mtd = &host->mtd;
+	nand_chip  = &host->nand_chip;
+  
+	if (buf == 0)
+		datalen = 0;
+
+	buffers_orig = (u8 *)malloc(mtd->writesize + mtd->oobsize + 32);
+	memset(buffers_orig, 0x0ff, mtd->writesize + mtd->oobsize + 32);
+	if (buffers_orig == NULL)
+		return -1;
+
+    buffers = (((u32)buffers_orig + 15)/16)*16;	
+
+	u8 oob_poi[288];
+	// page write
+	while (datalen>0) {
+		int len;
+		int ret;
+		int offs;
+
+		page = (int)(addr >> nand_chip->page_shift); 
+/* mtk_nand_write_page will handle it */
+#if 0	
+#ifdef FACT_BBT
+		if (is_fact_bad(page)) {
+			addr += mtd->erasesize;
+			continue;
+		}
+#endif
+#endif
+		memset(buffers_orig, 0x0ff, mtd->writesize + mtd->oobsize + 32);
+
+		// data write
+		offs = addr & (mtd->writesize-1);
+		
+		//len = min(datalen, CFG_PAGESIZE - offs);
+		len = min(datalen, mtd->writesize - offs);
+
+		if (buf && len > 0) {
+			for (i=0;i*NAND_SECTOR_SIZE<mtd->writesize;i++)
+				{
+				/* chip interface: 2048(data)+64(oob)
+				input file : 512+16 512+16 512+16 512+16
+				chip internal :512+16 512+16 512+16 512+16
+				*/
+					memcpy(buffers + offs + i* NAND_SECTOR_SIZE, 
+						buf + i*(NAND_SECTOR_SIZE+OOB_PER_SECTOR), NAND_SECTOR_SIZE);	// we can not sure ops->buf wether is DMA-able.
+				}
+
+			/* no need to get the oob data. */
+#if 0
+
+			/* get oob data from input file*/
+			/* chip interface: 2048(data)+64(oob)
+				input file : 512+16 512+16 512+16 512+16
+				chip internal :512+16 512+16 512+16 512+16
+				we get 2048+64 from the file
+			*/
+			memset(oob_poi,0,sizeof(oob_poi));
+
+			for (i = 0; i * (OOB_PER_SECTOR) < mtd->oobsize; i++)
+			{
+			memcpy(oob_poi+i * (OOB_AVAI_PER_SECTOR) , 
+				buf+i *((NAND_SECTOR_SIZE)+(OOB_PER_SECTOR)) +(NAND_SECTOR_SIZE) , 
+				(OOB_AVAI_PER_SECTOR));
+
+			memcpy(oob_poi+mtd->oobsize /(OOB_PER_SECTOR)*OOB_AVAI_PER_SECTOR +  i*(OOB_PER_SECTOR-OOB_AVAI_PER_SECTOR), 
+				buf+i *((NAND_SECTOR_SIZE)+(OOB_PER_SECTOR)) +(NAND_SECTOR_SIZE) + OOB_AVAI_PER_SECTOR, 
+				(OOB_PER_SECTOR-OOB_AVAI_PER_SECTOR));
+			}
+#endif
+			/* NOTICE: oobsize */
+			buf += (len + mtd->oobsize);
+			datalen -= (len + mtd->oobsize);
+			retlen += (len + mtd->oobsize);
+		}
+
+		ret = mtk_nand_write_page(mtd, nand_chip, buffers, page, 0, 0);
+
+		if (ret) {
+			free(buffers_orig);
+			/* nand_bbt_set(ra, addr >> ra->erase_shift, BBT_TAG_BAD);*/
+			return -1;
+		}
+
+		/* FIXME: the oob data can't be written into flash correctly.
+		Perhaps the chip modifies some oob data.
+		So do not write the oob data here.
+		*/
+#if 0
+		/* write oob */
+		/* update nand_chip->oob_poi */
+		mtk_nand_read_oob_hw(mtd, nand_chip, page);	
+
+		memcpy(nand_chip->oob_poi, oob_poi, mtd->oobsize);
+		
+		mtk_nand_write_oob_hw(mtd, nand_chip, page);
+
+		//mtk_nand_write_oob_raw(mtd, oob_poi, page, mtd->oobsize);
+		if (page == 0)
+			{
+			int i =0;
+			for (i = 0; i< mtd->oobsize;i++)
+				{
+				printf("%02x ", oob_poi[i]);
+				if (i%16==15)
+					printf("\n");
+				}
+			printf("\n");
+			printf("\n");
+			}
+	#endif	
+		/*mtk_nand_write_page will handle it */
+#if 0
+#ifdef CONFIG_BADBLOCK_CHECK
+		mtk_nand_command_bp(mtd, NAND_CMD_READ0, 0, page);
+
+		ret = mtk_nand_verify_buf(mtd, buffers, len);
+		if (ret) {
+			mtk_nand_block_markbad(mtd, addr);
+			free(buffers_orig);
+			/* nand_bbt_set(ra, addr >> ra->erase_shift, BBT_TAG_BAD);*/
+			return -1;
+		}
+#endif
+#endif
+		addr = (page+1) << (nand_chip->page_shift);
+	}
+	free(buffers_orig);
+	return retlen;
+}
 
 
 int ranand_write(char *buf, unsigned int to, int datalen)
@@ -5095,11 +6293,14 @@ int ranand_write(char *buf, unsigned int to, int datalen)
 		int offs;
 
 		page = (int)(addr >> nand_chip->page_shift); 
+/* mtk_nand_write_page will handle it */
+#if 0	
 #ifdef FACT_BBT
 		if (is_fact_bad(page)) {
 			addr += mtd->erasesize;
 			continue;
 		}
+#endif
 #endif
 		memset(buffers_orig, 0x0ff, mtd->writesize + mtd->oobsize + 32);
 
@@ -5123,6 +6324,8 @@ int ranand_write(char *buf, unsigned int to, int datalen)
 			/* nand_bbt_set(ra, addr >> ra->erase_shift, BBT_TAG_BAD);*/
 			return -1;
 		}
+		/*mtk_nand_write_page will handle it */
+#if 0
 #ifdef CONFIG_BADBLOCK_CHECK
 		mtk_nand_command_bp(mtd, NAND_CMD_READ0, 0, page);
 
@@ -5134,12 +6337,73 @@ int ranand_write(char *buf, unsigned int to, int datalen)
 			return -1;
 		}
 #endif
+#endif
 		addr = (page+1) << (nand_chip->page_shift);
 	}
 	free(buffers_orig);
 	return retlen;
 }
 
+int g_flash_table_file_len[MAX_PARTITIONS_NUM];
+int ranand_flash_table(char *buf, int len)
+{
+	int i = 0;
+	struct nand_chip *nand_chip;
+  
+	nand_chip  = &host->nand_chip;
+	mtd_partition whole_flash_par;
+
+	/* backup the last partition. */
+	whole_flash_par = g_pasStatic_Partition[g_part_num];
+	
+	memset(g_pasStatic_Partition, 0, MAX_PARTITIONS_NUM *sizeof(mtd_partition));
+	memset(g_flash_table_file_len, 0, sizeof(g_flash_table_file_len));
+	g_part_num= 0;
+
+	printf("Warning: partition table changed!\n");
+	struct mtd_info *mtd = &host->mtd;
+	for (i=0;*(uint32_t*)(buf)!=0xffffffff && i*16<len; i+=1, buf+=16)
+		{
+		/* the number in the file is little-endian! 
+		0~31: partition start block addr
+		32~63: partition end block addr
+		64~95: data size(block)
+		96~127:ffffffff
+		*/
+		g_pasStatic_Partition[i].offset = ((__le32_to_cpu(*(uint32_t*)buf)) << nand_chip->phys_erase_shift);
+		g_pasStatic_Partition[i].size = ((__le32_to_cpu(*(uint32_t*)(buf+4))+1)<< nand_chip->phys_erase_shift) - g_pasStatic_Partition[i].offset;
+        /* including spare data */
+		g_flash_table_file_len[i] = (((__le32_to_cpu(*(int32_t*)(buf+8))<<nand_chip->phys_erase_shift))/mtd->writesize)*(mtd->writesize + mtd->oobsize);
+		printf("*****************************************************************\n");
+		printf("flash table:\n");
+		printf("partition %d: offset 0x%x, size 0x%x, filelen 0x%x\n", 
+			i, g_pasStatic_Partition[i].offset, g_pasStatic_Partition[i].size, g_flash_table_file_len[i]);
+		printf("*****************************************************************\n");
+		}
+	g_part_num = i;
+	g_pasStatic_Partition[g_part_num] = whole_flash_par;
+
+	return 0;
+}
+
+int ranand_flash_file(char *buf, int len)
+{
+	int i = 0;
+	int file_offset = 0;
+	struct mtd_info *mtd = &host->mtd;
+	for (i=0;i<g_part_num && file_offset<len;i++)
+		{
+		file_offset = (g_pasStatic_Partition[i].offset / mtd->writesize)*(mtd->writesize + mtd->oobsize);
+		printf("writing partition %d...\n",i);
+		printf("data len 0x%x, data offset 0x%x, flash offset 0x%x\n", g_flash_table_file_len[i], file_offset, g_pasStatic_Partition[i].offset);
+		ranand_write_with_mtk_oob(buf+file_offset, g_pasStatic_Partition[i].offset, g_flash_table_file_len[i]);
+		printf("write partition %d done\n",i);
+		}
+
+	return 0;
+}
+
+	
 int ranand_erase_write(char *buf, unsigned int offs, int count)
 {
 	int blocksize; 
@@ -5152,12 +6416,21 @@ int ranand_erase_write(char *buf, unsigned int offs, int count)
 	nand_chip  = &host->nand_chip;
 	blocksize = mtd->erasesize;
  	blockmask = blocksize - 1; 
-
+	int blink_count = 0;
+	/* we do not use MTK partition. by xjb */
+#if 0
 	if ((uint64_t)count > (nand_chip->chipsize - (uint64_t)(CFG_BOOTLOADER_SIZE + CFG_CONFIG_SIZE + CFG_FACTORY_SIZE))) 	{
 		printf("Abort: image size larger than %lld!\n\n", nand_chip->chipsize  -
 					(uint64_t)(CFG_BOOTLOADER_SIZE + CFG_CONFIG_SIZE + CFG_FACTORY_SIZE));
 		return -1;
 	}
+#else
+	if ((uint64_t)count > (nand_chip->chipsize )) 	{
+		printf("Abort: image size larger than %lld!\n\n", nand_chip->chipsize  
+					);
+		return -1;
+	}
+#endif
 
 	while (count > 0) {
 #define BLOCK_ALIGNED(a) ((a) & (blocksize - 1))
@@ -5171,7 +6444,7 @@ int ranand_erase_write(char *buf, unsigned int offs, int count)
 
 			block_orig = malloc(blocksize+64);
 			if (!block_orig) {
-				printf("%s: malloc block failed,blocksize=%d\n", __func__,blocksize);
+				printf("%s: malloc block failed,blocksize=%d,addr=0x%x\n", __func__,blocksize, &mtd->erasesize);
 				return -1;
 			}
 
@@ -5190,7 +6463,8 @@ try_next_0:
 
 			rc = ranand_erase(blockaddr, blocksize);
 			ra_dbg("(%d)offs=%d piece=%d piece_size=%d rc=%d\n",__LINE__,offs,piece,piece_size,rc);
-
+			/*ranand_write will handle it */
+#if 0
 #ifdef CONFIG_BADBLOCK_CHECK
 			if (rc >= 1) {
 				printf("bad block: %x, try next: ", blockaddr);
@@ -5199,6 +6473,7 @@ try_next_0:
 				goto try_next_0;
 			}
 			else
+#endif
 #endif
 			if (rc != 0) {
 				free(block_orig);
@@ -5221,6 +6496,8 @@ try_next_0:
 
 try_next_1:
 			rc = ranand_erase(offs, aligned_size);
+			/*ranand_write will handle it */
+#if 0
 #ifdef CONFIG_BADBLOCK_CHECK
 			if (rc >= 1) {
 				printf("bad block: %x, try next: ", offs);
@@ -5229,6 +6506,7 @@ try_next_1:
 				goto try_next_1;
 			}
 			else
+#endif
 #endif
 			if (rc != 0)
 			{
@@ -5241,7 +6519,9 @@ try_next_1:
 
 			
 			printf(".");
+			#define NAND_ERASE_BLINK_PERIOD 10
 
+			power_led_blink_ratelimit(&blink_count, NAND_ERASE_BLINK_PERIOD);
 			buf += aligned_size;
 			offs += aligned_size;
 			count -= aligned_size;
@@ -5251,6 +6531,7 @@ try_next_1:
 	printf("Done!\n");
 	return 0;
 }
+
 
 #define NAND_FLASH_DBG_CMD
 #ifdef NAND_FLASH_DBG_CMD
@@ -5306,8 +6587,18 @@ int ralink_nand_command(cmd_tbl_t *cmdtp, int flag, int argc, char *argv[])
 		page_addr = (unsigned int)simple_strtoul(argv[2], NULL, 16); //page
 		column = 0;
 		p = (u8 *)malloc(mtd->writesize);
-		ignore_bad = 1;
+#if defined(SKIP_BAD_BLOCK)
+		int shift_on_bbt_bak = 0;
+		shift_on_bbt_bak = shift_on_bbt;
+		shift_on_bbt = 0;
+#endif
+
 		len = ranand_read(p, page_addr<<nand_chip->page_shift, mtd->writesize);
+
+#if defined(SKIP_BAD_BLOCK)
+		shift_on_bbt = shift_on_bbt_bak;
+#endif
+
 		printf("page 0x%x:\n", page_addr);
 		p2 = p;
 		for (j = 0; j < mtd->writesize/512; j++)
@@ -5318,13 +6609,22 @@ int ralink_nand_command(cmd_tbl_t *cmdtp, int flag, int argc, char *argv[])
 			printf("\n");
 		}
 		printf("oob:\n");
+
+#if defined(SKIP_BAD_BLOCK)
+		shift_on_bbt_bak = 0;
+		shift_on_bbt_bak = shift_on_bbt;
+		shift_on_bbt = 0;
+#endif
 		mtk_nand_read_oob(mtd,nand_chip, page_addr, 0);
+#if defined(SKIP_BAD_BLOCK)
+		shift_on_bbt = shift_on_bbt_bak;
+#endif
+
 		for (i = 0; i < mtd->oobsize; i++)
 			printf("%02x%c", nand_chip->oob_poi[i], (i%32 == 31)? '\n':' ');	
 		
 		free(p);
 		printf("\n");
-		ignore_bad = 0;
 
 	}
 	else if (!strncmp(argv[1], "erase", 6)) {
@@ -5382,12 +6682,58 @@ int ralink_nand_command(cmd_tbl_t *cmdtp, int flag, int argc, char *argv[])
 		page_addr = (unsigned int)simple_strtoul(argv[2], NULL, 16); //page
 		addr = (int)(page_addr << nand_chip->page_shift); 
 		printf("oob page %x (addr %x):\n", page_addr, addr);
-		mtk_nand_read_oob(mtd,nand_chip, page_addr, 0);
+		mtk_nand_read_oob_hw(mtd,nand_chip, page_addr);
 		
 		for (i = 0; i < mtd->oobsize; i++)
 			printf("%02x%c",  nand_chip->oob_poi[i], (i%spare_per_sector == spare_per_sector-1)? '\n':' ');
 		printf("\n");
 	}
+	else if (!strncmp(argv[1], "cp.o", 5))
+		{
+		unsigned int addr, l;
+
+			p = simple_strtoul(argv[2], NULL, 16);
+			
+			addr = simple_strtoul(argv[3], NULL, 16);
+			page_addr = addr>>nand_chip->page_shift;
+			l = simple_strtoul(argv[4], NULL, 16);
+			
+			ranand_erase(addr, l );
+			printf("write offs 0x%x, len 0x%x\n", addr, l);
+			ranand_write_with_mtk_oob(p, addr, l);
+		}
+	else if (!strncmp(argv[1], "cp.b", 5)) {
+			unsigned int addr, l;
+
+			u8 t[3] = {0};
+			u8 oob_poi[288];
+
+			p = simple_strtoul(argv[2], NULL, 16);
+			
+			addr = simple_strtoul(argv[3], NULL, 16);
+			page_addr = addr>>nand_chip->page_shift;
+			l = simple_strtoul(argv[4], NULL, 16);
+	
+			
+
+#ifndef ECC_ENABLE		
+			mtk_nand_read_oob(mtd,nand_chip, page_addr, 0);
+			memcpy(oob_poi, nand_chip->oob_poi, mtd->oobsize);
+			printf("oob [page %x]:\n",page_addr);
+			for (i = 0; i < mtd->oobsize; i++)
+				printf("%02x%c", nand_chip->oob_poi[i], (i%32 == 31)? '\n':' ');
+#endif		
+			printf("write offs 0x%x, len 0x%x\n", addr, l);
+			if (ranand_erase_write(p, addr, l) ==-1)
+				printf("write failed\n");
+			else
+				printf("write succeed\n");
+#ifndef ECC_ENABLE
+			memcpy(nand_chip->oob_poi,oob_poi,	mtd->oobsize);
+			mtk_nand_write_oob(mtd, nand_chip, page_addr);	
+#endif
+		}
+
 	else if (!strncmp(argv[1], "woob", 5)) {
 		u8 oob_poi[288];
 		u8 t[3] = {0};
@@ -5396,7 +6742,7 @@ int ralink_nand_command(cmd_tbl_t *cmdtp, int flag, int argc, char *argv[])
 		addr = (int)(page_addr << nand_chip->page_shift); 
 		l = strlen(argv[4]) / 2;
 
-		mtk_nand_read_oob(mtd, nand_chip, page_addr, 0);	
+		mtk_nand_read_oob_hw(mtd, nand_chip, page_addr);	
 		memcpy(oob_poi, nand_chip->oob_poi, mtd->oobsize);	
 		offset = (unsigned int)simple_strtoul(argv[3], NULL, 16); 
 		p = oob_poi + offset;
@@ -5410,7 +6756,7 @@ int ralink_nand_command(cmd_tbl_t *cmdtp, int flag, int argc, char *argv[])
 		printf("oob page %x (addr %x):\n", page_addr, addr);
 		for (i = 0; i < mtd->oobsize; i++)
 			printf("%02x%c", nand_chip->oob_poi[i], (i%32 == 31)? '\n':' ');
-		mtk_nand_write_oob(mtd, nand_chip, page_addr);	
+		mtk_nand_write_oob_hw(mtd, nand_chip, page_addr);	
 	}
 	else if (!strncmp(argv[1], "dump", 5)) {
 		dump_nfi();
@@ -5433,6 +6779,25 @@ int ralink_nand_command(cmd_tbl_t *cmdtp, int flag, int argc, char *argv[])
 		printf("mark bad in address 0x%x\n", addr);
 		mtk_nand_block_markbad_hw(mtd, addr);
 	}
+	else if (!strncmp(argv[1], "flashtable", sizeof("flashtable"))){
+		addr = (unsigned int)simple_strtol(argv[2], NULL, 16);
+		len = (int)simple_strtoul(argv[3], NULL, 16);
+		printf("upload flash table file in addr 0x%x\n", addr);
+		ranand_flash_table(addr, len);
+	}
+	else if (!strncmp(argv[1], "flashfile", sizeof("flashfile"))){
+		addr = (unsigned int)simple_strtol(argv[2], NULL, 16);
+		len = (int)simple_strtoul(argv[3], NULL, 16);
+		printf("upload flash file in addr 0x%x\n", addr);
+		
+		printf("erase whole flash\n");
+		ranand_erase(0, nand_chip->chipsize);
+		printf("erase whole flash done\n");
+		
+		printf("write the whole flash\n");
+		ranand_flash_file(addr, len);
+		printf('write the whole flash done\n');
+	}
 	else
 		printf("Usage:\n%s\n use \"help nand\" for detail!\n", cmdtp->usage);
 	return 0;
@@ -5443,13 +6808,20 @@ U_BOOT_CMD(
 	"nand	- nand command\n",
 	"nand usage:\n"
 	"  nand id\n"
-	"  nand read <addr> <len>\n"
-	"  nand write <addr> <data...>\n"
-	"  nand page <number>\n"
-	"  nand erase <addr> <len>\n"
-	"  nand oob <number>\n"
+	"  nand read <addr> <len> using skip-bad-block\n"
+	"  nand write <addr> <data...>  using skip-bad-block\n"
+	"  nand cp.b <data addr> <flash addr> <len>  using skip-bad-block\n"
+	"  nand cp.o <data addr> <flash addr> <len>  using skip-bad-block and oob\n"
+	"  nand page <number> ignore skip-bad-block\n"
+	"  nand erase <addr> <len>  using skip-bad-block\n"
+	"  nand oob <page addr> ignore skip-bad-block\n"
+	"  nand woob <page addr> <offset> <data> ignore skip-bad-block\n"
+	"  nand marb <addr> ignore skip-bad-block\n"
+	"  nand rawe <addr> <len>: erase all including oob and ignore skip-bad-block\n"
 	"  nand dump\n"
 	"  nand init\n"
+	"  nand flashtable <addr> <len>: load flash partition table from mem\n"
+	"  nand flashfile <addr> <len>: write flash file from mem into flash according to flashtable. It will erase the whole flash first."
 );
 
 #endif

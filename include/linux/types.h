@@ -133,7 +133,6 @@ typedef		__s64		int64_t;
  * Below are truly Linux-specific types that should never collide with
  * any application/library that wants linux/types.h.
  */
-
 #ifdef __CHECKER__
 #define __bitwise__ __attribute__((bitwise))
 #else
@@ -157,8 +156,6 @@ typedef __u16 __bitwise __sum16;
 typedef __u32 __bitwise __wsum;
 
 
-typedef unsigned __bitwise__	gfp_t;
-
 struct ustat {
 	__kernel_daddr_t	f_tfree;
 	__kernel_ino_t		f_tinode;
@@ -167,4 +164,5 @@ struct ustat {
 };
 
 typedef unsigned long int uintptr_t;
+
 #endif /* _LINUX_TYPES_H */

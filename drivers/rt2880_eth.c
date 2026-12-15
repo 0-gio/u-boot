@@ -496,9 +496,7 @@ struct eth_device* 	rt2880_pdev;
 volatile uchar	*PKT_HEADER_Buf;// = (uchar *)CFG_EMBEDED_SRAM_SDP0_BUF_START;
 static volatile uchar	PKT_HEADER_Buf_Pool[(PKTBUFSRX * PKTSIZE_ALIGN) + PKTALIGN];
 extern volatile uchar	*NetTxPacket;	/* THE transmit packet			*/
-extern volatile uchar	*PktBuf;
-extern volatile uchar	Pkt_Buf_Pool[];
-
+volatile uchar  RxPktBuf[PKTBUFSRX][1536];
 
 #define PIODIR_R  (RALINK_PIO_BASE + 0X24)
 #define PIODATA_R (RALINK_PIO_BASE + 0X20)
@@ -644,7 +642,6 @@ int rt2880_eth_initialize(bd_t *bis)
 	rt2880_pdev = dev;
 
 	rt2880_eth_initd =0;
-	PktBuf = Pkt_Buf_Pool;
 	PKT_HEADER_Buf = PKT_HEADER_Buf_Pool;
 	NetTxPacket = NULL;
 	rx_ring = (struct PDMA_rxdesc *)KSEG1ADDR((ulong)&rx_ring_cache[0]);
@@ -661,7 +658,7 @@ int rt2880_eth_initialize(bd_t *bis)
 	/*
 	 *	Setup packet buffers, aligned correctly.
 	 */
-	rt2880_free_buf[0].pbuf = (unsigned char *)(&PktBuf[0] + (PKTALIGN - 1));
+	rt2880_free_buf[0].pbuf = (unsigned char *)&RxPktBuf[0] + (PKTALIGN - 1);
 	rt2880_free_buf[0].pbuf -= (ulong)rt2880_free_buf[0].pbuf % PKTALIGN;
 	rt2880_free_buf[0].next = NULL;
 
@@ -1221,10 +1218,11 @@ void enable_auto_negotiate(void)
 void enable_auto_negotiate(void)
 {
 	u32 regValue;
-//	u32 addr = MAC_TO_GIGAPHY_MODE_ADDR;	// define in config.mk
-//	u32 addr = MAC_TO_GIGAPHY_MODE_ADDR2;	// define in config.mk
-	u32 addr = 0x5;	// define in config.mk
-
+#if defined (P4_MAC_TO_PHY_MODE)
+	u32 addr = MAC_TO_GIGAPHY_MODE_ADDR2;	// define in config.mk
+#else
+	u32 addr = MAC_TO_GIGAPHY_MODE_ADDR;	// define in config.mk
+#endif
 #if defined (MT7621_FPGA_BOARD) || defined (MT7621_ASIC_BOARD)
 	//enable MDIO mode all the time
 	regValue = le32_to_cpu(*(volatile u_long *)(RALINK_SYSCTL_BASE + 0x60));
@@ -1462,7 +1460,6 @@ void rt6855A_gsw_init(void)
 #endif
 
 
-
 #if defined (RT6855_ASIC_BOARD) || defined (RT6855_FPGA_BOARD) || \
     defined (MT7620_ASIC_BOARD) || defined (MT7620_FPGA_BOARD)
 void rt_gsw_init(void)
@@ -1473,16 +1470,6 @@ void rt_gsw_init(void)
 	u32	is_BGA = 0;
 #if defined (P5_RGMII_TO_MAC_MODE)
 	u32	regValue;
-#endif
-#if defined(ASUS_RTN14U) || defined(ASUS_RTAC52U) || defined(ASUS_RTAC51U) || defined(ASUS_RTAC51UP) || defined(ASUS_RTN11P) || defined(ASUS_RTN54U) || defined(ASUS_RTAC1200HP) || defined(ASUS_RTN56UB1) || defined(ASUS_RTAC1200GA1) || defined(ASUS_RTAC1200GU) || defined(ASUS_RTAC54U) || defined(ASUS_RTAC1200) || defined(ASUS_RPAC56) || defined(ASUS_RPAC87)
-	volatile u32 rr;
-	// reset phy
-	rr = RALINK_REG(RT2880_RSTCTRL_REG);
-	rr = rr | 0x01800000;
-	RALINK_REG(RT2880_RSTCTRL_REG)= rr;
-	udelay(100000);
-	rr = rr & ~(0x01800000);
-	RALINK_REG(RT2880_RSTCTRL_REG)= rr;
 #endif
 #if defined (RT6855_FPGA_BOARD) || defined (MT7620_FPGA_BOARD)
 	/*keep dump switch mode */
@@ -1581,16 +1568,6 @@ void rt_gsw_init(void)
 	mii_mgr_write(4, 16, 0x1313);
 #endif
 
-/*Disable EEE*/
-	mii_mgr_write(1, 31, 0xb000); //local, page 3
-	mii_mgr_write(0, 17, 0x0);
-	mii_mgr_write(1, 17, 0x0);
-	mii_mgr_write(2, 17, 0x0);
-	mii_mgr_write(3, 17, 0x0);
-#if defined(P4_MAC_TO_NONE_MODE)	
-	mii_mgr_write(4, 17, 0x0);
-#endif
-
 	/*restart AN to make PHY work normal*/
 #if defined(P4_MAC_TO_NONE_MODE)	
 	for (i=0; i<5; i++) {
@@ -1618,8 +1595,7 @@ void rt_gsw_init(void)
 	RALINK_REG(RALINK_ETH_SW_BASE+0x7014) = 0x1f0c000c;//disable port0-port4 internal phy, set phy base address to 12
 	RALINK_REG(0xb0000060) &= ~(1 << 9); //set RGMII to Normal mode
 	RALINK_REG(RT2880_SYSCFG1_REG) &= ~(0x3<<12); ////GE1_MODE=RGMii Mode
-/*Moca*/
-#if 0 	
+	
 	/*HW RESET MT7530*/
 	ResetSWusingGPIOx();
 	udelay(125000);
@@ -1650,9 +1626,6 @@ void rt_gsw_init(void)
 	}
 	mii_mgr_write(31, 0x3600, 0x5e33b);//MT7530 P6 force 1G
 	mii_mgr_write(31, 0x7804, 0x1117ccf);//MT7530 P5 disable
-
-#endif
-
 #elif defined (P5_MII_TO_MAC_MODE)
 	RALINK_REG(RALINK_ETH_SW_BASE+0x3500) = 0x5e337; ////(P5, Force mode, Link Up, 100Mbps, Full-Duplex, FC ON)
 	RALINK_REG(0xb0000060) &= ~(1 << 9); //set RGMII to Normal mode
@@ -1792,8 +1765,7 @@ void mt7628_ephy_init(void)
 	for(i=0; i<5; i++){
 		mii_mgr_write(i, 31, 0x8000);//change L0 page
 		mii_mgr_write(i,  0, 0x3100);
-/*EEE disable*/
-#if 0 
+#if 0
 		mii_mgr_read(i, 26, &phy_val);// EEE setting
 		phy_val |= (1 << 5);
 		mii_mgr_write(i, 26, phy_val);
@@ -1816,7 +1788,7 @@ void mt7628_ephy_init(void)
 	}
 
         //100Base AOI setting
-	mii_mgr_write(0, 31, 0x5000); //change G5 page
+	mii_mgr_write(0, 31, 0x5000);//change G5 page
 	mii_mgr_write(0, 19, 0x004a);
 	mii_mgr_write(0, 20, 0x015a);
 	mii_mgr_write(0, 21, 0x00ee);
@@ -1835,6 +1807,7 @@ void mt7628_ephy_init(void)
 	mii_mgr_write(0, 30, 0x0500);
 
 }
+
 #endif
 
 #if defined (RT3052_ASIC_BOARD) || defined (RT3052_FPGA_BOARD) || \
@@ -1885,8 +1858,6 @@ void rt305x_esw_init(void)
 	    mii_mgr_write(i, 4, 0x0461);   //Capable of 10M Full/Half Duplex, flow control on/off
 	    mii_mgr_write(i, 0, 0xB100);   //reset all digital logic, except phy_reg
 	}
-#endif
-
 #ifdef MT7628_FPGA_V6
 	    mii_mgr_write(30, 4, 0x0461);   //Capable of 10M Full/Half Duplex, flow control on/off
 	    
@@ -1899,6 +1870,7 @@ void rt305x_esw_init(void)
 		printf("MARVELL Phy1\n");
 		mii_mgr_write(30, 20, 0x0ce0);
 		mii_mgr_write(30, 0, 0x9140);
+#endif
 #endif
 
 #if defined (P5_RGMII_TO_MAC_MODE)
@@ -2078,7 +2050,7 @@ void rt305x_esw_init(void)
 	}
 
 #elif defined (RT3352_ASIC_BOARD)
-        //PHY IOT
+    //PHY IOT
     // reset phy
     i = RALINK_REG(RT2880_RSTCTRL_REG);
     i = i | RSTCTRL_EPHY_RST;
@@ -2116,8 +2088,8 @@ void rt305x_esw_init(void)
 	    phy_val |= 0x0001;
 	    mii_mgr_write(i, 26, phy_val);
 	}
-#elif defined (RT5350_ASIC_BOARD) 
-        //PHY IOT
+#elif defined (RT5350_ASIC_BOARD)
+    //PHY IOT
     // reset phy
     i = RALINK_REG(RT2880_RSTCTRL_REG);
     i = i | RSTCTRL_EPHY_RST;
@@ -2155,7 +2127,6 @@ void rt305x_esw_init(void)
 	    phy_val |= 0x0001;
 	    mii_mgr_write(i, 26, phy_val);
 	}
-
 #elif defined (MT7628_ASIC_BOARD)
 /*TODO: Init MT7628 ASIC PHY HERE*/
 	i = RALINK_REG(RT2880_AGPIOCFG_REG);
@@ -2212,38 +2183,49 @@ void rt3883_gsw_init(void)
 }
 #endif
 #if defined (MT7621_ASIC_BOARD) || defined (MT7621_FPGA_BOARD)	
-
-#if defined (MT7621_USE_GE2) &&  defined (GE_RGMII_FORCE_1000) 
-void setup_external_gsw(void)
+/* add by wanghao  */
+void disablePhy()
 {
-	u32	i;
+	u32 i;
 	u32	regValue;
+	
+	// reset phy
+	regValue = RALINK_REG(RT2880_RSTCTRL_REG);
+	regValue = regValue | (1<<2);
+	RALINK_REG(RT2880_RSTCTRL_REG) = regValue;
+	udelay(1000);
 
 	/* reduce MDIO PAD driving strength */
 	regValue = RALINK_REG(PAD_RGMII2_MDIO_CFG);
 	regValue &= ~(0x3<<4);	// reduce Tx driving strength to 2mA (WDT_E4_E2)
 	RALINK_REG(PAD_RGMII2_MDIO_CFG) = regValue;
+  
 
+	for(i=0;i<=4;i++) 
+	{	
+	       //turn off PHY
+	       mii_mgr_read(i, 0x0 ,&regValue);
+	       regValue |= (0x1<<11);
+               mii_mgr_write(i, 0x0, regValue);
 
-	RALINK_REG(RALINK_ETH_SW_BASE+0x100) = 0x000008000;//(GE1, Force LinkDown)
-	RALINK_REG(RALINK_ETH_SW_BASE+0x200) = 0x2005e33b;// GE2, Force-1G
-	RALINK_REG(GDMA1_FWD_CFG) = 0x20717777;
-	RALINK_REG(GDMA2_FWD_CFG) = 0x20710000;
+	}
 }
-#else
+/* add end  */
+
 void setup_internal_gsw(void)
 {
 	u32	i;
 	u32	regValue;
 
-	// reset switch
+	// reset phy
 	regValue = RALINK_REG(RT2880_RSTCTRL_REG);
 	regValue = regValue | (1<<2);
 	RALINK_REG(RT2880_RSTCTRL_REG) = regValue;
 	udelay(1000);
 	regValue = regValue & ~(1<<2);
 	RALINK_REG(RT2880_RSTCTRL_REG) = regValue;
-	udelay(50);
+	udelay(10000);
+
 
 	/* reduce MDIO PAD driving strength */
 	regValue = RALINK_REG(PAD_RGMII2_MDIO_CFG);
@@ -2355,24 +2337,6 @@ void setup_internal_gsw(void)
 	mii_mgr_write(31, 0x7a74, 0x44);  //lower driving
 	mii_mgr_write(31, 0x7a7c, 0x44);  //lower driving
 
-/*Disable EEE*/
-	for(i=0;i<=4;i++)
-	{
-	    mii_mgr_write(i, 13, 0x7);
-	    mii_mgr_write(i, 14, 0x3C);
-	    mii_mgr_write(i, 13, 0x4007);
-	    mii_mgr_write(i, 14, 0x0);
-	}
-
-/*Disable EEE 10Base-Te*/
-	for(i=0;i<=4;i++)
-	{
-	    mii_mgr_write(i, 13, 0x1f);
-	    mii_mgr_write(i, 14, 0x027b);
-	    mii_mgr_write(i, 13, 0x401f);
-	    mii_mgr_write(i, 14, 0x1177);
-	}
-
 	for(i=0;i<=4;i++) 
 	{	
 	       //turn on PHY
@@ -2380,6 +2344,8 @@ void setup_internal_gsw(void)
 	       regValue &= ~(0x1<<11);
                mii_mgr_write(i, 0x0, regValue);
 	}
+
+
 
 #ifdef MT7621_USE_GE2
 #if 1
@@ -2415,7 +2381,7 @@ void setup_internal_gsw(void)
 	mii_mgr_write(31, 0x7808 ,regValue);
 }
 #endif
-#endif
+
 
 
 
@@ -2431,6 +2397,7 @@ static int rt2880_eth_setup(struct eth_device* dev)
 		if(!isDMABusy(dev))
 			break;
 	printf("done\n\n");
+
 
 	// Case1: RT288x/RT3883/MT7621 GE + GigaPhy
 #if defined (MAC_TO_GIGAPHY_MODE) 
@@ -2504,9 +2471,6 @@ static int rt2880_eth_setup(struct eth_device* dev)
 	ResetSWusingGPIOx();
 	udelay(125000);
 	vtss_init();
-#endif
-#if defined(SWITCH_CHIP_RTL8367RB)
-	rtl8367r_switch_init();
 #endif
 #endif
 

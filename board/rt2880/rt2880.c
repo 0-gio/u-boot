@@ -24,7 +24,10 @@
 #include <common.h>
 #include <command.h>
 #include <asm/addrspace.h>
+//#include "LzmaDecode.h"
 
+//#define MAX_SDRAM_SIZE	(64*1024*1024)
+//#define MIN_SDRAM_SIZE	(8*1024*1024)
 #define MAX_SDRAM_SIZE	(256*1024*1024)
 #define MIN_SDRAM_SIZE	(8*1024*1024)
 
@@ -34,7 +37,6 @@
 #define MIN_RT2880_SDRAM_SIZE	(32*1024*1024)
 #endif
 
-extern int do_reset(cmd_tbl_t *cmdtp, int flag, int argc, char *argv[]);
 
 /*
  * Check memory range for valid RAM. A simple memory test determines
@@ -84,12 +86,7 @@ long get_ram_size(volatile long *base, long maxsize)
 		*addr = save[--i];
 		if (val != ~cnt) {
 			size = cnt * sizeof (long);
-
-			if(size <= MIN_SDRAM_SIZE)
-			{
-				print_size(size, "\n");
-				printf("addr[%08lx] val(%08lx) ~cnt(%08lx)\n", addr, val, ~cnt);
-			}
+			
 		//	printf("\n The Addr[%08X],do back ring  \n",addr);
 			
 			/* Restore the original data before leaving the function.
@@ -131,7 +128,7 @@ long int initdram(int board_type)
 #if defined (RT2880_FPGA_BOARD) || defined (RT2880_ASIC_BOARD)
 	if (PHYSADDR(our_address) < PHYSADDR(PHYS_FLASH_1))
 	{
-
+	    
 		//return MIN_SDRAM_SIZE;
 		//fixed to 32MB
 		printf("\n In RAM run \n");
@@ -142,12 +139,6 @@ long int initdram(int board_type)
 
 
 	size = get_ram_size((ulong *)CFG_SDRAM_BASE, MAX_SDRAM_SIZE);
-	if (size <= MIN_SDRAM_SIZE)
-	{
-		printf("RAM size (0x%08x) too small !!! do_reset\n", size);
-		udelay(100 * 1000);
-		do_reset (NULL, 0, 0, NULL);
-	}
 	if (size > max_size)
 	{
 		max_size = size;
@@ -159,112 +150,8 @@ long int initdram(int board_type)
 	
 }
 
-#if defined(ASUS_PRODUCT)
-const char *model =
-#if defined(CONFIG_RTN14U)
-	"RT-N14U";
-#elif defined(CONFIG_RTAC52U)
-	"RT-AC52U";
-#elif defined(CONFIG_RTAC51U)
-	"RT-AC51U";
-#elif defined(CONFIG_RTAC51UP)
-	"RT-AC51U+";
-#elif defined(CONFIG_RTN54U)
-	"RT-N54U";
-#elif defined(CONFIG_RTAC54U)
-	"RT-AC54U";
-#elif defined(CONFIG_RTN56UB1)
-	"RT-N56UB1";
-#elif defined(CONFIG_RTAC1200GA1)
-	"RT-AC1200GA1";
-#elif defined(CONFIG_RTAC1200GU)
-	"RT-AC1200GU";
-#elif defined(CONFIG_RTAC1200HP)
-	"RT-AC1200HP";
-#elif defined(CONFIG_N11P)
-	"RT-N11P";
-#elif defined(CONFIG_RTAC1200)
-	"RT-AC1200";
-#elif defined(CONFIG_RPAC56)
-	"RP-AC56";
-#elif defined(CONFIG_RPAC87)
-	"RP-AC87";
-#elif defined(CONFIG_RTAC85U)
-	"RT-AC85U";
-#elif defined(CONFIG_RTAC85P)
-	"RT-AC85P";
-#elif defined(CONFIG_RTACRH26)
-	"RT-ACRH26";
-#elif defined(CONFIG_RTN800HP)
-	"RT-N800HP";
-#else
-	"ASUS PRODUCT";
-#endif
-
-const char *blver =
-#if defined(ASUS_RTN14U)
-	"1001";
-#elif defined(ASUS_RTAC52U)
-	"1011";
-#elif defined(ASUS_RTAC51U)
-	"1000";
-#elif defined(ASUS_RTAC51UP)
-	"1000";
-#elif defined(ASUS_RTN54U)
-	"1000";
-#elif defined(ASUS_RTAC54U)
-	"1000";
-#elif defined(ASUS_RTN56UB1)
-	"1000";
-#elif defined(ASUS_RTAC1200GA1)
-	"1000";
-#elif defined(ASUS_RTAC1200GU)
-	"1000";
-#elif defined(ASUS_RTAC1200HP)
-	"1000";
-#elif defined(ASUS_RTN11P)
-	"1000";
-#elif defined(ASUS_RTAC1200)
-	"1000";
-#elif defined(ASUS_RPAC56)
-	"1000";
-#elif defined(ASUS_RPAC87)
-	"1003";
-#elif defined(ASUS_RTAC85U)
-	"1001";
-#elif defined(ASUS_RTAC85P)
-	"1000";
-#elif defined(ASUS_RTACRH26)
-	"1000";
-#elif defined(CONFIG_RTN800HP)
-	"1000";
-#else
-#error Define bootload version.
-#endif
-
-const char *bl_stage =
-#if defined(UBOOT_STAGE1)
-	" stage1";
-#elif defined(UBOOT_STAGE2)
-	" stage2";
-#else
-	"";
-#endif
-#endif
-
-
 int checkboard (void)
 {
-#if defined(ASUS_PRODUCT)
-	const char *bv = &blver[0];
-
-#if defined(UBOOT_STAGE1)
-#define UBOOT_STAGE1_VER "1011"
-	bv = UBOOT_STAGE1_VER;
-#endif
-	printf("%s bootloader%s version: %c.%c.%c.%c\n",
-		model, bl_stage, bv[0], bv[1], bv[2], bv[3]);
-#endif
 	puts ("Board: Ralink APSoC ");
 	return 0;
 }

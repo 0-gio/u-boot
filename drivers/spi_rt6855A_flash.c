@@ -61,7 +61,8 @@
 #define OPCODE_BRRD		0x16
 #define OPCODE_BRWR		0x17
 
-#define ra_dbg(args...) do { if (1) printf(args); } while(0)
+#define ra_dbg(args...)
+/*#define ra_dbg(args...) do { if (1) printf(args); } while(0)*/
 
 #define SPI_FIFO_SIZE 16
 
@@ -260,6 +261,7 @@ static struct chip_info chips_data [] = {
 	{ "S25FL132K",          0x01, 0x40160140, 64 * 1024, 64,  0 },
 	{ "S25FL032P",          0x01, 0x02154D00, 64 * 1024, 64,  0 },
 	{ "S25FL064P",          0x01, 0x02164D00, 64 * 1024, 128, 0 },
+	{ "S25FL064L",          0x01, 0x60170000, 64 * 1024, 128, 0 },
 	{ "S25FL116K",          0x01, 0x40150140, 64 * 1024, 32,  0 },
 	{ "F25L64QA",           0x8c, 0x41170000, 64 * 1024, 128, 0 }, //ESMT
 	{ "F25L32QA",           0x8c, 0x41168c41, 64 * 1024, 64,  0 }, //ESMT
@@ -268,6 +270,7 @@ static struct chip_info chips_data [] = {
 	{ "EN25F32",            0x1c, 0x31161c31, 64 * 1024, 64,  0 },
 	{ "EN25F64",            0x1c, 0x20171c20, 64 * 1024, 128, 0 },  // EN25P64
 	{ "EN25Q64",            0x1c, 0x30171c30, 64 * 1024, 128, 0 },
+	{ "EN25QH128A",         0x1c, 0x70181c70, 64 * 1024, 256, 0 },  // ESMT FLASH
 	{ "W25Q32BV",           0xef, 0x40160000, 64 * 1024, 64,  0 },//W25Q32FV
 	{ "W25X32VS",           0xef, 0x30160000, 64 * 1024, 64,  0 },
 	{ "W25Q64BV",           0xef, 0x40170000, 64 * 1024, 128, 0 }, //S25FL064K //W25Q64FV
@@ -1031,9 +1034,6 @@ int raspi_erase(unsigned int offs, int len)
 	if (len == 0)
 		return 0;
 
-#if defined(ASUS_RPAC87)
-			LEDON();
-#endif	
 	/* now erase those sectors */
 	while (len > 0) {
 		if (raspi_erase_sector(offs)) {
@@ -1125,9 +1125,6 @@ int raspi_read(char *buf, unsigned int from, int len)
 	}
 
 #elif defined BBU_MODE
-#if defined(ASUS_RPAC56) || defined(ASUS_RPAC87)
-	int r_count = 1, r_interval = 100000, r_toggle = 0;
-#endif
 	if (spi_chip_info->addr4b)
 		raspi_4byte_mode(1);
 	do {
@@ -1162,20 +1159,6 @@ int raspi_read(char *buf, unsigned int from, int len)
 			rdlen += more;
 			from += more;
 		}
-
-#if defined(ASUS_RPAC56) || defined(ASUS_RPAC87) 
-		if ((r_count % r_interval) == 0) {
-			if (r_toggle == 0) {
-				led_all_off();
-				r_toggle = 1;
-			}
-			else {
-				led_all_on();
-				r_toggle = 0;
-			}
-		}
-		r_count++;
-#endif
 	} while (rdlen < len);
 	if (spi_chip_info->addr4b)
 		raspi_4byte_mode(0);
@@ -1353,7 +1336,8 @@ int raspi_erase_write(char *buf, unsigned int offs, int count)
 	int blockmask = blocksize - 1;
 
 	ra_dbg("%s: offs:%x, count:%x\n", __func__, offs, count);
-
+	/* MTK partitions are obselete */
+#if 0
 	if (count > (spi_chip_info->sector_size * spi_chip_info->n_sectors) -
 			(CFG_BOOTLOADER_SIZE + CFG_CONFIG_SIZE + CFG_FACTORY_SIZE)) {
 		printf("Abort: image size larger than %d!\n\n", (spi_chip_info->sector_size * spi_chip_info->n_sectors) -
@@ -1361,6 +1345,13 @@ int raspi_erase_write(char *buf, unsigned int offs, int count)
 		udelay(10*1000*1000);
 		return -1;
 	}
+#else
+	if (count > (spi_chip_info->sector_size * spi_chip_info->n_sectors) ) {
+		printf("Abort: image size larger than %d!\n\n", (spi_chip_info->sector_size * spi_chip_info->n_sectors));
+		udelay(10*1000*1000);
+		return -1;
+	}
+#endif
 
 	while (count > 0) {
 #define BLOCK_ALIGNE(a) (((a) & blockmask))
@@ -1488,7 +1479,8 @@ int do_mem_cp(cmd_tbl_t *cmdtp, int flag, int argc, char *argv[])
 
 	addr = CFG_LOAD_ADDR;
 	count = (unsigned int)NetBootFileXferSize;
-
+	/* MTK partitions are obselete */
+#if 0
 	if (!strncmp(argv[0], "cp.linux", 9)) {
 		dest = CFG_KERN_ADDR - CFG_FLASH_BASE;
 		printf("\n Copy linux image[%d byte] to SPI Flash[0x%08X].... \n", count, dest);
@@ -1496,6 +1488,15 @@ int do_mem_cp(cmd_tbl_t *cmdtp, int flag, int argc, char *argv[])
 	else if (!strncmp(argv[0], "cp.uboot", 9)) {
 		dest = 0;
 		printf("\n Copy uboot[%d byte] to SPI Flash[0x%08X].... \n", count, dest);
+	}
+	else 
+#endif
+if (!strncmp(argv[0], "cp.b", 5))
+	{	
+		addr = simple_strtoul(argv[1], NULL, 16);		
+		dest = simple_strtoul(argv[2], NULL, 16);		
+		count = simple_strtoul(argv[3], NULL, 16);				
+		printf("\n Copy 0x%08X to 0x%08X, count 0x%X.... \n",	addr, dest, count); 
 	}
 	else {
 		printf ("Usage:\n%s\n", cmdtp->usage);
@@ -1507,10 +1508,11 @@ int do_mem_cp(cmd_tbl_t *cmdtp, int flag, int argc, char *argv[])
 }
 
 U_BOOT_CMD(
-	cp,	2,	1,	do_mem_cp,
+	cp,	4,	1,	do_mem_cp,
 	"cp      - memory copy\n",
 	"\ncp.uboot\n    - copy uboot block\n"
 	"cp.linux\n    - copy linux kernel block\n"
+	"cp.b\n    - src dst count.copy binary from source to target with count length.\n"
 );
 
 int do_flerase (cmd_tbl_t *cmdtp, int flag, int argc, char *argv[])
@@ -1523,6 +1525,9 @@ int do_flerase (cmd_tbl_t *cmdtp, int flag, int argc, char *argv[])
 	}
 
 	size = spi_chip_info->sector_size * spi_chip_info->n_sectors;
+	/* MTK partitions are obselete */
+#if 0
+
 	if (strcmp(argv[1], "linux") == 0) 
 	{
 		printf("\n Erase linux kernel block !!\n");
@@ -1546,17 +1551,32 @@ int do_flerase (cmd_tbl_t *cmdtp, int flag, int argc, char *argv[])
 		rcode = raspi_erase(0, size);
 		return rcode;
 	}
+	else
+#endif
+if (strcmp(argv[1], "tplink") == 0)
+	{
+		unsigned int addr = 0;
+		unsigned int length = 0;
+		addr = simple_strtoul(argv[2], NULL, 16);			
+		length = simple_strtoul(argv[3], NULL, 16);
+		printf("\n Erase flash !!\n");
+		printf("From 0x%X length 0x%X\n", addr, length);
+		raspi_unprotect();
+		rcode = raspi_erase(addr, length);
+		return rcode;
+	}
 
 	printf ("Usage:\n%s\n", cmdtp->usage);
 	return 1;
 }
 
 U_BOOT_CMD(
-	erase,	2,	1,	do_flerase,
+	erase,	4,	1,	do_flerase,
 	"erase   - erase SPI FLASH memory\n",
 	"\nerase all\n    - erase all FLASH banks\n"
 	"erase uboot\n    - erase uboot block\n"
 	"erase linux\n    - erase linux kernel block\n"
+	"erase tplink\n   - erase blocks at addr with length\n"
 );
 
 #define SPI_FLASH_DBG_CMD 

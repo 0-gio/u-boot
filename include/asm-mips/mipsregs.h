@@ -28,8 +28,9 @@
 #define STR(x) __STR(x)
 #endif
 
-/*  Configure language
-*/
+/*
+ *  Configure language
+ */
 #ifdef __ASSEMBLY__
 #define _ULCAST_
 #else
@@ -148,11 +149,6 @@
 #define FPU_CSR_RD      0x3     /* towards -Infinity */
 
 
-#define MIPS_CONF1_DL_SHIFT	10
-#define MIPS_CONF1_DL		(_ULCAST_(7) << 10)
-#define MIPS_CONF1_IL_SHIFT	19
-#define MIPS_CONF1_IL		(_ULCAST_(7) << 19)
-
 /*
  * Values for PageMask register
  */
@@ -173,6 +169,12 @@
 #define PM_16M  0x01ffe000
 #endif
 
+#define MIPS_CONF1_DL_SHIFT	10
+#define MIPS_CONF1_DL		(_ULCAST_(7) << 10)
+#define MIPS_CONF1_IL_SHIFT	19
+#define MIPS_CONF1_IL		(_ULCAST_(7) << 19)
+
+
 /*
  * Values used for computation of new tlb entries
  */
@@ -187,7 +189,6 @@
 /*
  * Macros to access the system control coprocessor
  */
-
 #define __read_32bit_c0_register(source, sel)			\
 ({ int __res;							\
 	if (sel == 0)						\

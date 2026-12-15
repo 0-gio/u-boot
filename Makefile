@@ -1,4 +1,3 @@
-#
 # (C) Copyright 2000-2004
 # Wolfgang Denk, DENX Software Engineering, wd@denx.de.
 #
@@ -21,7 +20,6 @@
 # MA 02111-1307 USA
 #
 
--include .config
 
 HOSTARCH := $(shell uname -m | \
 	sed -e s/i.86/i386/ \
@@ -45,9 +43,9 @@ TOPDIR	:= $(shell if [ "$$PWD" != "" ]; then echo $$PWD; else pwd; fi)
 export	TOPDIR
 
 ifeq ($(MT7621_MP), y)
-CONFIG_CROSS_COMPILER_PATH ?= /opt/mips-2012.03/bin/
+CONFIG_CROSS_COMPILER_PATH ?= $(TOOLCHAIN_DIR)/mips-2012.03/bin/
 else
-CONFIG_CROSS_COMPILER_PATH ?= /opt/buildroot-gcc342_2/bin
+CONFIG_CROSS_COMPILER_PATH ?= $(TOOLCHAIN_DIR)/buildroot-gcc342/bin
 endif
 
 ifeq (include/config.mk,$(wildcard include/config.mk))
@@ -75,7 +73,6 @@ CROSS_COMPILE = $(CONFIG_CROSS_COMPILER_PATH)/i386-linux-
 endif
 endif
 ifeq ($(ARCH),mips)
-# CROSS_COMPILE = $(CONFIG_CROSS_COMPILER_PATH)/mips_4KCle-
 CROSS_COMPILE = $(CONFIG_CROSS_COMPILER_PATH)/mipsel-linux-
 endif
 ifeq ($(ARCH),nios)
@@ -91,6 +88,12 @@ ifeq ($(ARCH),microblaze)
 CROSS_COMPILE = $(CONFIG_CROSS_COMPILER_PATH)/mb-
 endif
 endif
+endif
+
+ifeq ($(DDR_PRINT_ENABLE),y)
+DDR_PRINT=
+else
+DDR_PRINT=_noprint
 endif
 
 ifeq ($(ON_BOARD_DDR1),y)
@@ -191,7 +194,13 @@ ifdef SOC
 LIBS += cpu/$(CPU)/$(SOC)/lib$(SOC).a
 endif
 LIBS += lib_$(ARCH)/lib$(ARCH).a
+
+ifeq ($(MINI_WEB_SERVER_SUPPORT), y)
+LIBS += httpd/libhttpd.a
+endif
+
 LIBS += net/libnet.a
+LIBS += nvram_mngr/libnvrammngr.a
 
 #LIBS += rtc/librtc.a
 LIBS += drivers/libdrivers.a
@@ -201,14 +210,20 @@ LIBS += fs/fat/libfat.a
 LIBS += disk/libdisk.a
 endif
 
-#LIBS += post/libpost.a post/cpu/libcpu.a
-LIBS += common/libcommon.a
-
-ifeq ($(UBI_SUPPORT),y)
-LIBS += drivers/mtd/libmtd.a
-LIBS += drivers/mtd/ubi/libubi.a
+ifeq ($(MTK_USB),ON)
+LIBS += fs/fat/libfat.a
+LIBS += disk/libdisk.a
 endif
 
+ifeq ($(CONFIG_CMD_UBIFS),y)
+LIBS +=fs/ubifs/libubi.a
+endif
+
+#LIBS += post/libpost.a post/cpu/libcpu.a
+LIBS += common/libcommon.a
+ifeq ($(RALINK_HTTP_UPGRADE_FUN),ON)
+LIBS += uip/libuip.a
+endif
 .PHONY : $(LIBS)
 
 # Add GCC lib
@@ -221,34 +236,6 @@ SUBDIRS	= tools
 else
 SUBDIRS	=
 endif
-
-SUBDIRS += util
-IMAGENAME=Image
-
-ifeq ($(UBOOT_STAGE1),y)
-IMAGENAME=Stage1 Image
-STAGE_FN=_stage1
-endif
-
-ifeq ($(UBOOT_STAGE2),y)
-IMAGENAME=Stage2 Image
-STAGE_FN=_stage2
-endif
-
-ifeq ($(CFG_ENV_IS), IN_FLASH)
-TRX_SRC = uboot.bin
-endif
-ifeq ($(CFG_ENV_IS), IN_SPI)
-TRX_SRC = uboot.img
-endif
-ifeq ($(CFG_ENV_IS), IN_NAND)
-ifeq ($(or $(UBOOT_STAGE1),$(UBOOT_STAGE2)),y)
-TRX_SRC = uboot$(STAGE_FN).img
-else
-TRX_SRC = uboot.img
-endif
-endif
-
 .PHONY : $(SUBDIRS)
 
 #########################################################################
@@ -258,22 +245,11 @@ ALL = u-boot.srec uboot.bin System.map
 ifneq ($(CFG_ENV_IS), IN_FLASH)
 ALL += uboot.img
 endif
-
-ifeq ($(or $(UBOOT_STAGE1),$(UBOOT_STAGE2)),y)
-ALL += uboot$(STAGE_FN).img uboot$(STAGE_FN).trx
-else
-ALL += uboot.trx
-endif
-
 ifeq ($(MT7621_MP), y)
 ALL += uboot_a.bin
 endif
 
-all:		.config clean $(ALL)
-
-.config:
-		@echo 'need to run "make menuconfig" first !!!'
-		@exit 1
+all:		clean $(ALL)
 
 u-boot.hex:	u-boot
 		$(OBJCOPY) ${OBJCFLAGS} -O ihex $< $@
@@ -284,8 +260,8 @@ u-boot.srec:	u-boot
 
 ifeq ($(MT7621_MP), y)
 ifeq ($(CFG_ENV_IS), IN_NAND)
-uboot_a.bin:	uboot.bin mt7621_stage_L2.bin
-		cp mt7621_stage_L2.bin uboot_a.bin
+uboot_a.bin:	uboot.bin mt7621_stage_L2$(DDR_PRINT).bin
+		cp mt7621_stage_L2$(DDR_PRINT).bin uboot_a.bin
 ifeq ($(MT7621_CPU_800MHZ), y)
 		echo "0 725a00c0"|xxd -r|dd bs=1 seek=32 of=uboot_a.bin conv=notrunc
 endif
@@ -300,20 +276,16 @@ ifeq ($(DDR_ACT_SETTING), y)
 		echo "0 10"|xxd -r|dd bs=1 count=1 seek=38 of=uboot_a.bin conv=notrunc
 endif
 		echo "0 $(MT7621_DDR_SPEED)"|xxd -r|dd bs=1 count=1 seek=39 of=uboot_a.bin conv=notrunc
-ifeq ($(CONFIG_RTN56UB1), y) # baud rate 115200
-		echo "0 00c20100"|xxd -r|dd bs=1 seek=304 of=uboot_a.bin conv=notrunc
-else
 #SLT baudrate echo "0 00c20100"|xxd -r|dd bs=1 seek=304 of=uboot_a.bin conv=notrunc
-endif
 		chmod 777 uboot_a.bin
 		dd if=uboot.bin of=uboot_a.bin bs=1 count=$(shell stat -c %s uboot.bin) \
-		seek=$(shell echo "(($(shell stat -c %s mt7621_stage_L2.bin)+4095)/4096)*4096-64" |bc) conv=notrunc
+		seek=$(shell echo "(($(shell stat -c %s mt7621_stage_L2$(DDR_PRINT).bin)+4095)/4096)*4096-64" |bc) conv=notrunc
 		cp uboot_a.bin uboot.bin
-else
-uboot_a.bin:	uboot.bin mt7621_stage_sram.bin
+else ##CFG_ENV_IS
+uboot_a.bin:	uboot.bin mt7621_stage_sram$(DDR_PRINT).bin
 		cp uboot.bin uboot_a.bin
 		chmod 777 uboot_a.bin
-		dd if=mt7621_stage_sram.bin of=uboot_a.bin bs=1 count=$(shell stat -c %s mt7621_stage_sram.bin) \
+		dd if=mt7621_stage_sram$(DDR_PRINT).bin of=uboot_a.bin bs=1 count=$(shell stat -c %s mt7621_stage_sram$(DDR_PRINT).bin) \
 		seek=$(shell stat -c %s uboot.bin)
 ifeq ($(MT7621_CPU_800MHZ), y)
 		echo "0 725a00c0"|xxd -r|dd bs=1 of=uboot_a.bin seek=$(shell echo "(($(shell stat -c %s uboot.bin)+32))" |bc)  conv=notrunc
@@ -326,18 +298,19 @@ ifeq ($(MT7621_CPU_875MHZ), y)
 
 endif
 		echo "0 $(MT7621_DDR_SPEED)"|xxd -r|dd bs=1 count=1 of=uboot_a.bin seek=$(shell echo "(($(shell stat -c %s uboot.bin)+39))" |bc) conv=notrunc	
-ifeq ($(DDR_ACT_SETTING), y)	
+ifeq ($(DDR_ACT_SETTING), y)
 		./mt7621_ddr.sh uboot_a.bin uboot_a.bin mt7621_ddr_param.txt $(DDR_CHIP) $(CFG_ENV_IS)
 		echo "0 10"|xxd -r|dd bs=1 count=1 of=uboot_a.bin seek=$(shell echo "(($(shell stat -c %s uboot.bin)+38))" |bc) conv=notrunc
 endif
-ifeq ($(CONFIG_RTN56UB1), y) # baud rate 115200
-		echo "0 00c20100"|xxd -r|dd bs=1 of=uboot_a.bin seek=$(shell echo "(($(shell stat -c %s uboot.bin)+304))" |bc) conv=notrunc
-else
 #SLT baudrate echo "0 00c20100"|xxd -r|dd bs=1 of=uboot_a.bin seek=$(shell echo "(($(shell stat -c %s uboot.bin)+304))" |bc) conv=notrunc
-endif
-		cp uboot_a.bin uboot.bin
-endif		
-endif
+		
+		mv uboot_a.bin uboot.bin
+endif	##CFG_ENV_IS	
+
+
+
+
+endif ##MT7621_MP
 
 uboot.bin:	u-boot
 		$(OBJCOPY) ${OBJCFLAGS} -O binary $< $@
@@ -352,8 +325,16 @@ ifeq ($(CFG_ENV_IS), IN_SPI)
 		-y $(DRAM_SYSCFG0) -z $(DRAM_SYSCFG1) -w $(CPU_PLL_CFG) -d $< $@
 endif
 else
+ifeq ($(CONFIG_BOOT_LOADER),y)
+ENTRY_POINT_OFFSET=0x00
+LOAD_ADDR_OFFSET=0x00
+else
+UBOOT_OFFSET=$(shell echo "obase=16;(($(shell stat -c %s mt7621_stage_L2$(DDR_PRINT).bin)+64+4095)/4096)*4096" |bc)
+ENTRY_POINT_OFFSET=0x00
+LOAD_ADDR_OFFSET=$(shell echo $$((0x40-0x$(UBOOT_OFFSET))))
+#LOAD_ADDR_OFFSET=0x00
+endif
 uboot.img:	uboot_a.bin
-	./tools/mkimage -d uboot_a.bin uboot.img
 endif
 #ifeq ($(CFG_ENV_IS), IN_NAND)
 #		$(MAKE) -C stage1
@@ -366,48 +347,44 @@ ifneq ($(MT7621_MP), y)
 		-r $(DRAM_TYPE) -s $(DRAM_TOTAL_WIDTH) -t $(DRAM_SIZE) -u $(DRAM_WIDTH) \
 		-y $(DRAM_SYSCFG0) -z $(DRAM_SYSCFG1) -d $< $@
 else
+####The header of uboot is 0x40 here, but header in uboot parsing is 0x2C. so add 0x14 to the entry point.
+#### for the first uboot, do not add 0x14. the ROM will handle it.
+
+		
 		./tools/mkimage -A $(ARCH) -T standalone -C none \
-		-a $(TEXT_BASE) -e $(shell readelf -h u-boot | grep "Entry" | awk '{print $$4}') \
+		-a $$(echo $$(($(TEXT_BASE)+$(LOAD_ADDR_OFFSET))) | xargs printf "0x%x") \
+		-e $$(echo $$(($(shell readelf -h u-boot | grep "Entry" | awk '{print $$4}')+$(ENTRY_POINT_OFFSET))) | xargs printf "0x%x") \
 		-n "$(shell echo $(CFG_ENV_IS) | sed -e 's/IN_//') Flash Image" \
 		-r $(DRAM_TYPE) -s $(DRAM_TOTAL_WIDTH) -t $(DRAM_SIZE) -u $(DRAM_WIDTH) \
 		-y $(shell echo "40") \
-		-z $(shell echo "obase=16;(($(shell stat -c %s mt7621_stage_L2.bin)+64+4095)/4096)*4096" |bc) -d $< $@
-		@rm -fr uboot_a.bin
+		-z $(shell echo "obase=16;(($(shell stat -c %s mt7621_stage_L2$(DDR_PRINT).bin)+64+4095)/4096)*4096" |bc) -d $< $@
 endif
 endif
+
 
 		@echo ""
 		@echo "===============<<IMPORTANT>>=================="
 ifeq ($(ON_BOARD_NAND_FLASH_COMPONENT),y)
 		@echo "Notes:Uboot firmware is uboot.img NOT uboot.bin"
+		@rm -f uboot.bin
 endif
 ifeq ($(ON_BOARD_NOR_FLASH_COMPONENT),y)
 		@echo "Notes:Uboot firmware is uboot.bin NOT uboot.img"
+		@rm -f uboot.img
 endif
 ifeq ($(ON_BOARD_SPI_FLASH_COMPONENT),y)
 ifeq ($(UBOOT_ROM),y)
 		@echo "Notes:Uboot firmware is uboot.bin NOT uboot.img"
+		@rm -f uboot.img
 else
 ifeq ($(UBOOT_RAM),y)
 		@echo "Notes:Uboot firmware in flash is uboot.img NOT uboot.bin"
+		@rm -f uboot.bin
 endif
 endif
 endif
 		@echo "================================================"
 		@echo ""
-uboot.trx: $(TRX_SRC)
-		cp -f $< $@ && ./util/addmg
-
-ifeq ($(or $(UBOOT_STAGE1),$(UBOOT_STAGE2)),y)
-uboot$(STAGE_FN).img: uboot.img
-		mv -f $^ $@
-
-uboot_stage1.trx: $(TRX_SRC)
-		cp -f $< $@ && ./util/addmg -f 131072 -d $@
-
-uboot_stage2.trx: $(TRX_SRC)
-		cp -f $< $@ && ./util/addmg -f 262144 -d $@
-endif
 
 u-boot.dis:	u-boot
 		$(OBJDUMP) -d $< > $@
@@ -1869,13 +1846,12 @@ clean:
 	rm -f board/cray/L1/bootscript.c board/cray/L1/bootscript.image
 	rm -f board/trab/trab_fkt
 	rm -f stage1/stage2.bin stage1/stage1n2.elf stage1/stage1n2.map
-	rm -f uboot_stage*
-	rm -f ./uboot.bin ./uboot.img ./u-boot ./u-boot.*
+	rm -f ./uboot.bin ./uboot.img ./u-boot ./u-boot.* ./uboot_a.bin ./System.map
 	rm -f scripts/lxdialog/lxdialog
-	rm -f uboot_rom.bin uboot_ram.bin uboot_a.bin
+
 clobber:	clean
 	find . -type f \( -name .depend \
-		-o -name '*.srec' -o -name '*.bin' -o -name u-boot.img \) \
+		-o -name '*.srec' -o -name 'uboot.bin' -o -name u-boot.img \) \
 		-print0 \
 		| xargs -0 rm -f
 	rm -f $(OBJS) *.bak tags TAGS
@@ -1893,4 +1869,7 @@ menuconfig: clean config.in
 	$(MAKE) -C scripts/lxdialog all
 	$(CONFIG_SHELL) scripts/Menuconfig config.in
 
+silentconfig:clean config.in
+	$(MAKE) -C scripts/lxdialog all
+	$(CONFIG_SHELL) scripts/Menuconfig config.in quiet
 #########################################################################

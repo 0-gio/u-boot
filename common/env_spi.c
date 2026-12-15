@@ -29,7 +29,13 @@ static env_t *flash_addr = (env_t *)(CFG_ENV_ADDR - CFG_FLASH_BASE);
 
 env_t *env_ptr;
 #ifdef CMD_SAVEENV
+#ifdef USE_UBOOT_ENV
+
 static env_t *flash_addr = (env_t *)(CFG_ENV_ADDR - CFG_FLASH_BASE);
+#else /*USE_UBOOT_ENV*/
+static env_t *flash_addr;
+#endif/*USE_UBOOT_ENV*/
+
 #endif
 
 #endif /* ENV_IS_EMBEDDED */
@@ -58,6 +64,7 @@ int env_init(void)
 int spi_env_init(void)
 {
 	DECLARE_GLOBAL_DATA_PTR;
+#ifdef USE_UBOOT_ENV
 
 	env_ptr = (env_t *)malloc(CFG_ENV_SIZE);
 	if (env_ptr == NULL)
@@ -70,7 +77,7 @@ int spi_env_init(void)
 		gd->env_valid = 1;
 		return(0);
 	}
-
+#endif /* ifdef USE_UBOOT_ENV */
 	gd->env_addr  = (ulong)&default_environment[0];
 	gd->env_valid = 0;
 	return (0);
@@ -80,6 +87,8 @@ int spi_env_init(void)
 
 int saveenv(void)
 {
+#ifdef USE_UBOOT_ENV
+
 	int	len, rc;
 	ulong	flash_sect_addr;
 #if defined(CFG_ENV_SECT_SIZE) && (CFG_ENV_SECT_SIZE > CFG_ENV_SIZE)
@@ -127,6 +136,10 @@ int saveenv(void)
 	}
 
 	return rcode;
+#else /* ifdef USE_UBOOT_ENV */
+
+	return 0;
+#endif /* ifdef USE_UBOOT_ENV */
 }
 
 #endif /* CMD_SAVEENV */
@@ -134,9 +147,12 @@ int saveenv(void)
 
 void env_relocate_spec (void)
 {
+#ifdef USE_UBOOT_ENV
+
 #if !defined(ENV_IS_EMBEDDED)
 	raspi_read((u8 *)env_ptr, (unsigned int)flash_addr, CFG_ENV_SIZE);
 #endif /* ! ENV_IS_EMBEDDED */
+#endif /* USE_UBOOT_ENV */
 }
 
 #endif /* CFG_ENV_IS_IN_SPI */

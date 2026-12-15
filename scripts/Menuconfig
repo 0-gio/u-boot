@@ -1366,8 +1366,9 @@ set_geometry () {
 	ROWS=$((ROWS-4))  COLS=$((COLS-5))
 }
 
-
-set_geometry `stty size 2>/dev/null`
+if [ "$2" != "quiet" ]; then
+    set_geometry `stty size 2>/dev/null`
+fi
 
 menu_instructions="\
 Arrow keys navigate the menu.  \
@@ -1422,7 +1423,7 @@ if [ "$1" != "" ] ; then
 	CONFIG_IN=$1
 fi
 
-DEFAULTS=config_
+DEFAULTS=arch/$ARCH/defconfig
 if [ -f .config ]; then
   DEFAULTS=.config
 fi
@@ -1466,6 +1467,16 @@ echo -n ", parsing"
 parse_config_files $CONFIG_IN
 
 echo "done."
+
+if [ "$2" = "quiet" ]; then
+	save_configuration
+	if [ ! -s .menuconfig.log ]; then
+		rm -f .menuconfig.log
+	fi
+	exit 0
+fi
+
+
 #
 # Start the ball rolling from the top.
 #

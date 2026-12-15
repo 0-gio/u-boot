@@ -1,7 +1,6 @@
 #include <common.h>
 #include <command.h>
 #include <rt_mmap.h>
-#include "../autoconf.h"
 #include <configs/rt2880.h>
 #include <malloc.h>
 #include "ralink_spi.h"
@@ -14,7 +13,6 @@
  ******************************************************************************/
 
 #define FLASH_PAGESIZE		256
-//#define SPI_PROBE_IN_CMD
 
 //#define NO_4B_ADDRESS_SUPPORT
 
@@ -93,7 +91,7 @@
 static int raspi_write_enable(void);
 static int raspi_write_disable(void);
 static int raspi_wait_ready(int sleep_ms);
-static unsigned int spi_wait_nsec = 150;
+static unsigned int spi_wait_nsec = 0;
 
 #if 0
 static void gpio0_low(void)
@@ -130,7 +128,6 @@ static int spic_busy_wait(void)
 #define SPIC_USER_MODE (1<<2)
 #define SPIC_4B_ADDR (1<<3)
 
-#if !defined(COMMAND_MODE)
 /*
  * @cmd: command and address
  * @n_cmd: size of command, in bytes
@@ -207,7 +204,6 @@ static int spic_write(const u8 *cmd, size_t n_cmd, const u8 *txbuf, size_t n_tx)
 {
 	return spic_transfer(cmd, n_cmd, (u8 *)txbuf, n_tx, SPIC_WRITE_BYTES);
 }
-#endif /* ! COMMAND_MODE */
 
 extern unsigned long mips_bus_feq;
 int spic_init(void)
@@ -224,7 +220,7 @@ int spic_init(void)
 	ra_or(RT2880_RSTCTRL_REG, RSTCTRL_SPI_RESET);
 	udelay(1);
 	ra_and(RT2880_RSTCTRL_REG, ~RSTCTRL_SPI_RESET);
-	udelay(1);
+
 #if defined(RALINK_VITESSE_SWITCH_CONNECT_SPI_CS1)
         /* config ARB and set the low or high active correctly according to the device */
 	RT2880_REG(RT2880_SPI_ARB_REG) = SPIARB_ARB_EN | (SPIARB_SPI1_ACTIVE_MODE <<1) | SPIARB_SPI0_ACTIVE_MODE;
@@ -234,16 +230,17 @@ int spic_init(void)
 
 	// FIXME, clk_div should depend on spi-flash.
 #ifdef ADDR_4B // use 4 byte address mode
-	ra_outl(RT2880_SPI0_CFG_REG, SPICFG_MSBFIRST | SPICFG_TXCLKEDGE_FALLING | SPICFG_TXCLKEDGE_FALLING | CFG_CLK_DIV| SPICFG_ADDRMODE); 
+	ra_outl(RT2880_SPI0_CFG_REG, SPICFG_MSBFIRST | SPICFG_TXCLKEDGE_FALLING | SPICFG_SPICLK_DIV8 | SPICFG_SPICLKPOL | SPICFG_ADDRMODE);
 #else
-	ra_outl(RT2880_SPI0_CFG_REG, SPICFG_MSBFIRST | SPICFG_RXCLKEDGE_FALLING | SPICFG_TXCLKEDGE_FALLING | CFG_CLK_DIV);
+	ra_outl(RT2880_SPI0_CFG_REG, SPICFG_MSBFIRST | SPICFG_TXCLKEDGE_FALLING | SPICFG_SPICLK_DIV8 | SPICFG_SPICLKPOL);
 #endif
 								
 	// set idle state
 	ra_outl(RT2880_SPI0_CTL_REG, SPICTL_HIZSDO | SPICTL_SPIENA_HIGH);
 
-	spi_wait_nsec = (8 * 1000 / (128 / (CFG_CLK_DIV+1)) ) >> 1 ;
-	printf("Ralink SPI flash driver, SPI clock: %dMHz\n", (mips_bus_feq / 1000000) >> (CFG_CLK_DIV+1));
+	spi_wait_nsec = (8 * 1000 / ((mips_bus_feq / 1000 / 1000 / SPICFG_SPICLK_DIV8) )) >> 1 ;
+
+	printf("spi_wait_nsec: %x \n", spi_wait_nsec);
 	return 0;
 }
 
@@ -288,6 +285,7 @@ static struct chip_info chips_data [] = {
 	{ "EN25F32",            0x1c, 0x31161c31, 64 * 1024, 64,  0 },
 	{ "EN25F64",            0x1c, 0x20171c20, 64 * 1024, 128, 0 },  // EN25P64
 	{ "EN25Q64",            0x1c, 0x30171c30, 64 * 1024, 128, 0 },
+	{ "EN25QH128A",         0x1c, 0x70181c70, 64 * 1024, 256, 0 },  // ESMT FLASH
 	{ "W25Q32BV",           0xef, 0x40160000, 64 * 1024, 64,  0 },//W25Q32FV
 	{ "W25X32VS",           0xef, 0x30160000, 64 * 1024, 64,  0 },
 	{ "W25Q64BV",           0xef, 0x40170000, 64 * 1024, 128, 0 }, //S25FL064K //W25Q64FV
@@ -305,6 +303,7 @@ static struct chip_info chips_data [] = {
 	{ "GD25Q32B",           0xC8, 0x40160000, 64 * 1024, 64,  0 },
 	{ "GD25Q64B",           0xC8, 0x40170000, 64 * 1024, 128, 0 },
 	{ "GD25Q128C",          0xC8, 0x40180000, 64 * 1024, 256, 0 },
+	
 
 };
 
@@ -587,7 +586,6 @@ static int raspi_clear_sr()
 
 
 #ifndef NO_4B_ADDRESS_SUPPORT
-#ifdef SPI_FLASH_DBG_CMD
 static int raspi_read_scur(u8 *val)
 {
 	ssize_t retval;
@@ -609,7 +607,6 @@ static int raspi_read_scur(u8 *val)
 	}
 	return 0;
 }
-#endif /* SPI_FLASH_DBG_CMD */
 
 static int raspi_4byte_mode(int enable)
 {
@@ -644,8 +641,8 @@ static int raspi_4byte_mode(int enable)
 		u8 code;
 
 		raspi_wait_ready(1);
-		raspi_write_enable();
-
+	    raspi_write_enable();
+	
 		if (enable)
 		{
 			code = 0xB7; /* EN4B, enter 4-byte mode */
@@ -766,9 +763,8 @@ static int raspi_wait_ready(int sleep_ms)
  */
 static int raspi_erase_sector(u32 offset)
 {
-#if !defined(COMMAND_MODE)
 	u8 buf[5];
-#endif
+
 	/* Wait until finished previous write command. */
 	if (raspi_wait_ready(3))
 		return -1;
@@ -830,42 +826,6 @@ static int raspi_erase_sector(u32 offset)
 	return 0;
 }
 
-#ifdef SPI_PROBE_IN_CMD
-struct chip_info *chip_prob2(void)
-{
-	struct chip_info *info, *match;
-	u8 buf[5];
-	u32 jedec, weight;
-	int i,j;
-
-	raspi_read_devid(buf, 5);
-	jedec = (u32)((u32)(buf[1] << 24) | ((u32)buf[2] << 16) | ((u32)buf[3] <<8) | (u32)buf[4]);
-
-	printf("spi device id: %x %x %x %x %x (%x)\n", buf[0], buf[1], buf[2], buf[3], buf[4], jedec);
-
-	// FIXME, assign default as AT25D
-	weight = 0xffffffff;
-	match = &chips_data[0];
-	for (i = 0; (i < sizeof(chips_data)/sizeof(chips_data[0]))&&(chips_data[i].name!=NULL); i++) {
-		info = &chips_data[i];
-		if (info->id == buf[0]) {
-			if (info->jedec_id == jedec) {
-				printf("find flash: name_p[%p],id:[%02x],jdec:[%08x],sector:[%08x];nsector[%d]\n", info->name,info->id,info->jedec_id,info->sector_size,info->n_sectors);
-				return info;
-			}
-
-			if (weight > (info->jedec_id ^ jedec)) {
-				weight = info->jedec_id ^ jedec;
-				match = info;
-			}
-		}
-	}
-	printf("Warning: un-recognized chip ID, please update bootloader!\n");
-
-	return match;
-}
-#endif
-
 struct chip_info *chip_prob(void)
 {
 	struct chip_info *info, *match;
@@ -881,7 +841,7 @@ struct chip_info *chip_prob(void)
 	// FIXME, assign default as AT25D
 	weight = 0xffffffff;
 	match = &chips_data[0];
-	for (i = 0; (i < sizeof(chips_data)/sizeof(chips_data[0]))&&(chips_data[i].name!=NULL); i++) {
+	for (i = 0; i < sizeof(chips_data)/sizeof(chips_data[0]); i++) {
 		info = &chips_data[i];
 		if (info->id == buf[0]) {
 			if (info->jedec_id == jedec) {
@@ -899,16 +859,6 @@ struct chip_info *chip_prob(void)
 
 	return match;
 }
-
-#ifdef SPI_PROBE_IN_CMD
-unsigned long raspi_init2(void)
-{
-	spic_init();
-	spi_chip_info = chip_prob2();
-
-	return spi_chip_info->sector_size * spi_chip_info->n_sectors;
-}
-#endif
 
 unsigned long raspi_init(void)
 {
@@ -943,11 +893,7 @@ int raspi_erase(unsigned int offs, int len)
 
 int raspi_read(char *buf, unsigned int from, int len)
 {
-#ifdef COMMAND_MODE
-          u8 code;
-#else
-          u8 cmd[5];
-#endif /* COMMAND_MODE */
+	u8 cmd[5], code;
 	int rdlen;
 	//u32 start_time, end_time;
 
@@ -1232,9 +1178,6 @@ int raspi_erase_write(char *buf, unsigned int offs, int count)
 
 	ra_dbg("%s: offs:%x, count:%x\n", __func__, offs, count);
 
-#ifdef SPI_PROBE_IN_CMD
-	if (0) {
-#endif
 	if (count > (spi_chip_info->sector_size * spi_chip_info->n_sectors) -
 			(CFG_BOOTLOADER_SIZE + CFG_CONFIG_SIZE + CFG_FACTORY_SIZE)) {
 		printf("Abort: image size larger than %d!\n\n", (spi_chip_info->sector_size * spi_chip_info->n_sectors) -
@@ -1242,9 +1185,6 @@ int raspi_erase_write(char *buf, unsigned int offs, int count)
 		udelay(10*1000*1000);
 		return -1;
 	}
-#ifdef SPI_PROBE_IN_CMD
-	}
-#endif
 
 	while (count > 0) {
 #define BLOCK_ALIGNE(a) (((a) & blockmask))
@@ -1366,9 +1306,6 @@ extern ulong NetBootFileXferSize;
 int do_mem_cp(cmd_tbl_t *cmdtp, int flag, int argc, char *argv[])
 {
 	unsigned int addr, dest;
-#ifdef SPI_PROBE_IN_CMD
-	unsigned long offset;
-#endif
 	int count;
 
 	DECLARE_GLOBAL_DATA_PTR;
@@ -1383,43 +1320,8 @@ int do_mem_cp(cmd_tbl_t *cmdtp, int flag, int argc, char *argv[])
 		dest = 0;
 		printf("\n Copy uboot[%d byte] to SPI Flash[0x%08X].... \n", count, dest);
 	}
-#ifdef SPI_PROBE_IN_CMD
-	else if (!strncmp(argv[0], "cp.probe", 9)) {
-	        if ((offset = raspi_init2()) == (ulong)-1)
-	                printf("ra_spi_init2 fail\n");
-		return 0;
-	}
-	else if (!strncmp(argv[0], "cp.rspi", 8)) {
-		if (argc>3)
-			addr = simple_strtoul(argv[3], NULL, 16);
-		if (argc>2) {
-			offset = simple_strtoul(argv[1], NULL, 16);
-			count = simple_strtoul(argv[2], NULL, 16);
-			raspi_read(addr, offset, count);
-			NetBootFileXferSize = count;
-			printf("\n Read [%d byte] from SPI offset[0x%08X] to [0x%08x]\n", count, offset, addr);
-			return 0;
-		} else {
-			printf ("Usage:\n%s\n", cmdtp->usage);
-			return 1;
-		}
-	}
-#endif
 	else {
-#ifdef SPI_PROBE_IN_CMD
-		if (argc>1) {
-			offset = simple_strtoul(argv[1], NULL, 16);
-			if (argc>2)
-				addr = simple_strtoul(argv[2], NULL, 16);
-			printf("\n Normal Copy [%d byte] to SPI Flash[0x%08X] from[0x%08x]?\n", count, offset, addr);
-			ra_flash_erase_write((uchar*) addr, CFG_FLASH_BASE+offset, count, 0);
-			printf("\ndone\n");
-		} else {
-#endif
 		printf ("Usage:\n%s\n", cmdtp->usage);
-#ifdef SPI_PROBE_IN_CMD
-		}
-#endif
 		return 1;
 	}
 	
@@ -1428,19 +1330,10 @@ int do_mem_cp(cmd_tbl_t *cmdtp, int flag, int argc, char *argv[])
 }
 
 U_BOOT_CMD(
-#ifdef SPI_PROBE_IN_CMD
-	cp,	4,	0,	do_mem_cp,
-#else
 	cp,	2,	1,	do_mem_cp,
-#endif
 	"cp      - memory copy\n",
 	"\ncp.uboot\n    - copy uboot block\n"
 	"cp.linux\n    - copy linux kernel block\n"
-#ifdef SPI_PROBE_IN_CMD
-	"cp.probe\n    - probe spi flash again\n"
-	"cp.rspi offset len [address]\n    - read spi offset len bytes to [address]\n"
-	"cp offset [address]\n    - write tftp data into flash offset from [address]\n"
-#endif
 );
 
 int do_flerase (cmd_tbl_t *cmdtp, int flag, int argc, char *argv[])
@@ -1462,14 +1355,6 @@ int do_flerase (cmd_tbl_t *cmdtp, int flag, int argc, char *argv[])
 		rcode = raspi_erase(CFG_KERN_ADDR - CFG_FLASH_BASE,
 				size - (CFG_BOOTLOADER_SIZE + CFG_CONFIG_SIZE + CFG_FACTORY_SIZE));
 		return rcode;
-	}
-	else if (strcmp(argv[1], "env") == 0)
-	{
-	         printf("\n Erase environment block !!\n");
-	         printf("From 0x%X length 0x%X\n", CFG_ENV_ADDR - CFG_FLASH_BASE, CFG_CONFIG_SIZE);
-	         raspi_unprotect();
-	         rcode = raspi_erase(CFG_ENV_ADDR - CFG_FLASH_BASE, CFG_CONFIG_SIZE);
-	         return rcode;
 	}
 	else if (strcmp(argv[1], "uboot") == 0) 
 	{
@@ -1494,7 +1379,6 @@ U_BOOT_CMD(
 	"erase   - erase SPI FLASH memory\n",
 	"\nerase all\n    - erase all FLASH banks\n"
 	"erase uboot\n    - erase uboot block\n"
-	"erase env\n    - erase environment block\n"
 	"erase linux\n    - erase linux kernel block\n"
 );
 

@@ -29,7 +29,6 @@
 #include <environment.h>
 #include <linux/stddef.h>
 #include <malloc.h>
-#include "../autoconf.h"
 
 #ifdef CONFIG_SHOW_BOOT_PROGRESS
 # include <status_led.h>
@@ -64,10 +63,11 @@ uchar (*env_get_char)(int) = env_get_char_init;
 #define XMK_STR(x)	#x
 #define MK_STR(x)	XMK_STR(x)
 
-uchar default_environment[] = {
-#ifdef	CONFIG_BOOTARGS
-	"bootargs="	CONFIG_BOOTARGS			"\0"
+uchar default_environment[] = {	
+#if defined(CONFIG_BOOTARGS)
+		"bootargs=" CONFIG_BOOTARGS		"\0"
 #endif
+
 #ifdef	CONFIG_BOOTCOMMAND
 	"bootcmd="	CONFIG_BOOTCOMMAND		"\0"
 #endif
@@ -134,10 +134,6 @@ uchar default_environment[] = {
 #if defined(CONFIG_PCI_BOOTDELAY) && (CONFIG_PCI_BOOTDELAY > 0)
 	"pcidelay="	MK_STR(CONFIG_PCI_BOOTDELAY)	"\0"
 #endif
-#if defined(UBI_SUPPORT)
-	"mtdids="	MTDIDS				"\0"
-	"mtdparts="	MTDPARTS			"\0"
-#endif
 	"\0"
 };
 
@@ -165,6 +161,10 @@ static uchar env_get_char_init (int index)
 	}
 
 	return (c);
+}
+
+static uchar env_get_char_init_default(int index)
+{
 }
 
 #ifdef CONFIG_AMIGAONEG3SE
@@ -204,6 +204,15 @@ uchar *env_get_addr (int index)
 		return (&default_environment[index]);
 	}
 }
+uchar *env_get_addr_default (int index)
+{
+	DECLARE_GLOBAL_DATA_PTR;
+
+	
+	return (&default_environment[index]);
+	
+}
+
 
 void env_relocate (void)
 {
@@ -259,6 +268,11 @@ void env_relocate (void)
 #endif
 		env_crc_update ();
 		gd->env_valid = 1;
+
+		/* save env here. It will be used by apps. */
+#ifdef USE_UBOOT_ENV
+		saveenv();
+#endif
 	}
 	else {
 		env_relocate_spec ();

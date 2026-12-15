@@ -56,6 +56,8 @@ RALINK_EPHY_TESTER = OFF
 #Only for built-in 10/100 Embedded Switch
 RALINK_SWITCH_DEBUG_FUN = OFF
 
+
+
 ###################################
 # Optimized for Size flag
 ###################################
@@ -76,7 +78,7 @@ RALINK_RW_RF_REG_FUN = ON
 else
 RALINK_RW_RF_REG_FUN = OFF
 endif
-RALINK_CMDLINE = OFF
+#RALINK_CMDLINE = OFF
 endif
 
 ##############################
@@ -86,6 +88,23 @@ CONFIG_GZIP = OFF
 CONFIG_BZIP2 = OFF
 CONFIG_LZMA = ON
 CONFIG_XZ = OFF
+
+##############################
+# Secure Signature
+##############################
+ifeq ($(CONFIG_SECURE), y)
+CONFIG_SECURE = ON
+endif
+
+
+###################################
+# Multi uboot switch
+###################################
+
+
+MODEL_FEATURE=ON
+NET_FEATURE=ON
+
 
 ##########################################################################
 
@@ -180,7 +199,7 @@ gccincdir := $(shell $(CC) -print-file-name=include)
 
 
 CPPFLAGS := $(DBGFLAGS) $(OPTFLAGS) $(RELFLAGS)		\
-	-D__KERNEL__ -DTEXT_BASE=$(TEXT_BASE) 		\
+	-D__KERNEL__ -D__UBOOT__ -DTEXT_BASE=$(TEXT_BASE) 		\
 	-I$(TOPDIR)/include				\
 	-fno-builtin -ffreestanding -nostdinc -isystem	\
 	$(gccincdir) -pipe $(PLATFORM_CPPFLAGS)
@@ -310,6 +329,10 @@ ifeq ($(CONFIG_XZ),ON)
 CPPFLAGS += -DCONFIG_XZ
 endif
 
+ifeq ($(CONFIG_SECURE),ON)
+CPPFLAGS += -DCONFIG_SECURE
+endif
+
 ifeq ($(RALINK_OHCI),ON)
 CPPFLAGS += -DRALINK_USB -DRALINK_OHCI
 RALINK_USB = ON
@@ -331,6 +354,31 @@ endif
 
 ifeq ($(RALINK_SSO_TEST_FUN),ON)
 CPPFLAGS += -DRALINK_SSO_TEST_FUN
+endif
+
+##enable model-specific feature, like LED
+ifeq ($(MODEL_FEATURE),ON)
+CPPFLAGS += -DMODEL_FEATURE
+endif
+
+ifeq ($(NET_FEATURE),ON)
+CPPFLAGS += -DNET_FEATURE
+endif
+
+ifeq ($(MINI_WEB_SERVER_SUPPORT),y)
+CPPFLAGS += -DMINI_WEB_SERVER_SUPPORT
+endif
+
+ifeq ($(CONFIG_LED_CHECK),y)
+CPPFLAGS += -DCONFIG_LED_CHECK
+endif
+
+ifeq ($(CONFIG_CHECK_UP_SIG),y)
+CPPFLAGS += -DCONFIG_CHECK_UP_SIG
+endif
+
+ifeq ($(CONFIG_COMPATIBLE_WITH_IPF),y)
+CPPFLAGS += -DCONFIG_COMPATIBLE_WITH_IPF
 endif
 
 ifeq ($(P5_MAC_TO_NONE_MODE),y)
@@ -482,87 +530,6 @@ ifeq ($(RT6855A_ASIC_BOARD),y)
 CPPFLAGS += -DRT6855A_ASIC_BOARD
 endif
 
-ifeq ($(CONFIG_ASUS_PRODUCT),y)  
-CPPFLAGS += -DASUS_PRODUCT
-endif
-
-ifeq ($(CONFIG_RTN14U),y)  
-CPPFLAGS += -DASUS_RTN14U -DHWNAT_FIX -DBAUDRATE=57600
-endif
-
-ifeq ($(CONFIG_RTAC52U),y)
-CPPFLAGS += -DASUS_RTAC52U -DDUAL_BAND -DBAUDRATE=115200
-endif
-
-ifeq ($(CONFIG_RTAC51U),y)
-CPPFLAGS += -DASUS_RTAC51U -DDUAL_BAND -DBAUDRATE=115200
-endif
-
-ifeq ($(CONFIG_RTAC51UP),y)
-CPPFLAGS += -DASUS_RTAC51UP -DDUAL_BAND -DBAUDRATE=115200
-endif
-
-ifeq ($(CONFIG_RTN54U),y)
-CPPFLAGS += -DASUS_RTN54U -DDUAL_BAND -DBAUDRATE=115200
-endif
-
-ifeq ($(CONFIG_RTAC54U),y)
-CPPFLAGS += -DASUS_RTAC54U -DDUAL_BAND -DBAUDRATE=115200
-endif
-
-ifeq ($(CONFIG_RTN56UB1),y)
-CPPFLAGS += -DASUS_RTN56UB1 -DDUAL_BAND -DBAUDRATE=115200
-endif
-
-ifeq ($(CONFIG_SHRINK),y)
-CPPFLAGS += -DSHRINK_UBOOT
-CFLAGS += -DSHRINK_UBOOT
-endif
-
-ifeq ($(CONFIG_RPAC56),y)
-CPPFLAGS += -DASUS_RPAC56 -DDUAL_BAND -DBAUDRATE=57600
-endif
-
-ifeq ($(CONFIG_RTAC1200),y)
-CPPFLAGS += -DASUS_RTAC1200 -DDUAL_BAND -DBAUDRATE=57600
-endif
-
-ifeq ($(CONFIG_RTAC1200GA1),y)
-CPPFLAGS += -DASUS_RTAC1200GA1 -DDUAL_BAND -DBAUDRATE=57600
-endif
-
-ifeq ($(CONFIG_RTAC1200GU),y)
-CPPFLAGS += -DASUS_RTAC1200GU -DDUAL_BAND -DBAUDRATE=57600
-endif
-
-ifeq ($(CONFIG_RTAC1200HP),y)
-CPPFLAGS += -DASUS_RTAC1200HP -DDUAL_BAND -DBAUDRATE=115200
-endif
-
-ifeq ($(CONFIG_RTN11P),y)
-CPPFLAGS += -DASUS_RTN11P -DBAUDRATE=115200
-endif
-
-ifeq ($(CONFIG_RPAC87),y)
-CPPFLAGS += -DASUS_RPAC87 -DDUAL_BAND -DBAUDRATE=57600
-endif
-
-ifeq ($(CONFIG_RTAC85U),y)
-CPPFLAGS += -DASUS_RTAC85U -DDUAL_BAND -DBAUDRATE=57600
-endif
-
-ifeq ($(CONFIG_RTAC85P),y)
-CPPFLAGS += -DASUS_RTAC85P -DDUAL_BAND -DBAUDRATE=57600
-endif
-
-ifeq ($(CONFIG_RTACRH26),y)
-CPPFLAGS += -DASUS_RTACRH26 -DDUAL_BAND -DBAUDRATE=57600
-endif
-
-ifeq ($(CONFIG_RTN800HP),y)
-CPPFLAGS += -DASUS_RTN800HP -DBAUDRATE=57600
-endif
-
 ifeq ($(RT2880_MP),y)
 CPPFLAGS += -DRT2880_MP
 endif
@@ -633,22 +600,6 @@ endif
 
 ifeq ($(MAC_TO_100PHY_MODE),y)
 CPPFLAGS += -DMAC_TO_100PHY_MODE
-endif
-
-ifeq ($(SWITCH_CHIP_RTL8367RB),y)
-CPPFLAGS += -DCHIP_RTL8367RB
-endif
-
-ifeq ($(SWITCH_CTRLIF_SMI_SCK2_SDA1),y)
-CPPFLAGS += -DSMI_SCK_GPIO=2 -DSMI_SDA_GPIO=1
-endif
- 
-ifeq ($(SWITCH_CTRLIF_SMI_MDC_MDIO),y)
-CPPFLAGS += -DSMI_SCK_GPIO=23 -DSMI_SDA_GPIO=22
-endif
- 
-ifeq ($(SWITCH_CTRLIF_MDIO),y)
-CPPFLAGS += -DMDC_MDIO_OPERATION
 endif
 
 ifeq ($(GPIOx_RESET_MODE),y)
@@ -843,25 +794,7 @@ CFG_ENV_IS := IN_FLASH
 endif
 endif
 CPPFLAGS += -DCFG_ENV_IS_$(CFG_ENV_IS)
-
-
-ifeq ($(NAND_FLASH_BMT_MTK),y)
-CPPFLAGS += -DMTK_NAND_BMT
-endif
-
-ifeq ($(ALL_LED_OFF_RXD_GPIONR10),y)
-CPPFLAGS += -DALL_LED_OFF -DALL_LED_OFF_GPIO_NR=10
-endif
-
-ifeq ($(ALL_LED_OFF_RXD_GPIONR4),y)
-CPPFLAGS += -DALL_LED_OFF -DALL_LED_OFF_GPIO_NR=4
-endif
-
-ifeq ($(UBI_SUPPORT),y)
-CONFIG_CMD_UBI = y
-CPPFLAGS += -DCONFIG_MTD_PARTITIONS
-endif
-
+	
 ifdef BUILD_TAG
 CFLAGS := $(CPPFLAGS) -Wall -Wstrict-prototypes \
 	-DBUILD_TAG='"$(BUILD_TAG)"'
@@ -880,14 +813,14 @@ endif
 AFLAGS_DEBUG := -Wa,-gstabs
 AFLAGS := $(AFLAGS_DEBUG) -D__ASSEMBLY__ $(CPPFLAGS)
 ifeq ($(CONFIG_TINY_UBOOT), y)
-CONFIG_CROSS_COMPILER_PATH = /opt/buildroot-gcc463/usr/bin
+#CONFIG_CROSS_COMPILER_PATH = /opt/buildroot-gcc463/usr/bin
 CFLAGS +=-fpic -G0 -mips16 -fomit-frame-pointer -mno-long-calls -DCONFIG_TINY_UBOOT -DCONFIG_MIPS16
 AFLAGS += -fpic -mabicalls
 endif
 
-#ifeq ($(MT7621_MP), y)
-#CFLAGS += -fpic
-#AFLAGS += -fno-pic
+#ifeq ($(MT7621_MP),y)
+#CFLAGS +=-fpic
+#AFLAGS +=-fno-pic
 #endif
 
 LDFLAGS += -Bstatic -T $(LDSCRIPT) -Ttext $(TEXT_BASE) $(PLATFORM_LDFLAGS)

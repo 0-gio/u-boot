@@ -28,8 +28,8 @@
 #include <command.h>
 #include <net.h>
 
+
 /* -------------------------------------------------------------------- */
-#if !defined(SHRINK_UBOOT)
 int do_go (cmd_tbl_t *cmdtp, int flag, int argc, char *argv[])
 {
 
@@ -73,6 +73,7 @@ int do_go (cmd_tbl_t *cmdtp, int flag, int argc, char *argv[])
 #endif	
 	return rcode;
 }
+
 /* -------------------------------------------------------------------- */
 
 U_BOOT_CMD(
@@ -81,7 +82,7 @@ U_BOOT_CMD(
 	"addr [arg ...]\n    - start application at address 'addr'\n"
 	"      passing 'arg' as arguments\n"
 );
-#endif //SHRINK_UBOOT
+
 extern int do_reset (cmd_tbl_t *cmdtp, int flag, int argc, char *argv[]);
 
 U_BOOT_CMD(

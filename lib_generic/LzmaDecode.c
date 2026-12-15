@@ -21,13 +21,6 @@
 
 #include "LzmaDecode.h"
 #include <malloc.h>
-////// for booting blink
-#if defined(ASUS_RPAC56) || defined(ASUS_RPAC87)
-void led_all_on();
-void led_all_off();
-#endif
-#define TOGGLE_BYTES 4000000
-//////
 
 #ifndef Byte
 #define Byte unsigned char
@@ -460,9 +453,6 @@ int LzmaDecode(
   Byte previousByte = 0;
   UInt32 rep0 = 1, rep1 = 1, rep2 = 1, rep3 = 1;
   UInt32 nowPos = 0;
-  ////// for booting blink
-  UInt32 TogglePoint = TOGGLE_BYTES;
-  //////
   UInt32 posStateMask = (1 << pb) - 1;
   UInt32 literalPosMask = (1 << lp) - 1;
   int len = 0;
@@ -479,11 +469,6 @@ int LzmaDecode(
       );
 #endif
 
-#if defined(ASUS_RPAC56) || defined(ASUS_RPAC87)
-  ////// for booting blink
-  led_all_off();
-  //////
-#endif
   *outSizeProcessed = 0;
   while(nowPos < outSize)
   {
@@ -659,18 +644,6 @@ int LzmaDecode(
       }
       while(len > 0 && nowPos < outSize);
     }
-#if defined(ASUS_RPAC56) || defined(ASUS_RPAC87)
-    ////// for booting blink
-    if (nowPos > TogglePoint)
-    {
-      if ((TogglePoint / TOGGLE_BYTES)&1)
-	led_all_on();
-      else
-	led_all_off();
-      TogglePoint += TOGGLE_BYTES;
-    }
-    //////
-#endif
   }
 
   #ifdef _LZMA_OUT_READ
@@ -687,11 +660,6 @@ int LzmaDecode(
   #endif
 
   *outSizeProcessed = nowPos;
-  ////// for booting blink
-#if defined(ASUS_RPAC56) || defined(ASUS_RPAC87)
-  led_all_on();
-#endif
-  //////
   return LZMA_RESULT_OK;
 }
 
