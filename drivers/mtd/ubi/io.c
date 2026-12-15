@@ -168,14 +168,14 @@ retry:
 
 		if (read != len && retries++ < UBI_IO_RETRIES) {
 			dbg_io("error %d while reading %d bytes from PEB %d:%d, "
-			       "read only %u bytes, retry",
-			       err, len, pnum, offset, (unsigned int)read);
+			       "read only %zd bytes, retry",
+			       err, len, pnum, offset, read);
 			yield();
 			goto retry;
 		}
 
 		ubi_err("error %d while reading %d bytes from PEB %d:%d, "
-			"read %u bytes", err, len, pnum, offset, (unsigned int)read);
+			"read %zd bytes", err, len, pnum, offset, read);
 		ubi_dbg_dump_stack();
 
 		/*
@@ -186,7 +186,7 @@ retry:
 		if (read != len && err == -EBADMSG) {
 			ubi_assert(0);
 			printk("%s[%d] not here\n", __func__, __LINE__);
-//			err = -EIO;
+/*			err = -EIO; */
 		}
 	} else {
 		ubi_assert(len == read);
@@ -271,7 +271,7 @@ int ubi_io_write(struct ubi_device *ubi, const void *buf, int pnum, int offset,
 	err = ubi->mtd->write(ubi->mtd, addr, len, &written, buf);
 	if (err) {
 		ubi_err("error %d while writing %d bytes to PEB %d:%d, written"
-			" %u bytes", err, len, pnum, offset, (unsigned int)written);
+			" %zd bytes", err, len, pnum, offset, written);
 		ubi_dbg_dump_stack();
 	} else
 		ubi_assert(written == len);
@@ -595,7 +595,7 @@ static int validate_ec_hdr(const struct ubi_device *ubi,
 	}
 
 	if (ec < 0 || ec > UBI_MAX_ERASECOUNTER) {
-		ubi_err("bad erase counter %ld", (long)ec);
+		ubi_err("bad erase counter %lld", ec);
 		goto bad;
 	}
 
@@ -1245,7 +1245,7 @@ static int paranoid_check_all_ff(struct ubi_device *ubi, int pnum, int offset,
 	err = ubi->mtd->read(ubi->mtd, addr, len, &read, ubi->dbg_peb_buf);
 	if (err && err != -EUCLEAN) {
 		ubi_err("error %d while reading %d bytes from PEB %d:%d, "
-			"read %u bytes", err, len, pnum, offset, (unsigned int)read);
+			"read %zd bytes", err, len, pnum, offset, read);
 		goto error;
 	}
 

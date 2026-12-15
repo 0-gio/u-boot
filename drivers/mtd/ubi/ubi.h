@@ -52,8 +52,6 @@
 #include "scan.h"
 #include "debug.h"
 
-#define MIN_AVAILABLE_PEB	30
-
 /* Maximum number of supported UBI devices */
 #define UBI_MAX_DEVICES 32
 
