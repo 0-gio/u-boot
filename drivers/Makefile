@@ -27,119 +27,30 @@ include $(TOPDIR)/config.mk
 
 LIB	= libdrivers.a
 
-OBJS	= rt2880_eth.o #i2c_drv.o
+#OBJS	= 3c589.o 5701rls.o ali512x.o \
+	  bcm570x.o bcm570x_autoneg.o cfb_console.o cfi_flash.o \
+	  cs8900.o ct69000.o dataflash.o dc2114x.o dm9000x.o \
+	  e1000.o eepro100.o \
+	  i8042.o i82365.o inca-ip_sw.o keyboard.o \
+	  lan91c96.o \
+	  natsemi.o ne2000.o netarm_eth.o netconsole.o \
+	  ns16550.o ns8382x.o ns87308.o ns7520_eth.o omap1510_i2c.o \
+	  omap24xx_i2c.o pci.o pci_auto.o pci_indirect.o \
+	  pcnet.o plb2800_eth.o \
+	  ps2ser.o ps2mult.o pc_keyb.o \
+	  rtl8019.o rtl8139.o rtl8169.o \
+	  s3c4510b_eth.o s3c4510b_uart.o \
+	  sed13806.o sed156x.o \
+	  serial.o serial_max3100.o \
+	  serial_pl010.o serial_pl011.o serial_xuartlite.o \
+	  sl811_usb.o sm501.o smc91111.o smiLynxEM.o \
+	  status_led.o sym53c8xx.o \
+	  ti_pci1410a.o tigon3.o tsec.o \
+	  usbdcore.o usbdcore_ep0.o usbdcore_omap1510.o usbtty.o \
+	  videomodes.o w83c553f.o \
+	  ks8695eth.o
 
-ifeq ($(RALINK_MDIO_ACCESS_FUN),ON)
-OBJS	+= mii_mgr.o
-endif
-
-ifeq ($(CFG_ENV_IS), IN_FLASH)
-OBJS	+= spi_drv.o 
-endif
-
-ifeq ($(CFG_ENV_IS), IN_SPI)
- ifeq ($(RT6855A_MP), y)
- OBJS	+= spi_rt6855A_flash.o 
- else
- ifeq ($(MT7621_MP), y)
- OBJS	+= spi_rt6855A_flash.o 
- else
- ifeq ($(MT7628_MP), y)
- OBJS	+= spi_rt6855A_flash.o 
- else
- OBJS	+= spi_flash.o 
- endif
- endif
- endif
- ifeq ($(RT3883_MP), y)
- OBJS	+= spi_drv.o 
- endif
-endif
-
-ifeq ($(CFG_ENV_IS), IN_NAND)
- ifeq ($(MT7621_MP), y)
-	OBJS    += nand/mtk_nand.o nand/bmt.o nand/nand_base.o nand/nand_ids.o
- else
-OBJS	+= nand_flash.o 
- endif
- ifeq ($(RT3883_MP), y)
- OBJS	+= spi_drv.o 
- endif
-endif
-
-ifeq ($(NAND_SUPPORT),y)
-OBJS	+= nand_flash.o
-endif
-
-ifeq ($(NAND_FLASH_BMT_MTK),y)
-OBJS += bmt.o
-endif
-
-ifeq ($(SWITCH_CHIP_RTL8367RB),y)
-SWITCH_DIR := RTL8367RB_API_Driver_V1.2.12-20140609
-
-CFLAGS += -D_LITTLE_ENDIAN -I$(TOPDIR)/include/$(SWITCH_DIR)/
-#CFLAGS += -DDSL_ENABLE_ALL_RTK_FUNC
-
-OBJS += $(SWITCH_DIR)/smi.o $(SWITCH_DIR)/myrtk.o
-
-OBJS += $(SWITCH_DIR)/rtk_api.o
-OBJS += $(SWITCH_DIR)/rtl8367b_asicdrv.o
-OBJS += $(SWITCH_DIR)/rtl8367b_asicdrv_acl.o
-OBJS += $(SWITCH_DIR)/rtl8367b_asicdrv_cputag.o
-OBJS += $(SWITCH_DIR)/rtl8367b_asicdrv_dot1x.o
-OBJS += $(SWITCH_DIR)/rtl8367b_asicdrv_eee.o
-#OBJS += $(SWITCH_DIR)/rtl8370_asicdrv_eeelldp.o
-OBJS += $(SWITCH_DIR)/rtl8367b_asicdrv_fc.o
-OBJS += $(SWITCH_DIR)/rtl8367b_asicdrv_green.o
-OBJS += $(SWITCH_DIR)/rtl8367b_asicdrv_igmp.o
-OBJS += $(SWITCH_DIR)/rtl8367b_asicdrv_inbwctrl.o
-OBJS += $(SWITCH_DIR)/rtl8367b_asicdrv_interrupt.o
-OBJS += $(SWITCH_DIR)/rtl8367b_asicdrv_hsb.o
-OBJS += $(SWITCH_DIR)/rtl8367b_asicdrv_led.o
-OBJS += $(SWITCH_DIR)/rtl8367b_asicdrv_lut.o
-OBJS += $(SWITCH_DIR)/rtl8367b_asicdrv_meter.o
-OBJS += $(SWITCH_DIR)/rtl8367b_asicdrv_mib.o
-OBJS += $(SWITCH_DIR)/rtl8367b_asicdrv_mirror.o
-OBJS += $(SWITCH_DIR)/rtl8367b_asicdrv_misc.o
-#OBJS += $(SWITCH_DIR)/rtl8370_asicdrv_oam.o
-OBJS += $(SWITCH_DIR)/rtl8367b_asicdrv_phy.o
-OBJS += $(SWITCH_DIR)/rtl8367b_asicdrv_port.o
-OBJS += $(SWITCH_DIR)/rtl8367b_asicdrv_portIsolation.o
-OBJS += $(SWITCH_DIR)/rtl8367b_asicdrv_qos.o
-#OBJS += $(SWITCH_DIR)/rtl8370_asicdrv_rldp.o
-OBJS += $(SWITCH_DIR)/rtl8367b_asicdrv_rma.o
-#OBJS += $(SWITCH_DIR)/rtl8370_asicdrv_rrcp.o
-OBJS += $(SWITCH_DIR)/rtl8367b_asicdrv_scheduling.o
-#OBJS += $(SWITCH_DIR)/rtl8370_asicdrv_specialCongest.o
-OBJS += $(SWITCH_DIR)/rtl8367b_asicdrv_storm.o
-OBJS += $(SWITCH_DIR)/rtl8367b_asicdrv_svlan.o
-OBJS += $(SWITCH_DIR)/rtl8367b_asicdrv_trunking.o
-OBJS += $(SWITCH_DIR)/rtl8367b_asicdrv_unknownMulticast.o
-OBJS += $(SWITCH_DIR)/rtl8367b_asicdrv_vlan.o
-OBJS += $(SWITCH_DIR)/rtl8367b_asicdrv_eav.o
-endif
-
-ifeq ($(MTK_XHCI), ON)
-OBJS	+= usb/host/xhci.o usb/host/xhci-mem.o usb/host/xhci-ring.o usb/host/xhci-mtk.o usb/host/xhci-mtk-power.o usb/host/xhci-mtk-scheduler.o usb/host/mtk-phy.o usb/host/mtk-phy-ahb.o usb/host/mtk-phy-7621.o
-endif
-
-ifeq ($(RALINK_OHCI), ON)
-OBJS	+= ohci-hcd.o
-endif
-
-ifeq ($(RALINK_EHCI), ON)
-OBJS	+= ehci-hcd.o ehci-ra.o
-endif
- 
-ifeq ($(RALINK_EPHY_TESTER), ON)
-OBJS   += phy_val.o 
-endif
-ifeq ($(MTK_MSDC), ON)
-OBJS	+= msdc/mmc_core.o msdc/mmc_test.o msdc/msdc.o msdc/msdc_cust.o msdc/ts_msdc.o
-endif
-
-OBJS += flash_wrapper.o
+OBJS	=	pci.o
 
 all:	$(LIB)
 

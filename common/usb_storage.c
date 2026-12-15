@@ -53,8 +53,7 @@
 #include <common.h>
 #include <command.h>
 #include <asm/processor.h>
-#include <asm/addrspace.h>
-#include <asm/byteorder.h>
+
 
 #if (CONFIG_COMMANDS & CFG_CMD_USB)
 #include <usb.h>
@@ -140,7 +139,6 @@ typedef int (*trans_reset)(struct us_data*);
 struct us_data {
 	struct usb_device	*pusb_dev;	 /* this usb_device */
 	unsigned int		flags;		 /* from filter initially */
-#       define USB_READY        (1 << 0)
 	unsigned char		ifnum;		 /* interface number */
 	unsigned char		ep_in;		 /* in endpoint */
 	unsigned char		ep_out;		 /* out ....... */
@@ -295,7 +293,7 @@ static void display_int_status(unsigned long tmp)
  * Data transfer routines
  ***********************************************************************/
 
-static int us_one_transfer(struct us_data *us, unsigned int pipe, unsigned char *buf, unsigned long length)
+static int us_one_transfer(struct us_data *us, int pipe, char *buf, int length)
 {
 	int max_size;
 	int this_xfer;
@@ -445,15 +443,13 @@ static int usb_stor_CB_reset(struct us_data *us)
  * Set up the command for a BBB device. Note that the actual SCSI
  * command is copied into cbw.CBWCDB.
  */
-
-static int usb_stor_BBB_comdat(ccb *srb, struct us_data *us)
+int usb_stor_BBB_comdat(ccb *srb, struct us_data *us)
 {
 	int result;
 	int actlen;
 	int dir_in;
 	unsigned int pipe;
-	ALLOC_CACHE_ALIGN_BUFFER(umass_bbb_cbw_t, cbw_buf, 1);
-	umass_bbb_cbw_t *cbw = (umass_bbb_cbw_t *)KSEG1ADDR(cbw_buf);
+	umass_bbb_cbw_t cbw;
 
 	dir_in = US_DIRECTION(srb->cmd[0]);
 
@@ -474,13 +470,12 @@ static int usb_stor_BBB_comdat(ccb *srb, struct us_data *us)
 	/* always OUT to the ep */
 	pipe = usb_sndbulkpipe(us->pusb_dev, us->ep_out);
 
-	cbw->dCBWSignature = cpu_to_le32(CBWSIGNATURE);
-	cbw->dCBWTag = cpu_to_le32(CBWTag++);
-	cbw->dCBWDataTransferLength = cpu_to_le32(srb->datalen);
-	cbw->bCBWFlags = (dir_in ? CBWFLAGS_IN : CBWFLAGS_OUT);
-	cbw->bCBWLUN = srb->lun;
-	cbw->bCDBLength = srb->cmdlen;
-
+	cbw.dCBWSignature = swap_32(CBWSIGNATURE);
+	cbw.dCBWTag = swap_32(CBWTag++);
+	cbw.dCBWDataTransferLength = swap_32(srb->datalen);
+	cbw.bCBWFlags = (dir_in? CBWFLAGS_IN : CBWFLAGS_OUT);
+	cbw.bCBWLUN = srb->lun;
+	cbw.bCDBLength = srb->cmdlen;
 	/* copy the command data into the CBW command data buffer */
 	/* DST SRC LEN!!! */
 	memcpy(cbw.CBWCDB, srb->cmd, srb->cmdlen);
@@ -495,7 +490,7 @@ static int usb_stor_BBB_comdat(ccb *srb, struct us_data *us)
  */
 int usb_stor_CB_comdat(ccb *srb, struct us_data *us)
 {
-	int result;
+	int result = 0;
 	int dir_in,retry;
 	unsigned int pipe;
 	unsigned long status;
@@ -533,7 +528,7 @@ int usb_stor_CB_comdat(ccb *srb, struct us_data *us)
 
 		USB_STOR_PRINTF("CB_transport: control msg returned %d, direction is %s to go 0x%lx\n",result,dir_in ? "IN" : "OUT",srb->datalen);
 		if (srb->datalen) {
-			result = us_one_transfer(us, pipe, srb->pdata,srb->datalen);
+			result = us_one_transfer(us, pipe, (char *)srb->pdata,srb->datalen);
 			USB_STOR_PRINTF("CBI attempted to transfer data, result is %d status %lX, len %d\n", result,us->pusb_dev->status,us->pusb_dev->act_len);
 			if(!(us->pusb_dev->status & USB_ST_NAK_REC))
 				break;
@@ -606,21 +601,17 @@ int usb_stor_BBB_clear_endpt_stall(struct us_data *us, __u8 endpt)
 	return result;
 }
 
-static int usb_stor_BBB_transport(ccb *srb, struct us_data *us)
+int usb_stor_BBB_transport(ccb *srb, struct us_data *us)
 {
 	int result, retry;
 	int dir_in;
 	int actlen, data_actlen;
 	unsigned int pipe, pipein, pipeout;
-	ALLOC_CACHE_ALIGN_BUFFER(umass_bbb_csw_t, csw_buf, 1);
-	umass_bbb_csw_t *csw = KSEG1ADDR(csw_buf);
-	unsigned char *ptr1, *ptr2;
-
+	umass_bbb_csw_t csw;
 #ifdef BBB_XPORT_TRACE
 	unsigned char *ptr;
 	int index;
 #endif
-	ptr2 = (unsigned char *)KSEG1ADDR(srb->pdata);
 
 	dir_in = US_DIRECTION(srb->cmd[0]);
 
@@ -633,10 +624,7 @@ static int usb_stor_BBB_transport(ccb *srb, struct us_data *us)
 		usb_stor_BBB_reset(us);
 		return USB_STOR_TRANSPORT_FAILED;
 	}
-
-	if (!(us->flags & USB_READY))
-		mdelay(5);
-	
+	wait_ms(5);
 	pipein = usb_rcvbulkpipe(us->pusb_dev, us->ep_in);
 	pipeout = usb_sndbulkpipe(us->pusb_dev, us->ep_out);
 	/* DATA phase + error handling */
@@ -649,8 +637,7 @@ static int usb_stor_BBB_transport(ccb *srb, struct us_data *us)
 		pipe = pipein;
 	else
 		pipe = pipeout;
-
-	result = usb_bulk_msg(us->pusb_dev, pipe, ptr2, srb->datalen,&data_actlen, USB_CNTL_TIMEOUT * 5);
+	result = usb_bulk_msg(us->pusb_dev, pipe, srb->pdata, srb->datalen, &data_actlen, USB_CNTL_TIMEOUT*5);
 	/* special handling of STALL in DATA phase */
 	if((result < 0) && (us->pusb_dev->status & USB_ST_STALLED)) {
 		USB_STOR_PRINTF("DATA:stall\n");
@@ -676,9 +663,9 @@ static int usb_stor_BBB_transport(ccb *srb, struct us_data *us)
 	retry = 0;
    again:
 	USB_STOR_PRINTF("STATUS phase\n");
-	memset(csw, 0, UMASS_BBB_CSW_SIZE);
+	result = usb_bulk_msg(us->pusb_dev, pipein, &csw, UMASS_BBB_CSW_SIZE,
+				&actlen, USB_CNTL_TIMEOUT*5);
 
-	result = usb_bulk_msg(us->pusb_dev, pipein, csw, UMASS_BBB_CSW_SIZE, &actlen, USB_CNTL_TIMEOUT*5);
 	/* special handling of STALL in STATUS phase */
 	if((result < 0) && (retry < 1) && (us->pusb_dev->status & USB_ST_STALLED)) {
 		USB_STOR_PRINTF("STATUS:stall\n");
@@ -695,36 +682,36 @@ static int usb_stor_BBB_transport(ccb *srb, struct us_data *us)
 		return USB_STOR_TRANSPORT_FAILED;
 	}
 #ifdef BBB_XPORT_TRACE
-	ptr = (unsigned char *)csw;
+	ptr = (unsigned char *)&csw;
 	for (index = 0; index < UMASS_BBB_CSW_SIZE; index++)
 		printf("ptr[%d] %#x ", index, ptr[index]);
 	printf("\n");
 #endif
 	/* misuse pipe to get the residue */
-	pipe = le32_to_cpu(csw->dCSWDataResidue);
+	pipe = swap_32(csw.dCSWDataResidue);
 	if (pipe == 0 && srb->datalen != 0 && srb->datalen - data_actlen != 0)
 		pipe = srb->datalen - data_actlen;
-	if (CSWSIGNATURE != le32_to_cpu(csw->dCSWSignature)) {
+	if (CSWSIGNATURE != swap_32(csw.dCSWSignature)) {
 		USB_STOR_PRINTF("!CSWSIGNATURE\n");
 		usb_stor_BBB_reset(us);
 		return USB_STOR_TRANSPORT_FAILED;
-	} else if ((CBWTag - 1) != le32_to_cpu(csw->dCSWTag)) {
+	} else if ((CBWTag - 1) != swap_32(csw.dCSWTag)) {
 		USB_STOR_PRINTF("!Tag\n");
 		usb_stor_BBB_reset(us);
 		return USB_STOR_TRANSPORT_FAILED;
-	} else if (csw->bCSWStatus > CSWSTATUS_PHASE) {
+	} else if (csw.bCSWStatus > CSWSTATUS_PHASE) {
 		USB_STOR_PRINTF(">PHASE\n");
 		usb_stor_BBB_reset(us);
 		return USB_STOR_TRANSPORT_FAILED;
-	} else if (csw->bCSWStatus == CSWSTATUS_PHASE) {
+	} else if (csw.bCSWStatus == CSWSTATUS_PHASE) {
 		USB_STOR_PRINTF("=PHASE\n");
 		usb_stor_BBB_reset(us);
 		return USB_STOR_TRANSPORT_FAILED;
 	} else if (data_actlen > srb->datalen) {
-		USB_STOR_PRINTF("transferred %dB instead of %ldB\n",
-		      data_actlen, srb->datalen);
+		USB_STOR_PRINTF("transferred %dB instead of %dB\n",
+			data_actlen, srb->datalen);
 		return USB_STOR_TRANSPORT_FAILED;
-	} else if (csw->bCSWStatus == CSWSTATUS_FAILED) {
+	} else if (csw.bCSWStatus == CSWSTATUS_FAILED) {
 		USB_STOR_PRINTF("FAILED\n");
 		return USB_STOR_TRANSPORT_FAILED;
 	}
@@ -858,9 +845,9 @@ static int usb_inquiry(ccb *srb,struct us_data *ss)
 
 static int usb_request_sense(ccb *srb,struct us_data *ss)
 {
-	unsigned char *ptr;
+	char *ptr;
 
-	ptr=srb->pdata;
+	ptr=(char *)srb->pdata;
 	memset(&srb->cmd[0],0,12);
 	srb->cmd[0]=SCSI_REQ_SENSE;
 	srb->cmd[1]=srb->lun<<5;
@@ -870,7 +857,7 @@ static int usb_request_sense(ccb *srb,struct us_data *ss)
 	srb->cmdlen=12;
 	ss->transport(srb,ss);
 	USB_STOR_PRINTF("Request Sense returned %02X %02X %02X\n",srb->sense_buf[2],srb->sense_buf[12],srb->sense_buf[13]);
-	srb->pdata=ptr;
+	srb->pdata=(uchar *)ptr;
 	return 0;
 }
 
@@ -928,22 +915,16 @@ static int usb_read_10(ccb *srb,struct us_data *ss, unsigned long start, unsigne
 	return ss->transport(srb,ss);
 }
 
-#if defined (RALINK_OHCI)
-#define USB_MAX_READ_BLK 1
-#else
-#define USB_MAX_READ_BLK 10
-#endif
- 
 
-unsigned long usb_stor_read(int device, unsigned long blknr, unsigned long blkcnt, unsigned long *tmp_buf)
+#define USB_MAX_READ_BLK 20
+
+unsigned long usb_stor_read(int device, unsigned long blknr, unsigned long blkcnt, unsigned long *buffer)
 {
 	unsigned long start,blks, buf_addr;
 	unsigned short smallblks;
 	struct usb_device *dev;
 	int retry,i;
 	ccb *srb = &usb_ccb;
-	unsigned long *buffer;
-	buffer = (unsigned long*)KSEG1ADDR(tmp_buf);
 
 	if (blkcnt == 0)
 		return 0;
@@ -970,7 +951,6 @@ unsigned long usb_stor_read(int device, unsigned long blknr, unsigned long blkcn
 	if(usb_test_unit_ready(srb,(struct us_data *)dev->privptr)) {
 		printf("Device NOT ready\n   Request Sense returned %02X %02X %02X\n",
 			srb->sense_buf[2],srb->sense_buf[12],srb->sense_buf[13]);
-
 		return 0;
 	}
 	USB_STOR_PRINTF("\nusb_read: dev %d startblk %lx, blccnt %lx buffer %lx\n",device,start,blks, buf_addr);
@@ -997,7 +977,6 @@ retry_it:
 		}
 		start+=smallblks;
 		blks-=smallblks;
-		srb->datalen=usb_dev_desc[device].blksz * smallblks;
 		buf_addr+=srb->datalen;
 	} while(blks!=0);
 	USB_STOR_PRINTF("usb_read: end startblk %lx, blccnt %x buffer %lx\n",start,smallblks,buf_addr);
@@ -1011,7 +990,7 @@ retry_it:
 /* Probe to see if a new device is actually a Storage device */
 int usb_storage_probe(struct usb_device *dev, unsigned int ifnum,struct us_data *ss)
 {
-	struct usb_interface *iface;
+	struct usb_interface_descriptor *iface;
 	int i;
 	unsigned int flags = 0;
 
@@ -1032,9 +1011,9 @@ int usb_storage_probe(struct usb_device *dev, unsigned int ifnum,struct us_data 
 #endif
 
 	if (dev->descriptor.bDeviceClass != 0 ||
-			iface->desc.bInterfaceClass != USB_CLASS_MASS_STORAGE ||
-			iface->desc.bInterfaceSubClass < US_SC_MIN ||
-			iface->desc.bInterfaceSubClass > US_SC_MAX) {
+			iface->bInterfaceClass != USB_CLASS_MASS_STORAGE ||
+			iface->bInterfaceSubClass < US_SC_MIN ||
+			iface->bInterfaceSubClass > US_SC_MAX) {
 		/* if it's not a mass storage, we go no further */
 		return 0;
 	}
@@ -1057,10 +1036,8 @@ int usb_storage_probe(struct usb_device *dev, unsigned int ifnum,struct us_data 
 		ss->subclass = subclass;
 		ss->protocol = protocol;
 	} else {
-		ss->subclass = iface->desc.bInterfaceSubClass;
-		ss->protocol = iface->desc.bInterfaceProtocol;
-
-
+		ss->subclass = iface->bInterfaceSubClass;
+		ss->protocol = iface->bInterfaceProtocol;
 	}
 
 	/* set the handler pointers based on the protocol */
@@ -1093,7 +1070,7 @@ int usb_storage_probe(struct usb_device *dev, unsigned int ifnum,struct us_data 
 	 * An optional interrupt is OK (necessary for CBI protocol).
 	 * We will ignore any others.
 	 */
-	for (i = 0; i < iface->desc.bNumEndpoints; i++) {
+	for (i = 0; i < iface->bNumEndpoints; i++) {
 		/* is it an BULK endpoint? */
 		if ((iface->ep_desc[i].bmAttributes &  USB_ENDPOINT_XFERTYPE_MASK)
 		    == USB_ENDPOINT_XFER_BULK) {
@@ -1117,15 +1094,7 @@ int usb_storage_probe(struct usb_device *dev, unsigned int ifnum,struct us_data 
 		  ss->ep_in, ss->ep_out, ss->ep_int);
 
 	/* Do some basic sanity checks, and bail if we find a problem */
-	if (
-/*
- *	Ralink:
- *
- *	Some USB storages return STALL if setting interface. Skip it.
- */
-#ifdef CONFIG_USB_XHCI
-	usb_set_interface(dev, iface->desc.bInterfaceNumber, 0) ||
-#endif
+	if (usb_set_interface(dev, iface->bInterfaceNumber, 0) ||
 	    !ss->ep_in || !ss->ep_out ||
 	    (ss->protocol == US_PR_CBI && ss->ep_int == 0)) {
 		USB_STOR_PRINTF("Problems with device\n");
@@ -1156,18 +1125,10 @@ int usb_storage_probe(struct usb_device *dev, unsigned int ifnum,struct us_data 
 int usb_stor_get_info(struct usb_device *dev,struct us_data *ss,block_dev_desc_t *dev_desc)
 {
 	unsigned char perq,modi;
-	unsigned long cap_buf[2];
+	unsigned long cap[2];
 	unsigned long *capacity,*blksz;
 	ccb *pccb = &usb_ccb;
 
-	unsigned char *usb_stor_buf_ptr = (unsigned char *)KSEG1ADDR(&usb_stor_buf[0]); 
-	unsigned long *cap = (unsigned long *)KSEG1ADDR(&cap_buf[0]);
-
-/*
-*	Ralink
-*   Some usb storages return STALL if resetting. Skip it.
-*/
-#if 0
 	/* for some reasons a couple of devices would not survive this reset */
 	if (
 	    /* Sony USM256E */
@@ -1182,9 +1143,9 @@ int usb_stor_get_info(struct usb_device *dev,struct us_data *ss,block_dev_desc_t
 		USB_STOR_PRINTF("usb_stor_get_info: skipping RESET..\n");
 	else
 		ss->transport_reset(ss);
-#endif
 
-	pccb->pdata = (unsigned char *)usb_stor_buf_ptr;
+	pccb->pdata = usb_stor_buf;
+
 	dev_desc->target = dev->devnum;
 	pccb->lun = dev_desc->lun;
 	USB_STOR_PRINTF(" address %d\n",dev_desc->target);
@@ -1192,22 +1153,21 @@ int usb_stor_get_info(struct usb_device *dev,struct us_data *ss,block_dev_desc_t
 	if(usb_inquiry(pccb,ss))
 		return -1;
 
-	perq = usb_stor_buf_ptr[0];
-	modi = usb_stor_buf_ptr[1];
+	perq = usb_stor_buf[0];
+	modi = usb_stor_buf[1];
 	if((perq & 0x1f) == 0x1f) {
 		return 0; /* skip unknown devices */
 	}
 	if((modi&0x80) == 0x80) {/* drive is removable */
 		dev_desc->removable = 1;
 	}
-
-	memcpy(&dev_desc->vendor[0], &usb_stor_buf_ptr[8], 8);
-	memcpy(&dev_desc->product[0], &usb_stor_buf_ptr[16], 16);
-	memcpy(&dev_desc->revision[0], &usb_stor_buf_ptr[32], 4);
+	memcpy(&dev_desc->vendor[0], &usb_stor_buf[8], 8);
+	memcpy(&dev_desc->product[0], &usb_stor_buf[16], 16);
+	memcpy(&dev_desc->revision[0], &usb_stor_buf[32], 4);
 	dev_desc->vendor[8] = 0;
 	dev_desc->product[16] = 0;
 	dev_desc->revision[4] = 0;
-	USB_STOR_PRINTF("ISO Vers %X, Response Data %X\n",usb_stor_buf_ptr[2],usb_stor_buf_ptr[3]);
+	USB_STOR_PRINTF("ISO Vers %X, Response Data %X\n",usb_stor_buf[2],usb_stor_buf[3]);
 	if(usb_test_unit_ready(pccb,ss)) {
 		printf("Device NOT ready\n   Request Sense returned %02X %02X %02X\n",pccb->sense_buf[2],pccb->sense_buf[12],pccb->sense_buf[13]);
 		if(dev_desc->removable == 1) {
@@ -1217,8 +1177,7 @@ int usb_stor_get_info(struct usb_device *dev,struct us_data *ss,block_dev_desc_t
 		else
 			return 0;
 	}
-
-	pccb->pdata = (unsigned char *)cap;
+	pccb->pdata = (unsigned char *)&cap[0];
 	memset(pccb->pdata,0,8);
 	if(usb_read_capacity(pccb,ss) != 0) {
 		printf("READ_CAP ERROR\n");

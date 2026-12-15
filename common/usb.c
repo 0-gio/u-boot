@@ -48,11 +48,6 @@
 #include <command.h>
 #include <asm/processor.h>
 #include <linux/ctype.h>
-#include <asm/addrspace.h>
-#include <asm/byteorder.h>
-
-#define DD printf("### %s %d\n", __FUNCTION__, __LINE__);
-//#define DD
 
 #if (CONFIG_COMMANDS & CFG_CMD_USB)
 
@@ -61,7 +56,7 @@
 #include <405gp_pci.h>
 #endif
 
-//#define USB_DEBUG
+#undef USB_DEBUG
 
 #ifdef	USB_DEBUG
 #define	USB_PRINTF(fmt,args...)	printf (fmt ,##args)
@@ -102,58 +97,25 @@ void __inline__ wait_ms(unsigned long ms)
 int usb_init(void)
 {
 	int result;
-	void *ctrl;
-	int i, start_index = 0;
-        struct usb_device *dev;
 
 	running=0;
 	dev_index=0;
 	asynch_allowed=1;
 	usb_hub_reset();
-
-        /* first make all devices unknown */
-        for (i = 0; i < USB_MAX_DEVICE; i++) {
-                memset(&usb_dev[i], 0, sizeof(struct usb_device));
-                usb_dev[i].devnum = -1;
-        }
-
-        /* init low_level USB */
-#define	CONFIG_USB_MAX_CONTROLLER_COUNT 1
-        for (i = 0; i < CONFIG_USB_MAX_CONTROLLER_COUNT; i++) {
-                /* init low_level USB */
-                printf("USB%d:   ", i);
-                if (usb_lowlevel_init(i, USB_INIT_HOST, &ctrl)) {
-                        puts("lowlevel init failed\n");
-                        continue;
-                }
-                /*
-                 * lowlevel init is OK, now scan the bus for devices
-                 * i.e. search HUBs and configure them
-                 */
-                start_index = dev_index;
-                printf("scanning bus %d for devices... ", i);
-                dev = usb_alloc_new_device(ctrl);
-                /*
-                 * device 0 is always present
-                 * (root hub, so let it analyze)
-                 */
-                if (dev)
-                        usb_new_device(dev);
-
-                if (start_index == dev_index)
-                        puts("No USB Device found\n");
-                else
-                        printf("%d USB Device(s) found\n",
-                                dev_index - start_index);
-
-		running = 1;
-        }
-
-        USB_PRINTF("scan end\n");
-        if (!running) {
-                puts("USB error: all controllers failed lowlevel init\n");
-                return -1;
-        }
+	/* init low_level USB */
+	printf("USB:   ");
+	result = usb_lowlevel_init();
+	/* if lowlevel init is OK, scan the bus for devices i.e. search HUBs and configure them */
+	if(result==0) {
+		printf("scanning bus for devices... ");
+		running=1;
+		usb_scan_devices();
+		return 0;
+	}
+	else {
+		printf("Error, couldn't init Lowlevel part\n");
+		return -1;
+	}
 }
 
 /******************************************************************************
@@ -163,17 +125,16 @@ int usb_stop(void)
 {
 	asynch_allowed=1;
 	usb_hub_reset();
-	return usb_lowlevel_stop(0);
+	return usb_lowlevel_stop();
 }
 
 /*
  * disables the asynch behaviour of the control message. This is used for data
  * transfers that uses the exclusiv access to the control and bulk messages.
  */
-int usb_disable_asynch(int disable)
+void usb_disable_asynch(int disable)
 {
 	asynch_allowed=!disable;
-	return 0;
 }
 
 
@@ -214,13 +175,12 @@ int usb_control_msg(struct usb_device *dev, unsigned int pipe,
 	setup_packet.value = swap_16(value);
 	setup_packet.index = swap_16(index);
 	setup_packet.length = swap_16(size);
-	USB_PRINTF("usb_control_msg: request: 0x%X, requesttype: 0x%X\nvalue 0x%X index 0x%X length 0x%X\n",
+ 	USB_PRINTF("usb_control_msg: request: 0x%X, requesttype: 0x%X\nvalue 0x%X index 0x%X length 0x%X\n",
 		request,requesttype,value,index,size);
-	wait_ms(10);
 	dev->status=USB_ST_NOT_PROC; /*not yet processed */
 
 	submit_control_msg(dev,pipe,data,size,&setup_packet);
-	if(timeout == 0) {
+	if(timeout==0) {
 		return (int)size;
 	}
 	while(timeout--) {
@@ -284,8 +244,8 @@ int usb_set_maxpacket(struct usb_device *dev)
 	int i,ii,b;
 	struct usb_endpoint_descriptor *ep;
 
-	for(i=0; i<dev->config.desc.bNumInterfaces;i++) {
-		for(ii=0; ii<dev->config.if_desc[i].desc.bNumEndpoints; ii++) {
+	for(i=0; i<dev->config.bNumInterfaces;i++) {
+		for(ii=0; ii<dev->config.if_desc[i].bNumEndpoints; ii++) {
 			ep=&dev->config.if_desc[i].ep_desc[ii];
 			b=ep->bEndpointAddress & USB_ENDPOINT_NUMBER_MASK;
 
@@ -331,13 +291,13 @@ int usb_parse_config(struct usb_device *dev, unsigned char *buffer, int cfgno)
 		return -1;
 	}
 	memcpy(&dev->config,buffer,buffer[0]);
-	dev->config.desc.wTotalLength=swap_16(dev->config.desc.wTotalLength);
+	dev->config.wTotalLength=swap_16(dev->config.wTotalLength);
 	dev->config.no_of_if=0;
 
-	index=dev->config.desc.bLength;
+	index=dev->config.bLength;
 	/* Ok the first entry must be a configuration entry, now process the others */
 	head=(struct usb_descriptor_header *)&buffer[index];
-	while(index+1 < dev->config.desc.wTotalLength) {
+	while(index+1 < dev->config.wTotalLength) {
 		switch(head->bDescriptorType) {
 			case USB_DT_INTERFACE:
 				ifno=dev->config.no_of_if;
@@ -423,28 +383,29 @@ int usb_get_descriptor(struct usb_device *dev, unsigned char type, unsigned char
 int usb_get_configuration_no(struct usb_device *dev,unsigned char *buffer,int cfgno)
 {
  	int result;
-	unsigned int length;
+	unsigned int tmp;
 	struct usb_config_descriptor *config;
 
-	config = (struct usb_config_descriptor *)&buffer[0];
-	result = usb_get_descriptor(dev, USB_DT_CONFIG, cfgno, buffer, 9);
-	if (result < 9) {
+
+	config=(struct usb_config_descriptor *)&buffer[0];
+	result = usb_get_descriptor(dev, USB_DT_CONFIG, cfgno, buffer, 8);
+	if (result < 8) {
 		if (result < 0)
 			printf("unable to get descriptor, error %lX\n",dev->status);
 		else
 			printf("config descriptor too short (expected %i, got %i)\n",8,result);
 		return -1;
 	}
-	length = le16_to_cpu(config->wTotalLength);
+	tmp=swap_16(config->wTotalLength);
 
 	if (tmp > USB_BUFSIZ) {
 		USB_PRINTF("usb_get_configuration_no: failed to get descriptor - too long: %d\n",
 			tmp);
 		return -1;
 	}
-	result = usb_get_descriptor(dev, USB_DT_CONFIG, cfgno, buffer, length);
-	USB_PRINTF("get_conf_no %d Result %d, wLength %d\n", cfgno, result, length);
-	config->wTotalLength = length; /* validated, with CPU byte order */
+
+	result = usb_get_descriptor(dev, USB_DT_CONFIG, cfgno, buffer, tmp);
+	USB_PRINTF("get_conf_no %d Result %d, wLength %d\n",cfgno,result,tmp);
 	return result;
 }
 
@@ -469,11 +430,11 @@ int usb_set_address(struct usb_device *dev)
  */
 int usb_set_interface(struct usb_device *dev, int interface, int alternate)
 {
-	struct usb_interface *if_face = NULL;
+	struct usb_interface_descriptor *if_face = NULL;
 	int ret, i;
 
-	for (i = 0; i < dev->config.desc.bNumInterfaces; i++) {
-		if (dev->config.if_desc[i].desc.bInterfaceNumber == interface) {
+	for (i = 0; i < dev->config.bNumInterfaces; i++) {
+		if (dev->config.if_desc[i].bInterfaceNumber == interface) {
 			if_face = &dev->config.if_desc[i];
 			break;
 		}
@@ -482,16 +443,6 @@ int usb_set_interface(struct usb_device *dev, int interface, int alternate)
 		printf("selecting invalid interface %d", interface);
 		return -1;
 	}
-
-	/*
-	* We should return now for devices with only one alternate setting.
-	* According to 9.4.10 of the Universal Serial Bus Specification
-	* Revision 2.0 such devices can return with a STALL. This results in
-	* some USB sticks timeouting during initialization and then being
-	* unusable in U-Boot.
-	*/
-	if (if_face->num_altsetting == 1)
-		return 0;
 
 	if ((ret = usb_control_msg(dev, usb_sndctrlpipe(dev, 0),
 	    USB_REQ_SET_INTERFACE, USB_RECIP_INTERFACE, alternate,
@@ -711,25 +662,23 @@ struct usb_device * usb_get_dev_index(int index)
 /* returns a pointer of a new device structure or NULL, if
  * no device struct is available
  */
-
-struct usb_device *usb_alloc_new_device(void *controller)
+struct usb_device * usb_alloc_new_device(void)
 {
-        int i;
-        USB_PRINTF("New Device %d\n", dev_index);
-        if (dev_index == USB_MAX_DEVICE) {
-                printf("ERROR, too many USB Devices, max=%d\n", USB_MAX_DEVICE);
-                return NULL;
-        }
-        /* default Address is 0, real addresses start with 1 */
-        usb_dev[dev_index].devnum = dev_index + 1;
-        usb_dev[dev_index].maxchild = 0;
-        for (i = 0; i < USB_MAXCHILDREN; i++)
-                usb_dev[dev_index].children[i] = NULL;
-        usb_dev[dev_index].parent = NULL;
-        usb_dev[dev_index].controller = controller;
-        dev_index++;
-        return &usb_dev[dev_index - 1];
+	int i;
+	USB_PRINTF("New Device %d\n",dev_index);
+	if(dev_index==USB_MAX_DEVICE) {
+		printf("ERROR, too many USB Devices, max=%d\n",USB_MAX_DEVICE);
+		return NULL;
+	}
+	usb_dev[dev_index].devnum=dev_index+1; /* default Address is 0, real addresses start with 1 */
+	usb_dev[dev_index].maxchild=0;
+	for(i=0;i<USB_MAXCHILDREN;i++)
+		usb_dev[dev_index].children[i]=NULL;
+	usb_dev[dev_index].parent=NULL;
+	dev_index++;
+	return &usb_dev[dev_index-1];
 }
+
 
 /*
  * By the time we get here, the device has gotten a new device ID
@@ -742,52 +691,25 @@ int usb_new_device(struct usb_device *dev)
 {
 	int addr, err;
 	int tmp;
-	ALLOC_CACHE_ALIGN_BUFFER(unsigned char, tmpbuf_buf, USB_BUFSIZ);
-	unsigned char *tmpbuf = KSEG1ADDR(tmpbuf_buf);
+	unsigned char tmpbuf[USB_BUFSIZ];
 
-	/*
-	 * Allocate usb 3.0 device context.
-	 * USB 3.0 (xHCI) protocol tries to allocate device slot
-	 * and related data structures first. This call does that.
-	 * Refer to sec 4.3.2 in xHCI spec rev1.0
-	 */
-#ifdef CONFIG_USB_XHCI
-	if (usb_alloc_device(dev)) {
-		printf("Cannot allocate device context to get SLOT_ID\n");
-		return -1;
-	}
-#endif
+	dev->descriptor.bMaxPacketSize0 = 8;  /* Start off at 8 bytes  */
+	dev->maxpacketsize = 0;		/* Default to 8 byte max packet size */
+	dev->epmaxpacketin [0] = 8;
+	dev->epmaxpacketout[0] = 8;
 
 	/* We still haven't set the Address yet */
 	addr = dev->devnum;
 	dev->devnum = 0;
 
-#ifdef CONFIG_LEGACY_USB_INIT_SEQ
-	/* this is the old and known way of initializing devices, it is
-	 * different than what Windows and Linux are doing. Windows and Linux
-	 * both retrieve 64 bytes while reading the device descriptor
-	 * Several USB stick devices report ERR: CTL_TIMEOUT, caused by an
-	 * invalid header while reading 8 bytes as device descriptor. */
-	dev->descriptor.bMaxPacketSize0 = 8;	    /* Start off at 8 bytes  */
-	dev->maxpacketsize = PACKET_SIZE_8;
-	dev->epmaxpacketin[0] = 8;
-	dev->epmaxpacketout[0] = 8;
-
-	err = usb_get_descriptor(dev, USB_DT_DEVICE, 0, tmpbuf, 8);
-	if (err < 8) {
-		printf("\n      USB device not responding, " \
-		       "giving up (status=%lX)\n", dev->status);
-		return 1;
-	}
-	memcpy(&dev->descriptor, tmpbuf, 8);
-#else
-	/* This is a Windows scheme of initialization sequence, with double
-	 * reset of the device (Linux uses the same sequence)
-	 * Some equipment is said to work only with such init sequence; this
-	 * patch is based on the work by Alan Stern:
-	 * http://sourceforge.net/mailarchive/forum.php?
-	 * thread_id=5729457&forum_id=5398
-	 */	
+#undef NEW_INIT_SEQ
+#ifdef NEW_INIT_SEQ
+	/* this is a Windows scheme of initialization sequence, with double
+	 * reset of the device. Some equipment is said to work only with such
+	 * init sequence; this patch is based on the work by Alan Stern:
+	 * http://sourceforge.net/mailarchive/forum.php?thread_id=5729457&forum_id=5398
+	 */
+	int j;
 	struct usb_device_descriptor *desc;
 	int port = -1;
 	struct usb_device *parent = dev->parent;
@@ -796,41 +718,22 @@ int usb_new_device(struct usb_device *dev)
 	/* send 64-byte GET-DEVICE-DESCRIPTOR request.  Since the descriptor is
 	 * only 18 bytes long, this will terminate with a short packet.  But if
 	 * the maxpacket size is 8 or 16 the device may be waiting to transmit
-	 * some more, or keeps on retransmitting the 8 byte header. */
+	 * some more. */
 
 	desc = (struct usb_device_descriptor *)tmpbuf;
-	dev->descriptor.bMaxPacketSize0 = 64;	    /* Start off at 64 bytes  */
-	/* Default to 64 byte max packet size */
-	dev->maxpacketsize = PACKET_SIZE_64;
-	dev->epmaxpacketin[0] = 64;
-	dev->epmaxpacketout[0] = 64;
-
-	/*
-	 * XHCI needs to issue a Address device command to setup
-	 * proper device context structures, before it can interact
-	 * with the device. So a get_descriptor will fail before any
-	 * of that is done for XHCI unlike EHCI.
-	 */
-#ifndef CONFIG_USB_XHCI
-	err = usb_get_descriptor(dev, USB_DT_DEVICE, 0, desc, 64);
-	if (err < 0) {
-		USB_PRINTF("usb_new_device: usb_get_descriptor() failed\n");
-		return 1;
-	}	
-	
-	
+	desc->bMaxPacketSize0 = 0;
+	for (j = 0; j < 3; ++j) {
+		err = usb_get_descriptor(dev, USB_DT_DEVICE, 0, desc, 64);
+		if (err < 0) {
+			USB_PRINTF("usb_new_device: 64 byte descr\n");
+			break;
+		}
+	}
 	dev->descriptor.bMaxPacketSize0 = desc->bMaxPacketSize0;
-
-	/*
-	 * Fetch the device class, driver can use this info
-	 * to differentiate between HUB and DEVICE.
-	 */
-	dev->descriptor.bDeviceClass = desc->bDeviceClass;
-#endif
 
 	/* find the port number we're at */
 	if (parent) {
-		int j;
+
 		for (j = 0; j < parent->maxchild; j++) {
 			if (parent->children[j] == dev) {
 				port = j;
@@ -849,23 +752,22 @@ int usb_new_device(struct usb_device *dev)
 			return 1;
 		}
 	}
+#else
+	/* and this is the old and known way of initializing devices */
+	err = usb_get_descriptor(dev, USB_DT_DEVICE, 0, &dev->descriptor, 8);
+	if (err < 8) {
+		printf("\n      USB device not responding, giving up (status=%lX)\n",dev->status);
+		return 1;
+	}
 #endif
 
 	dev->epmaxpacketin [0] = dev->descriptor.bMaxPacketSize0;
 	dev->epmaxpacketout[0] = dev->descriptor.bMaxPacketSize0;
 	switch (dev->descriptor.bMaxPacketSize0) {
-	case 8:
-		dev->maxpacketsize  = PACKET_SIZE_8;
-		break;
-	case 16:
-		dev->maxpacketsize = PACKET_SIZE_16;
-		break;
-	case 32:
-		dev->maxpacketsize = PACKET_SIZE_32;
-		break;
-	case 64:
-		dev->maxpacketsize = PACKET_SIZE_64;
-		break;
+		case 8: dev->maxpacketsize = 0; break;
+		case 16: dev->maxpacketsize = 1; break;
+		case 32: dev->maxpacketsize = 2; break;
+		case 64: dev->maxpacketsize = 3; break;
 	}
 	dev->devnum = addr;
 
@@ -876,11 +778,11 @@ int usb_new_device(struct usb_device *dev)
 		return 1;
 	}
 
-	mdelay(10);	/* Let the SET_ADDRESS settle */
+	wait_ms(10);	/* Let the SET_ADDRESS settle */
 
 	tmp = sizeof(dev->descriptor);
 
-	err = usb_get_descriptor(dev, USB_DT_DEVICE, 0,  tmpbuf, sizeof(dev->descriptor));
+	err = usb_get_descriptor(dev, USB_DT_DEVICE, 0, &dev->descriptor, sizeof(dev->descriptor));
 	if (err < tmp) {
 		if (err < 0)
 			printf("unable to get device descriptor (error=%d)\n",err);
@@ -888,27 +790,18 @@ int usb_new_device(struct usb_device *dev)
 			printf("USB device descriptor short read (expected %i, got %i)\n",tmp,err);
 		return 1;
 	}
-
-	memcpy(&dev->descriptor, tmpbuf, sizeof(dev->descriptor));
 	/* correct le values */
-	le16_to_cpus(&dev->descriptor.bcdUSB);
-	le16_to_cpus(&dev->descriptor.idVendor);
-	le16_to_cpus(&dev->descriptor.idProduct);
-	le16_to_cpus(&dev->descriptor.bcdDevice);
+	dev->descriptor.bcdUSB=swap_16(dev->descriptor.bcdUSB);
+	dev->descriptor.idVendor=swap_16(dev->descriptor.idVendor);
+	dev->descriptor.idProduct=swap_16(dev->descriptor.idProduct);
+	dev->descriptor.bcdDevice=swap_16(dev->descriptor.bcdDevice);
 	/* only support for one config for now */
-	err = usb_get_configuration_no(dev, tmpbuf, 0);
-	if (err < 0) {
-		printf("usb_new_device: Cannot read configuration, " \
-		       "skipping device %04x:%04x\n",
-		       dev->descriptor.idVendor, dev->descriptor.idProduct);
-		return -1;
-	}
-	usb_parse_config(dev, tmpbuf, 0);
+	usb_get_configuration_no(dev,&tmpbuf[0],0);
+	usb_parse_config(dev,&tmpbuf[0],0);
 	usb_set_maxpacket(dev);
 	/* we set the default configuration here */
-	if (usb_set_configuration(dev, dev->config.desc.bConfigurationValue)) {
-		printf("failed to set default configuration " \
-			"len %d, status %lX\n", dev->act_len, dev->status);
+	if (usb_set_configuration(dev, dev->config.bConfigurationValue)) {
+		printf("failed to set default configuration len %d, status %lX\n",dev->act_len,dev->status);
 		return -1;
 	}
 	USB_PRINTF("new device strings: Mfr=%d, Product=%d, SerialNumber=%d\n",
@@ -1063,14 +956,16 @@ static int hub_port_reset(struct usb_device *dev, int port,
 		}
 		portstatus = swap_16(portsts.wPortStatus);
 		portchange = swap_16(portsts.wPortChange);
-		USB_HUB_PRINTF("portstatus %x, change %x, %s\n", portstatus ,portchange, portstatus&(1<<USB_PORT_FEAT_LOWSPEED) ? "Low Speed" : "High Speed");
+		USB_HUB_PRINTF("portstatus %x, change %x, %s\n", portstatus ,portchange,
+			portstatus&(1<<USB_PORT_FEAT_LOWSPEED) ? "Low Speed" : "High Speed");
 		USB_HUB_PRINTF("STAT_C_CONNECTION = %d STAT_CONNECTION = %d  USB_PORT_STAT_ENABLE %d\n",
 			(portchange & USB_PORT_STAT_C_CONNECTION) ? 1 : 0,
 			(portstatus & USB_PORT_STAT_CONNECTION) ? 1 : 0,
 			(portstatus & USB_PORT_STAT_ENABLE) ? 1 : 0);
-		if ((portchange & USB_PORT_STAT_C_CONNECTION) || !(portstatus & USB_PORT_STAT_CONNECTION)){
+		if ((portchange & USB_PORT_STAT_C_CONNECTION) ||
+		    !(portstatus & USB_PORT_STAT_CONNECTION))
 			return -1;
-		}
+
 		if (portstatus & USB_PORT_STAT_ENABLE) {
 
 			break;
@@ -1132,15 +1027,7 @@ void usb_hub_port_connect_change(struct usb_device *dev, int port)
 
 	/* Allocate a new device struct for it */
 	usb=usb_alloc_new_device();
-
-//	usb->speed = (portstatus & USB_PORT_STAT_LOW_SPEED) ? 1 : 0;
-	//For EHCI support
-    if (portstatus & USB_PORT_STAT_HIGH_SPEED)
-        usb->speed = USB_SPEED_HIGH;
-    else if (portstatus & USB_PORT_STAT_LOW_SPEED)
-        usb->speed = USB_SPEED_LOW;
-    else
-        usb->speed = USB_SPEED_FULL;
+	usb->slow = (portstatus & USB_PORT_STAT_LOW_SPEED) ? 1 : 0;
 
 	dev->children[port] = usb;
 	usb->parent=dev;
@@ -1176,7 +1063,7 @@ int usb_hub_configure(struct usb_device *dev)
 	/* silence compiler warning if USB_BUFSIZ is > 256 [= sizeof(char)] */
 	i = descriptor->bLength;
 	if (i > USB_BUFSIZ) {
-		USB_HUB_PRINTF("usb_hub_configure: failed to get hub descriptor - too long: %d\n",
+		USB_HUB_PRINTF("usb_hub_configure: failed to get hub descriptor - too long: %d\N",
 			descriptor->bLength);
 		return -1;
 	}
@@ -1335,20 +1222,6 @@ int usb_hub_probe(struct usb_device *dev, int ifnum)
 	return ret;
 }
 
-
-/*
- * Free the newly created device node.
- * Called in error cases where configuring a newly attached
- * device fails for some reason.
- */
-void usb_free_device(void)
-{
-        dev_index--;
-        USB_PRINTF("Freeing device node: %d\n", dev_index);
-        memset(&usb_dev[dev_index], 0, sizeof(struct usb_device));
-        usb_dev[dev_index].devnum = -1;
-}
-#include "usb_hub.c"
 #endif /* (CONFIG_COMMANDS & CFG_CMD_USB) */
 
 /* EOF */

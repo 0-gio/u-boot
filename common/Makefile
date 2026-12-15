@@ -27,62 +27,62 @@ LIB	= libcommon.a
 
 AOBJS	=
 
-
-ifeq ($(CONFIG_ASUS_PRODUCT),y)
-COBJS   = main.o cmd_bdinfo.o cmd_boot.o cmd_bootm.o  cmd_console.o cmd_tftpServer.o \
-        cmd_mem.o cmd_misc.o cmd_net.o cmd_ledctrl.o \
-        cmd_nvedit.o command.o console.o devices.o dlmalloc.o \
-        env_common.o exports.o lists.o gpio.o  
-
-ifneq ($(CONFIG_SHRINK),y)
-COBJS += cmd_load.o   
-endif   
-ifneq ($(UBOOT_STAGE1),y)
-COBJS  += replace.o
-endif
-else	
-ifeq ($(RALINK_CMDLINE),ON)
-COBJS	= main.o cmd_bdinfo.o cmd_boot.o cmd_bootm.o cmd_console.o \
-	cmd_load.o cmd_misc.o cmd_net.o cmd_mem.o \
-	cmd_nvedit.o command.o console.o devices.o dlmalloc.o \
-	env_common.o exports.o lists.o  
+ifeq ($(COMPRESSED_UBOOT),1)
+COBJS	= main.o circbuf.o \
+	  cmd_boot.o cmd_bootm.o \
+	  cmd_cache.o cmd_console.o \
+	  cmd_date.o cmd_dcr.o cmd_display.o cmd_doc.o \
+	  cmd_eeprom.o \
+	  cmd_flash.o \
+	  cmd_immap.o cmd_itest.o \
+	  cmd_mem.o \
+	  cmd_mii.o cmd_misc.o \
+	  cmd_nand.o cmd_net.o cmd_nvedit.o \
+	  cmd_reginfo.o cmd_spi.o \
+	  command.o console.o devices.o dlmalloc.o docecc.o \
+	  environment.o env_common.o \
+	  env_nowhere.o \
+	  exports.o \
+	  hush.o lcd.o lists.o \
+	  memsize.o miiphybb.o miiphyutil.o \
+	  serial.o crc16.o
 else
-
-COBJS = console.o devices.o dlmalloc.o \
-	env_common.o exports.o lists.o cmd_nvedit.o cmd_bootm.o cmd_net.o
+COBJS	= main.o circbuf.o \
+	  cmd_boot.o cmd_bootm.o \
+	  cmd_cache.o cmd_console.o \
+	  cmd_date.o cmd_dcr.o cmd_display.o cmd_doc.o \
+	  cmd_eeprom.o \
+	  cmd_flash.o \
+	  cmd_immap.o cmd_itest.o \
+	  cmd_mem.o \
+	  cmd_mii.o cmd_misc.o \
+	  cmd_nand.o cmd_net.o cmd_nvedit.o \
+	  cmd_reginfo.o cmd_spi.o \
+	  command.o console.o devices.o dlmalloc.o docecc.o \
+	  environment.o env_common.o \
+	  env_nowhere.o \
+	  exports.o \
+	  hush.o lcd.o lists.o \
+	  memsize.o miiphybb.o miiphyutil.o \
+	  serial.o crc16.o
 endif
 
-
-ifeq ($(RALINK_UPGRADE_BY_SERIAL),ON)
-COBJS += cmd_load.o
-endif
+ifndef BOOT_FROM_NAND
+COBJS	+= flash.o
 endif
 
-ifeq ($(RALINK_USB),ON)
-COBJS += usb.o usb_storage.o cmd_usb.o cmd_fat.o
-endif
-
-ifeq ($(MTK_USB),ON)
-COBJS += usb.o usb_storage.o cmd_usb.o cmd_fat.o
+ifeq ($(VXWORKS_UBOOT),1)
+COBJS	+=  cmd_elf.o
 endif
 
 OBJS	= $(AOBJS) $(COBJS)
 
-ifeq ($(CFG_ENV_IS), IN_FLASH)
-OBJS	+= cmd_flash.o env_flash.o flash.o cmd_mem.o
-endif
-ifeq ($(CFG_ENV_IS), IN_SPI)
-OBJS	+= env_spi.o cmd_mem.o
-endif
-ifeq ($(CFG_ENV_IS), IN_NAND)
-OBJS	+= env_nand.o cmd_mem.o
-endif
-
-ifeq ($(UBI_SUPPORT),y)
-COBJS += cmd_ubi.o cmd_mtdparts.o
-endif
-
 CPPFLAGS += -I..
+
+ifeq ($(DUAL_FIRMWAREIMAGE_SUPPORT),1)
+CFLAGS += -DCONFIG_DUALIMAGE_SUPPORT
+OBJS += cmd_bdr.o
+endif
 
 all:	$(LIB) $(AOBJS)
 

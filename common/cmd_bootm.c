@@ -1,5 +1,5 @@
 /*
- * (C) Copyright 2000-2002
+ * (C) Copyright 2000-2006
  * Wolfgang Denk, DENX Software Engineering, wd@denx.de.
  *
  * See file CREDITS for list of people who contributed to this
@@ -29,27 +29,18 @@
 #include <command.h>
 #include <image.h>
 #include <malloc.h>
-#include <rt_mmap.h>
-#include <nand_api.h>
-
+#include <zlib.h>
+#include <bzlib.h>
+#include <LzmaWrapper.h>
 #include <environment.h>
 #include <asm/byteorder.h>
+#include "recovery.h"
 
-#ifdef CONFIG_GZIP
-#include <zlib.h>
-#endif /* CONFIG_GZIP */
-
-#ifdef CONFIG_BZIP2
-#include <bzlib.h>
+#ifdef CONFIG_OF_FLAT_TREE
+#include <ft_build.h>
 #endif
 
-#ifdef CONFIG_LZMA
-#include <LzmaDecode.h>
-#endif /* CONFIG_LZMA */
-
-#ifdef CONFIG_XZ
-#include <unxz.h>
-#endif /* CONFIG_XZ */
+DECLARE_GLOBAL_DATA_PTR;
 
  /*cmd_boot.c*/
  extern int do_reset (cmd_tbl_t *cmdtp, int flag, int argc, char *argv[]);
@@ -81,10 +72,6 @@
 #include <dataflash.h>
 #endif
 
-#ifdef crc32
-#undef crc32
-#endif
-
 /*
  * Some systems (for example LWMON) have very short watchdog periods;
  * we must make sure to split long operations like memmove() or
@@ -94,16 +81,18 @@
 # define CHUNKSZ (64 * 1024)
 #endif
 
+int  gunzip (void *, int, unsigned char *, unsigned long *);
+
+static void *zalloc(void *, unsigned, unsigned);
+static void zfree(void *, void *, unsigned);
 
 #if (CONFIG_COMMANDS & CFG_CMD_IMI)
-#ifdef RT2880_U_BOOT_CMD_OPEN
 static int image_info (unsigned long addr);
-#endif
 #endif
 
 #if (CONFIG_COMMANDS & CFG_CMD_IMLS)
 #include <flash.h>
-extern flash_info_t flash_info[CFG_MAX_FLASH_BANKS]; /* info for FLASH chips */
+extern flash_info_t flash_info[]; /* info for FLASH chips */
 static int do_imls (cmd_tbl_t *cmdtp, int flag, int argc, char *argv[]);
 #endif
 
@@ -112,9 +101,6 @@ static void print_type (image_header_t *hdr);
 #ifdef __I386__
 image_header_t *fake_header(image_header_t *hdr, void *ptr, int size);
 #endif
-
-#define IH_TYPE_STANDALONE_SUPPORT
-#define CONFIG_NONE
 
 /*
  *  Continue booting an OS image; caller already has:
@@ -142,12 +128,8 @@ extern boot_os_Fcn do_bootm_linux;
 #ifdef CONFIG_SILENT_CONSOLE
 static void fixup_silent_linux (void);
 #endif
-#ifdef CONFIG_NETBSD
 static boot_os_Fcn do_bootm_netbsd;
-#endif
-#ifdef CONFIG_RTEMS
 static boot_os_Fcn do_bootm_rtems;
-#endif
 #if (CONFIG_COMMANDS & CFG_CMD_ELF)
 static boot_os_Fcn do_bootm_vxworks;
 static boot_os_Fcn do_bootm_qnxelf;
@@ -162,114 +144,52 @@ static boot_os_Fcn do_bootm_lynxkdi;
 extern void lynxkdi_boot( image_header_t * );
 #endif
 
-extern int gunzip(void *dst, int dstlen, unsigned char *src, unsigned long *lenp);
+#ifndef CFG_BOOTM_LEN
+#define CFG_BOOTM_LEN	0x800000	/* use 8MByte as default max gunzip size */
+#endif
 
 image_header_t header;
-ulong load_addr = 0x80200000;	/* Default Load Address */
-ulong lastAddr;
-ulong lastData;
-ulong lastLen;
 
-static inline void mips_cache_set(u32 v)
-{
-	asm volatile ("mtc0 %0, $16" : : "r" (v));
-}
-
-static char* get_addr_name(ulong addr)
-{
-	static char name[128] = "image";
-
-#if defined(UBOOT_STAGE1)
-	extern struct stage2_loc g_s2_loc;
-	int i;
-	struct stage2_desc *desc;
-
-	for (i = 0, desc = &g_s2_loc.desc[0]; i < g_s2_loc.count; ++i, ++desc) {
-		if ((unsigned char*)addr != desc->code)
-			continue;
-
-		strcpy(name, desc->name);
-		name[sizeof(name)-1] = '\0';
-		break;
-	}
-#else
-	if (addr == CFG_KERN_ADDR)
-		strcpy(name, "1st firmware");
-#if defined(DUAL_TRX)
-	else if (addr == CFG_KERN2_ADDR)
-		strcpy(name, "2nd firmware");
-#endif
+ulong load_addr = CFG_LOAD_ADDR;		/* Default Load Address */
+#ifdef FIRMWARE_RECOVERY
+ushort fw_recovery = 0;
 #endif
 
-	return name;
-}
-
-
-/* Check firmware image at load_addr or argv[1].
- * @return:
- * 	> 0:	firmware good. length of firmware.
- * 	= 0:	not defined.
- * 	< 0:	invalid firmware.
- */
-int verify_kernel_image (int argc, char *argv[], ulong *pAddr, ulong *pData, ulong *pLen)
+//#define CONFIG_LZMA 1 without LZMA support, commented by tiger 20091123
+#if 0	/* changed by lqm, 18Jan08 we use tp-tag */
+int do_bootm (cmd_tbl_t *cmdtp, int flag, int argc, char *argv[])
 {
+	ulong	iflag;
 	ulong	addr;
-	ulong	data, len = 0, checksum;
-	int	verify;
-	char	*s;
+	ulong	data, len, checksum;
+	ulong  *len_ptr;
+	uint	unc_len = CFG_BOOTM_LEN;
+	int	i, verify;
+	char	*name, *s;
+	int	(*appl)(int, char *[]);
 	image_header_t *hdr = &header;
-
-
-	//mips_cache_set(3);
 
 	s = getenv ("verify");
 	verify = (s && (*s == 'n')) ? 0 : 1;
-    
+
 	if (argc < 2) {
 		addr = load_addr;
 	} else {
 		addr = simple_strtoul(argv[1], NULL, 16);
 	}
 
-	if(addr == lastAddr && ntohl(hdr->ih_magic) == IH_MAGIC) {
-		len  = ntohl(hdr->ih_size);
-		goto skip;
-	}
-	
 	SHOW_BOOT_PROGRESS (1);
-	printf ("## Checking %s at %08lx ...\n", get_addr_name(addr), addr);
-
-#ifdef DUAL_IMAGE_SUPPORT
-	if (strcmp(getenv("Image1Stable"), "1") != 0) {
-		int i;
-
-		s = getenv("Image1Try");
-		if (s == NULL)
-			setenv("Image1Try", "1");
-		else {
-			char buf[32];
-	
-			i = (int)simple_strtoul(s, NULL, 10);
-			sprintf(buf, "%d", ++i);
-			setenv("Image1Try", buf);
-		}
-		saveenv();
-	}
-#endif
+	printf ("## Booting image at %08lx ...\n", addr);
 
 	/* Copy header so we can blank CRC field for re-calculation */
 #ifdef CONFIG_HAS_DATAFLASH
 	if (addr_dataflash(addr)){
 		read_dataflash(addr, sizeof(image_header_t), (char *)&header);
-	}
+	} else
 #endif
-	do{
-#if defined(CFG_ENV_IS_IN_NAND) || defined(CFG_ENV_IS_IN_SPI)
-	if (addr >= CFG_FLASH_BASE)
-		ra_flash_read((uchar*) &header, addr, sizeof(image_header_t));
-	else
-#endif
+	{
 		memmove (&header, (char *)addr, sizeof(image_header_t));
+	}
 
 	if (ntohl(hdr->ih_magic) != IH_MAGIC) {
 #ifdef __I386__	/* correct image format not implemented yet - fake it */
@@ -281,46 +201,13 @@ int verify_kernel_image (int argc, char *argv[], ulong *pAddr, ulong *pData, ulo
 			 */
 			verify = 0;
 		} else
-#else
-		unsigned char raw[] = {/*0*/ 0xFF, 0x00, 0x00, 0x10, /*4*/ 0x00, 0x00, 0x00, 0x00, /*8*/ 0xFD, 0x00, 0x00, 0x10, /*C*/ 0x00, 0x00, 0x00, 0x00};
-		if (memcmp((void*)hdr, raw, sizeof(raw)) == 0) {
-			printf ("## Try with fake header ##\n");
-			memset(hdr, 0, sizeof(*hdr));
-			hdr->ih_magic = htonl(IH_MAGIC);
-			hdr->ih_size  = htonl(CFG_BOOTLOADER_SIZE);
-			hdr->ih_load  = htonl(addr);
-			hdr->ih_ep    = htonl(addr);
-			hdr->ih_os    = IH_OS_LINUX;
-			hdr->ih_arch  = IH_CPU_MIPS;
-			hdr->ih_comp  = IH_COMP_NONE;
-			hdr->ih_type  = IH_TYPE_STANDALONE;
-			strcpy(hdr->u.ih_name, "Fake Header");
-			lastAddr = addr;
-			lastData = addr;
-			lastLen  = CFG_BOOTLOADER_SIZE;
-			goto skip;
-		} else
 #endif	/* __I386__ */
 	    {
-		printf ("Bad Magic Number,%08X \n",ntohl(hdr->ih_magic));
-#if defined (CFG_ENV_IS_IN_NAND)
-			addr += CFG_BLOCKSIZE;
-			if ((addr-CFG_FLASH_BASE) < 0x2000000) /* Suppose minimum NAND flash size 32MB */
-			{	
-				printf("Search header in next block address %x\n",addr-CFG_FLASH_BASE); 
-				continue;
-			}
-			else
-#endif				
-			{	
-
+		puts ("Bad Magic Number\n");
 		SHOW_BOOT_PROGRESS (-1);
-		return -1;
+		return 1;
 	    }
 	}
-	}
-	break;
-	}while (1);	
 	SHOW_BOOT_PROGRESS (2);
 
 	data = (ulong)&header;
@@ -329,106 +216,39 @@ int verify_kernel_image (int argc, char *argv[], ulong *pAddr, ulong *pData, ulo
 	checksum = ntohl(hdr->ih_hcrc);
 	hdr->ih_hcrc = 0;
 
-	if (crc32 (0, (char *)data, len) != checksum) {
+	if (crc32 (0, (uchar *)data, len) != checksum) {
 		puts ("Bad Header Checksum\n");
 		SHOW_BOOT_PROGRESS (-2);
-		return -2;
+		return 1;
 	}
 	SHOW_BOOT_PROGRESS (3);
 
+#ifdef CONFIG_HAS_DATAFLASH
+	if (addr_dataflash(addr)){
+		len  = ntohl(hdr->ih_size) + sizeof(image_header_t);
+		read_dataflash(addr, len, (char *)CFG_LOAD_ADDR);
+		addr = CFG_LOAD_ADDR;
+	}
+#endif
+
 	/* for multi-file images we need the data part, too */
-	print_image_hdr ((image_header_t *)hdr);
+	print_image_hdr ((image_header_t *)addr);
 
 	data = addr + sizeof(image_header_t);
 	len  = ntohl(hdr->ih_size);
 
-#ifdef CONFIG_HAS_DATAFLASH
-	if (addr_dataflash(addr)){
-		read_dataflash(data, len, (char *)CFG_LOAD_ADDR);
-		data = CFG_LOAD_ADDR;
-	}
-#endif
-
-#if defined(CFG_ENV_IS_IN_NAND) || defined(CFG_ENV_IS_IN_SPI)
-	if (addr >= CFG_FLASH_BASE) {
-		ulong load_addr = CFG_LOAD_ADDR;
-		ra_flash_read((uchar*) load_addr, data, len);
-		data = load_addr;
-	}
-#endif
-
 	if (verify) {
-		puts ("   Verifying Checksum ... ");
-		if (crc32 (0, (char *)data, len) != ntohl(hdr->ih_dcrc)) {
+		printf("   Verifying Checksum at 0x%p ...", data);
+		if (crc32 (0, (uchar *)data, len) != ntohl(hdr->ih_dcrc)) {
 			printf ("Bad Data CRC\n");
 			SHOW_BOOT_PROGRESS (-3);
-			return -3;
+			return 1;
 		}
 		puts ("OK\n");
 	}
 	SHOW_BOOT_PROGRESS (4);
-#if defined(ASUS_RPAC56) || defined(ASUS_RPAC87)
-	led_all_off(); // for booting blink
-#endif
-
-	lastAddr = addr;
-	lastData = data;
-	lastLen  = len;
-
-skip:
-	if(pAddr != NULL) *pAddr = lastAddr;
-	if(pData != NULL) *pData = lastData;
-	if(pLen  != NULL) *pLen  = lastLen;
-
-	return (int)(sizeof(image_header_t) + len);
-}
-
-int do_bootm (cmd_tbl_t *cmdtp, int flag, int argc, char *argv[])
-{
-	ulong	addr;
-	ulong	data, len;
-	ulong  *len_ptr;
-	uint	unc_len = 0x800000;
-	int	i, verify;
-	char	*name, *s;
-	int	(*appl)(int, char *[]);
-	image_header_t *hdr = &header;
-
-	if ((i = verify_kernel_image(argc, argv, &addr, &data, &len)) <= 0)
-		return 1;
-
-	s = getenv ("verify");
-	verify = (s && (*s == 'n')) ? 0 : 1;
 
 	len_ptr = (ulong *)data;
-
-#ifdef DUAL_IMAGE_SUPPORT
-	if (strcmp(getenv("Image1Stable"), "1") != 0) {
-		s = getenv("Image1Try");
-		if (s == NULL)
-			setenv("Image1Try", "1");
-		else {
-			char buf[32];
-	
-			i = (int)simple_strtoul(s, NULL, 10);
-			sprintf(buf, "%d", ++i);
-			setenv("Image1Try", buf);
-		}
-		saveenv();
-	}
-#endif
-
-   /* YJ, 5/16/2006 */
-   if (addr == 0x8A200000)
-	   ((void(*) (void)) (0x8A200000U))();	
-   else if(addr == 0x80200000)
-	   ((void(*) (void)) (0x80200000U))();	
-   else if(addr == 0x8A300000)
-	   ((void(*) (void)) (0x8A300000U))();	
-   else if(addr == 0x88001000)
-	   ((void(*) (void)) (0x88001000U))();	
-   else if(addr == 0x8B800000)
-	   ((void(*) (void)) (0x8B800000U))();	
 
 #if defined(__PPC__)
 	if (hdr->ih_arch != IH_CPU_PPC)
@@ -446,6 +266,8 @@ int do_bootm (cmd_tbl_t *cmdtp, int flag, int argc, char *argv[])
 	if (hdr->ih_arch != IH_CPU_MICROBLAZE)
 #elif defined(__nios2__)
 	if (hdr->ih_arch != IH_CPU_NIOS2)
+#elif defined(__blackfin__)
+	if (hdr->ih_arch != IH_CPU_BLACKFIN)
 #else
 # error Unknown CPU type
 #endif
@@ -457,19 +279,16 @@ int do_bootm (cmd_tbl_t *cmdtp, int flag, int argc, char *argv[])
 	SHOW_BOOT_PROGRESS (5);
 
 	switch (hdr->ih_type) {
-#ifdef IH_TYPE_STANDALONE_SUPPORT
 	case IH_TYPE_STANDALONE:
 		name = "Standalone Application";
 		/* A second argument overwrites the load address */
 		if (argc > 2) {
-			hdr->ih_load = simple_strtoul(argv[2], NULL, 16);
+			hdr->ih_load = htonl(simple_strtoul(argv[2], NULL, 16));
 		}
 		break;
-#endif
 	case IH_TYPE_KERNEL:
 		name = "Kernel Image";
 		break;
-#ifdef IH_TYPE_MULTI_SUPPORT
 	case IH_TYPE_MULTI:
 		name = "Multi-File Image";
 		len  = ntohl(len_ptr[0]);
@@ -478,7 +297,6 @@ int do_bootm (cmd_tbl_t *cmdtp, int flag, int argc, char *argv[])
 		for (i=1; len_ptr[i]; ++i)
 			data += 4;
 		break;
-#endif // IH_TYPE_MULTI_SUPPORT //
 	default: printf ("Wrong Image Type for %s command\n", cmdtp->name);
 		SHOW_BOOT_PROGRESS (-5);
 		return 1;
@@ -491,7 +309,7 @@ int do_bootm (cmd_tbl_t *cmdtp, int flag, int argc, char *argv[])
 	 * recover from any failures any more...
 	 */
 
-	//iflag = disable_interrupts();
+	iflag = disable_interrupts();
 
 #ifdef CONFIG_AMIGAONEG3SE
 	/*
@@ -504,8 +322,18 @@ int do_bootm (cmd_tbl_t *cmdtp, int flag, int argc, char *argv[])
 	dcache_disable();
 #endif
 
+#if defined(CONFIG_AR7100) || defined(CONFIG_AR7240) || defined(CONFIG_ATHEROS)
+	/*
+	 * Flush everything, restore caches for linux
+	 */
+	mips_cache_flush();
+	mips_icache_flush_ix();
+
+	/* XXX - this causes problems when booting from flash */
+	/* dcache_disable(); */
+#endif
+
 	switch (hdr->ih_comp) {
-#ifdef CONFIG_NONE
 	case IH_COMP_NONE:
 		if(ntohl(hdr->ih_load) == addr) {
 			printf ("   XIP %s ... ", name);
@@ -526,14 +354,11 @@ int do_bootm (cmd_tbl_t *cmdtp, int flag, int argc, char *argv[])
 				l -= tail;
 			}
 #else	/* !(CONFIG_HW_WATCHDOG || CONFIG_WATCHDOG) */
-			printf ("   Loading %s from %p to %p ... ", name, (uchar *)data, (void *) ntohl(hdr->ih_load));
 			memmove ((void *) ntohl(hdr->ih_load), (uchar *)data, len);
 #endif	/* CONFIG_HW_WATCHDOG || CONFIG_WATCHDOG */
 		}
 		break;
-#endif
-#if !defined(SHRINK_UBOOT)		
-#ifdef CONFIG_GZIP
+#ifndef COMPRESSED_UBOOT
 	case IH_COMP_GZIP:
 		printf ("   Uncompressing %s ... ", name);
 		if (gunzip ((void *)ntohl(hdr->ih_load), unc_len,
@@ -543,7 +368,6 @@ int do_bootm (cmd_tbl_t *cmdtp, int flag, int argc, char *argv[])
 			do_reset (cmdtp, flag, argc, argv);
 		}
 		break;
-#endif
 #ifdef CONFIG_BZIP2
 	case IH_COMP_BZIP2:
 		printf ("   Uncompressing %s ... ", name);
@@ -563,95 +387,53 @@ int do_bootm (cmd_tbl_t *cmdtp, int flag, int argc, char *argv[])
 		}
 		break;
 #endif /* CONFIG_BZIP2 */
-#endif //SHRINK_UBOOT     		
+#endif /* #ifndef COMPRESSED_UBOOT */
 #ifdef CONFIG_LZMA
-        case IH_COMP_LZMA:
-                printf ("   Uncompressing %s ... ", name);
-
-#ifdef CONFIG_UNCOMPRESS_TIME
-                tBUncompress = get_ticks();
-#endif
-		unsigned int destLen = 0;
-                i = lzmaBuffToBuffDecompress ((char*)ntohl(hdr->ih_load),
-                                &destLen, (char *)data, len);
-                if (i != LZMA_RESULT_OK) {
-                        printf ("LZMA ERROR %d - must RESET board to recover\n", i);
-                        SHOW_BOOT_PROGRESS (-6);
-                        udelay(100000);
-                        do_reset (cmdtp, flag, argc, argv);
-                }
-#ifdef CONFIG_UNCOMPRESS_TIME
-                tAUncompress = get_ticks();
-                tAUncompress = (tAUncompress - tBUncompress) >> 10;
-                printf("Uncompression time : %lu/%lu\n",tAUncompress,get_tbclk());
-                printf("Uncompression length is %d\n",destLen);
-#endif
-                break;
-#endif /* CONFIG_LZMA */
-#ifdef CONFIG_XZ
-	case IH_COMP_XZ:
+	case IH_COMP_LZMA:
 		printf ("   Uncompressing %s ... ", name);
-		i = unxz((unsigned char *)data, len,
-			(unsigned char *)ntohl(hdr->ih_load), &unc_len);
-
-		if (i != 0) {
-			printf ("XZ: uncompress or overwrite error %d "
-				"- must RESET board to recover\n", i);
+		i = lzma_inflate ((unsigned char *)data, len, (unsigned char*)ntohl(hdr->ih_load), &unc_len);
+		if (i != LZMA_RESULT_OK) {
+			printf ("LZMA ERROR %d - must RESET board to recover\n", i);
 			SHOW_BOOT_PROGRESS (-6);
-                        udelay(100000);
-                        do_reset (cmdtp, flag, argc, argv);
+			udelay(100000);
+			do_reset (cmdtp, flag, argc, argv);
 		}
 		break;
-#endif /* CONFIG_XZ */
+#endif /* CONFIG_LZMA */
 	default:
-		/*
 		if (iflag)
 			enable_interrupts();
-			*/
 		printf ("Unimplemented compression type %d\n", hdr->ih_comp);
 		SHOW_BOOT_PROGRESS (-7);
 		return 1;
 	}
 	puts ("OK\n");
-#if defined(ASUS_RPAC56) || defined(ASUS_RPAC87)
-	led_all_on(); // for booting blink
-#endif
 	SHOW_BOOT_PROGRESS (7);
 
 	switch (hdr->ih_type) {
-#ifdef IH_TYPE_STANDALONE_SUPPORT
 	case IH_TYPE_STANDALONE:
-		/*
 		if (iflag)
 			enable_interrupts();
-			*/
 
 		/* load (and uncompress), but don't start if "autostart"
 		 * is set to "no"
 		 */
-#if 0
 		if (((s = getenv("autostart")) != NULL) && (strcmp(s,"no") == 0)) {
 			char buf[32];
 			sprintf(buf, "%lX", len);
 			setenv("filesize", buf);
 			return 0;
 		}
-#endif
 		appl = (int (*)(int, char *[]))ntohl(hdr->ih_ep);
 		(*appl)(argc-1, &argv[1]);
 		return 0;
-#endif
 	case IH_TYPE_KERNEL:
-		break;
-#ifdef IH_TYPE_MULTI_SUPPORT
 	case IH_TYPE_MULTI:
+		/* handled below */
 		break;
-#endif // IH_TYPE_MULTI_SUPPORT //
 	default:
-		/*
 		if (iflag)
 			enable_interrupts();
-			*/
 		printf ("Can't boot image type %d\n", hdr->ih_type);
 		SHOW_BOOT_PROGRESS (-8);
 		return 1;
@@ -667,13 +449,10 @@ int do_bootm (cmd_tbl_t *cmdtp, int flag, int argc, char *argv[])
 	    do_bootm_linux  (cmdtp, flag, argc, argv,
 			     addr, len_ptr, verify);
 	    break;
-
-#ifdef CONFIG_NETBSD
 	case IH_OS_NETBSD:
 	    do_bootm_netbsd (cmdtp, flag, argc, argv,
 			     addr, len_ptr, verify);
 	    break;
-#endif
 
 #ifdef CONFIG_LYNXKDI
 	case IH_OS_LYNXOS:
@@ -682,12 +461,10 @@ int do_bootm (cmd_tbl_t *cmdtp, int flag, int argc, char *argv[])
 	    break;
 #endif
 
-#ifdef CONFIG_RTEMS
 	case IH_OS_RTEMS:
 	    do_bootm_rtems (cmdtp, flag, argc, argv,
 			     addr, len_ptr, verify);
 	    break;
-#endif
 
 #if (CONFIG_COMMANDS & CFG_CMD_ELF)
 	case IH_OS_VXWORKS:
@@ -715,7 +492,180 @@ int do_bootm (cmd_tbl_t *cmdtp, int flag, int argc, char *argv[])
 	return 1;
 }
 
-#ifdef RALINK_CMDLINE
+#else
+
+/* changed by lqm, 18Jan08 */
+#include "tpLinuxTag.h"		/* support TP-LINK Linux Tag */
+
+// TODO: 通过外部的MACRO 来传递这些值
+LINUX_FLASH_STRUCT linuxFlash =
+						{
+							0x000000,	/* boot loader 	*/
+							0x01fc00,	/* mac address	*/
+							0x01fe00,	/* pin address	*/
+							0x020000,	/* kernel		*/
+							0x120000,	/* root fs		*/
+							0x3e0000,	/* config		*/
+							0x3f0000,	/* radio		*/
+						};
+
+/* added by lqm, 18Jan08, copy from fake_zimage_header() */
+image_header_t *fake_image_header(image_header_t *hdr, ulong kernelTextAddr, ulong entryPoint, int size)
+{
+	ulong checksum = 0;
+
+	memset(hdr, 0, sizeof(image_header_t));
+
+	/* Build new header */
+	hdr->ih_magic = htonl(IH_MAGIC);
+	hdr->ih_time  = 0;
+	hdr->ih_size  = htonl(size);
+	hdr->ih_load  = htonl(kernelTextAddr);
+	hdr->ih_ep    = htonl(entryPoint);
+	hdr->ih_dcrc  = htonl(checksum);
+	hdr->ih_os    = IH_OS_LINUX;
+	hdr->ih_arch  = IH_CPU_MIPS;
+	hdr->ih_type  = IH_TYPE_KERNEL;
+	hdr->ih_comp  = IH_COMP_GZIP;
+
+	strncpy((char *)hdr->ih_name, "(none)", IH_NMLEN);
+
+	hdr->ih_hcrc = htonl(checksum);
+
+	return hdr;
+}
+
+int do_bootm (cmd_tbl_t *cmdtp, int flag, int argc, char *argv[])
+{
+	ulong	iflag;
+	ulong	addr;
+	ulong	data, len, checksum;
+	ulong  *len_ptr;
+	uint	unc_len = CFG_BOOTM_LEN;
+	int	i, verify = 0;
+	char	*name, *s;
+	int	(*appl)(int, char *[]);
+	image_header_t *hdr = &header;
+    LINUX_FILE_TAG *fileTag;		// by lqm, 17Sep07
+
+	if (argc < 2) {
+		addr = load_addr;
+	} else {
+		addr = simple_strtoul(argv[1], NULL, 16);
+	}
+
+	SHOW_BOOT_PROGRESS (1);
+	printf ("## Booting image at %08lx ...\n", addr);
+
+    fileTag = (LINUX_FILE_TAG *) addr;
+/*    
+    printf("---- fileTag = %08x\n", fileTag);
+    printf("\t text base = %08x\n", fileTag->kernelTextAddr);
+    printf("\t entry point = %08x\n", fileTag->kernelEntryPoint);
+*/
+	fake_image_header(hdr, fileTag->kernelTextAddr, fileTag->kernelEntryPoint, fileTag->kernelLen);
+
+	data = addr + TAG_LEN;
+	len  = ntohl(hdr->ih_size);
+	/* TODO: 检查fileTag 的magic number和checksum */
+	SHOW_BOOT_PROGRESS (2);
+
+	name = "Kernel Image";
+	SHOW_BOOT_PROGRESS (6);
+
+	/*
+	 * We have reached the point of no return: we are going to
+	 * overwrite all exception vector code, so we cannot easily
+	 * recover from any failures any more...
+	 */
+
+	iflag = disable_interrupts();
+
+#ifdef CONFIG_AMIGAONEG3SE
+	/*
+	 * We've possible left the caches enabled during
+	 * bios emulation, so turn them off again
+	 */
+	icache_disable();
+	invalidate_l1_instruction_cache();
+	flush_data_cache();
+	dcache_disable();
+#endif
+
+#if defined(CONFIG_AR7100) || defined(CONFIG_AR7240) || defined(CONFIG_ATHEROS)
+	/*
+	 * Flush everything, restore caches for linux
+	 */
+	mips_cache_flush();
+	mips_icache_flush_ix();
+
+    /* XXX - this causes problems when booting from flash */
+    /* dcache_disable(); */
+#endif
+#if 0
+	case IH_COMP_GZIP:
+		printf ("   Uncompressing %s ... ", name);
+		if (gunzip ((void *)ntohl(hdr->ih_load), unc_len,
+			    (uchar *)data, &len) != 0) {
+/*		if (gunzip ((void *)ntohl(fileTag->kernelTextAddr), unc_len,
+			    (uchar *)data, &len) != 0) { */
+			puts ("GUNZIP ERROR - must RESET board to recover\n");
+			SHOW_BOOT_PROGRESS (-6);
+			do_reset (cmdtp, flag, argc, argv);
+		}
+		break;
+#ifdef CONFIG_BZIP2
+	case IH_COMP_BZIP2:
+		printf ("   Uncompressing %s ... ", name);
+		/*
+		 * If we've got less than 4 MB of malloc() space,
+		 * use slower decompression algorithm which requires
+		 * at most 2300 KB of memory.
+		 */
+		i = BZ2_bzBuffToBuffDecompress ((char*)ntohl(hdr->ih_load),
+						&unc_len, (char *)data, len,
+						CFG_MALLOC_LEN < (4096 * 1024), 0);
+		if (i != BZ_OK) {
+			printf ("BUNZIP2 ERROR %d - must RESET board to recover\n", i);
+			SHOW_BOOT_PROGRESS (-6);
+			udelay(100000);
+			do_reset (cmdtp, flag, argc, argv);
+		}
+		break;
+#endif /* CONFIG_BZIP2 */
+#endif
+#ifdef CONFIG_LZMA
+/*	case IH_COMP_LZMA:*/
+		printf ("   Uncompressing %s ... ", name);
+		i = lzma_inflate ((unsigned char *)data, len, (unsigned char*)ntohl(hdr->ih_load), &unc_len);
+		if (i != LZMA_RESULT_OK) {
+			printf ("LZMA ERROR %d - must RESET board to recover\n", i);
+			SHOW_BOOT_PROGRESS (-6);
+			//udelay(100000);
+			do_reset (cmdtp, flag, argc, argv);
+		}
+/*		break;*/
+#endif /* CONFIG_LZMA */
+	puts ("OK\n");
+	SHOW_BOOT_PROGRESS (7);
+
+/*	case IH_OS_LINUX: */
+#ifdef CONFIG_SILENT_CONSOLE
+	    fixup_silent_linux();
+#endif
+	    do_bootm_linux  (cmdtp, flag, argc, argv,
+			     addr, len_ptr, verify);
+
+	SHOW_BOOT_PROGRESS (-9);
+#ifdef DEBUG
+	puts ("\n## Control returned to monitor - resetting...\n");
+	do_reset (cmdtp, flag, argc, argv);
+#endif
+	return 1;
+}
+
+#endif	/* 0 */
+
 U_BOOT_CMD(
  	bootm,	CFG_MAXARGS,	1,	do_bootm,
  	"bootm   - boot application image from memory\n",
@@ -723,13 +673,11 @@ U_BOOT_CMD(
  	"\tpassing arguments 'arg ...'; when booting a Linux kernel,\n"
  	"\t'arg' can be the address of an initrd image\n"
 );
-#endif
 
 #ifdef CONFIG_SILENT_CONSOLE
 static void
 fixup_silent_linux ()
 {
-	DECLARE_GLOBAL_DATA_PTR;
 	char buf[256], *start, *end;
 	char *cmdline = getenv ("bootargs");
 
@@ -759,6 +707,11 @@ fixup_silent_linux ()
 }
 #endif /* CONFIG_SILENT_CONSOLE */
 
+#ifdef CONFIG_OF_FLAT_TREE
+extern const unsigned char oftree_dtb[];
+extern const unsigned int oftree_dtb_len;
+#endif
+
 #ifdef CONFIG_PPC
 static void
 do_bootm_linux (cmd_tbl_t *cmdtp, int flag,
@@ -767,8 +720,6 @@ do_bootm_linux (cmd_tbl_t *cmdtp, int flag,
 		ulong	*len_ptr,
 		int	verify)
 {
-	DECLARE_GLOBAL_DATA_PTR;
-
 	ulong	sp;
 	ulong	len, checksum;
 	ulong	initrd_start, initrd_end;
@@ -781,6 +732,9 @@ do_bootm_linux (cmd_tbl_t *cmdtp, int flag,
 	bd_t	*kbd;
 	void	(*kernel)(bd_t *, ulong, ulong, ulong, ulong);
 	image_header_t *hdr = &header;
+#ifdef CONFIG_OF_FLAT_TREE
+	char	*of_flat_tree;
+#endif
 
 	if ((s = getenv ("initrd_high")) != NULL) {
 		/* a value of "no" or a similar string will act like 0,
@@ -852,19 +806,19 @@ do_bootm_linux (cmd_tbl_t *cmdtp, int flag,
 	kbd->bi_flbfreq /= 1000000L;
 	kbd->bi_vcofreq /= 1000000L;
 #endif
-#if defined(CONFIG_8260) || defined(CONFIG_MPC8560)
+#if defined(CONFIG_CPM2)
 		kbd->bi_cpmfreq /= 1000000L;
 		kbd->bi_brgfreq /= 1000000L;
 		kbd->bi_sccfreq /= 1000000L;
 		kbd->bi_vco     /= 1000000L;
-#endif /* CONFIG_8260 */
+#endif
 #if defined(CONFIG_MPC5xxx)
 		kbd->bi_ipbfreq /= 1000000L;
 		kbd->bi_pcifreq /= 1000000L;
 #endif /* CONFIG_MPC5xxx */
 	}
 
-	kernel = (void (*)(bd_t *, ulong, ulong, ulong, ulong))hdr->ih_ep;
+	kernel = (void (*)(bd_t *, ulong, ulong, ulong, ulong)) ntohl(hdr->ih_ep);
 
 	/*
 	 * Check if there is an initrd image
@@ -879,7 +833,7 @@ do_bootm_linux (cmd_tbl_t *cmdtp, int flag,
 		/* Copy header so we can blank CRC field for re-calculation */
 		memmove (&header, (char *)addr, sizeof(image_header_t));
 
-		if (hdr->ih_magic  != IH_MAGIC) {
+		if (ntohl(hdr->ih_magic)  != IH_MAGIC) {
 			puts ("Bad Magic Number\n");
 			SHOW_BOOT_PROGRESS (-10);
 			do_reset (cmdtp, flag, argc, argv);
@@ -888,10 +842,10 @@ do_bootm_linux (cmd_tbl_t *cmdtp, int flag,
 		data = (ulong)&header;
 		len  = sizeof(image_header_t);
 
-		checksum = hdr->ih_hcrc;
+		checksum = ntohl(hdr->ih_hcrc);
 		hdr->ih_hcrc = 0;
 
-		if (crc32 (0, (char *)data, len) != checksum) {
+		if (crc32 (0, (uchar *)data, len) != checksum) {
 			puts ("Bad Header Checksum\n");
 			SHOW_BOOT_PROGRESS (-11);
 			do_reset (cmdtp, flag, argc, argv);
@@ -902,7 +856,7 @@ do_bootm_linux (cmd_tbl_t *cmdtp, int flag,
 		print_image_hdr (hdr);
 
 		data = addr + sizeof(image_header_t);
-		len  = hdr->ih_size;
+		len  = ntohl(hdr->ih_size);
 
 		if (verify) {
 			ulong csum = 0;
@@ -919,16 +873,16 @@ do_bootm_linux (cmd_tbl_t *cmdtp, int flag,
 
 				if (chunk > CHUNKSZ)
 					chunk = CHUNKSZ;
-				csum = crc32 (csum, (char *)cdata, chunk);
+				csum = crc32 (csum, (uchar *)cdata, chunk);
 				cdata += chunk;
 
 				WATCHDOG_RESET();
 			}
 #else	/* !(CONFIG_HW_WATCHDOG || CONFIG_WATCHDOG) */
-			csum = crc32 (0, (char *)data, len);
+			csum = crc32 (0, (uchar *)data, len);
 #endif	/* CONFIG_HW_WATCHDOG || CONFIG_WATCHDOG */
 
-			if (csum != hdr->ih_dcrc) {
+			if (csum != ntohl(hdr->ih_dcrc)) {
 				puts ("Bad Data CRC\n");
 				SHOW_BOOT_PROGRESS (-12);
 				do_reset (cmdtp, flag, argc, argv);
@@ -949,7 +903,6 @@ do_bootm_linux (cmd_tbl_t *cmdtp, int flag,
 		/*
 		 * Now check if we have a multifile image
 		 */
-#ifdef IH_TYPE_MULTI_SUPPORT
 	} else if ((hdr->ih_type==IH_TYPE_MULTI) && (len_ptr[1])) {
 		u_long tail    = ntohl(len_ptr[0]) % 4;
 		int i;
@@ -968,7 +921,7 @@ do_bootm_linux (cmd_tbl_t *cmdtp, int flag,
 		}
 
 		len   = ntohl(len_ptr[1]);
-#endif // IH_TYPE_MULTI_SUPPORT //
+
 	} else {
 		/*
 		 * no initrd image
@@ -1047,15 +1000,26 @@ do_bootm_linux (cmd_tbl_t *cmdtp, int flag,
 		initrd_end = 0;
 	}
 
+#ifdef CONFIG_OF_FLAT_TREE
+	if (initrd_start == 0)
+		of_flat_tree = (char *)(((ulong)kbd - OF_FLAT_TREE_MAX_SIZE -
+					sizeof(bd_t)) & ~0xF);
+	else
+		of_flat_tree = (char *)((initrd_start - OF_FLAT_TREE_MAX_SIZE -
+					sizeof(bd_t)) & ~0xF);
+#endif
 
 	debug ("## Transferring control to Linux (at address %08lx) ...\n",
 		(ulong)kernel);
 
 	SHOW_BOOT_PROGRESS (15);
 
+#ifndef CONFIG_OF_FLAT_TREE
+
 #if defined(CFG_INIT_RAM_LOCK) && !defined(CONFIG_E500)
 	unlock_ram_in_cache();
 #endif
+
 	/*
 	 * Linux Kernel Parameters:
 	 *   r3: ptr to board info data
@@ -1065,10 +1029,32 @@ do_bootm_linux (cmd_tbl_t *cmdtp, int flag,
 	 *   r7: End   of command line string
 	 */
 	(*kernel) (kbd, initrd_start, initrd_end, cmd_start, cmd_end);
+
+#else
+	ft_setup(of_flat_tree, OF_FLAT_TREE_MAX_SIZE, kbd, initrd_start, initrd_end);
+	/* ft_dump_blob(of_flat_tree); */
+
+#if defined(CFG_INIT_RAM_LOCK) && !defined(CONFIG_E500)
+	unlock_ram_in_cache();
+#endif
+	/*
+	 * Linux Kernel Parameters:
+	 *   r3: ptr to OF flat tree, followed by the board info data
+	 *   r4: physical pointer to the kernel itself
+	 *   r5: NULL
+	 *   r6: NULL
+	 *   r7: NULL
+	 */
+	if (getenv("disable_of") != NULL)
+		(*kernel) ((bd_t *)of_flat_tree, initrd_start, initrd_end,
+			cmd_start, cmd_end);
+	else
+		(*kernel) ((bd_t *)of_flat_tree, (ulong)kernel, 0, 0, 0);
+
+#endif
 }
 #endif /* CONFIG_PPC */
 
-#ifdef CONFIG_NETBSD
 static void
 do_bootm_netbsd (cmd_tbl_t *cmdtp, int flag,
 		int	argc, char *argv[],
@@ -1076,8 +1062,6 @@ do_bootm_netbsd (cmd_tbl_t *cmdtp, int flag,
 		ulong	*len_ptr,
 		int	verify)
 {
-	DECLARE_GLOBAL_DATA_PTR;
-
 	image_header_t *hdr = &header;
 
 	void	(*loader)(bd_t *, image_header_t *, char *, char *);
@@ -1099,10 +1083,9 @@ do_bootm_netbsd (cmd_tbl_t *cmdtp, int flag,
 	 */
 
 	img_addr = 0;
-#ifdef IH_TYPE_MULTI_SUPPORT
 	if ((hdr->ih_type==IH_TYPE_MULTI) && (len_ptr[1]))
 		img_addr = (image_header_t *) addr;
-#endif // IH_TYPE_MULTI_SUPPORT //
+
 
 	consdev = "";
 #if   defined (CONFIG_8xx_CONS_SMC1)
@@ -1126,14 +1109,14 @@ do_bootm_netbsd (cmd_tbl_t *cmdtp, int flag,
 		for (i=2, len=0 ; i<argc ; i+=1) {
 			if (i > 2)
 				cmdline[len++] = ' ';
-			sprintf(&cmdline[len], argv[i]);
+			strcpy (&cmdline[len], argv[i]);
 			len += strlen (argv[i]);
 		}
 	} else if ((cmdline = getenv("bootargs")) == NULL) {
 		cmdline = "";
 	}
 
-	loader = (void (*)(bd_t *, image_header_t *, char *, char *)) hdr->ih_ep;
+	loader = (void (*)(bd_t *, image_header_t *, char *, char *)) ntohl(hdr->ih_ep);
 
 	printf ("## Transferring control to NetBSD stage-2 loader (at address %08lx) ...\n",
 		(ulong)loader);
@@ -1149,7 +1132,6 @@ do_bootm_netbsd (cmd_tbl_t *cmdtp, int flag,
 	 */
 	(*loader) (gd->bd, img_addr, consdev, cmdline);
 }
-#endif
 
 #if defined(CONFIG_ARTOS) && defined(CONFIG_PPC)
 
@@ -1163,7 +1145,6 @@ do_bootm_artos (cmd_tbl_t *cmdtp, int flag,
 		ulong	*len_ptr,
 		int	verify)
 {
-	DECLARE_GLOBAL_DATA_PTR;
 	ulong top;
 	char *s, *cmdline;
 	char **fwenv, **ss;
@@ -1273,7 +1254,6 @@ U_BOOT_CMD(
 #endif
 
 #if (CONFIG_COMMANDS & CFG_CMD_IMI)
-#ifdef RT2880_U_BOOT_CMD_OPEN
 int do_iminfo ( cmd_tbl_t *cmdtp, int flag, int argc, char *argv[])
 {
 	int	arg;
@@ -1288,13 +1268,11 @@ int do_iminfo ( cmd_tbl_t *cmdtp, int flag, int argc, char *argv[])
 		addr = simple_strtoul(argv[arg], NULL, 16);
 		if (image_info (addr) != 0) rcode = 1;
 	}
-
 	return rcode;
 }
 
 static int image_info (ulong addr)
 {
-
 	ulong	data, len, checksum;
 	image_header_t *hdr = &header;
 
@@ -1314,7 +1292,7 @@ static int image_info (ulong addr)
 	checksum = ntohl(hdr->ih_hcrc);
 	hdr->ih_hcrc = 0;
 
-	if (crc32 (0, (char *)data, len) != checksum) {
+	if (crc32 (0, (uchar *)data, len) != checksum) {
 		puts ("   Bad Header Checksum\n");
 		return 1;
 	}
@@ -1326,17 +1304,14 @@ static int image_info (ulong addr)
 	len  = ntohl(hdr->ih_size);
 
 	puts ("   Verifying Checksum ... ");
-	if (crc32 (0, (char *)data, len) != ntohl(hdr->ih_dcrc)) {
+	if (crc32 (0, (uchar *)data, len) != ntohl(hdr->ih_dcrc)) {
 		puts ("   Bad Data CRC\n");
 		return 1;
 	}
 	puts ("OK\n");
-	
 	return 0;
 }
-#endif
 
-#ifdef RT2880_U_BOOT_CMD_OPEN
 U_BOOT_CMD(
 	iminfo,	CFG_MAXARGS,	1,	do_iminfo,
 	"iminfo  - print header information for application image\n",
@@ -1345,19 +1320,15 @@ U_BOOT_CMD(
 	"      address 'addr' in memory; this includes verification of the\n"
 	"      image contents (magic number, header and payload checksums)\n"
 );
-#endif
+
 #endif	/* CFG_CMD_IMI */
 
 #if (CONFIG_COMMANDS & CFG_CMD_IMLS)
 /*-----------------------------------------------------------------------
  * List all images found in flash.
  */
-#ifdef RT2880_U_BOOT_CMD_OPEN
- 
 int do_imls (cmd_tbl_t *cmdtp, int flag, int argc, char *argv[])
 {
-
-
 	flash_info_t *info;
 	int i, j;
 	image_header_t *hdr;
@@ -1366,7 +1337,7 @@ int do_imls (cmd_tbl_t *cmdtp, int flag, int argc, char *argv[])
 	for (i=0, info=&flash_info[0]; i<CFG_MAX_FLASH_BANKS; ++i, ++info) {
 		if (info->flash_id == FLASH_UNKNOWN)
 			goto next_bank;
-		for (j=0; j<CFG_MAX_FLASH_SECT; ++j) {
+		for (j=0; j<info->sector_count; ++j) {
 
 			if (!(hdr=(image_header_t *)info->start[j]) ||
 			    (ntohl(hdr->ih_magic) != IH_MAGIC))
@@ -1378,7 +1349,7 @@ int do_imls (cmd_tbl_t *cmdtp, int flag, int argc, char *argv[])
 			checksum = ntohl(header.ih_hcrc);
 			header.ih_hcrc = 0;
 
-			if (crc32 (0, (char *)&header, sizeof(image_header_t))
+			if (crc32 (0, (uchar *)&header, sizeof(image_header_t))
 			    != checksum)
 				goto next_sector;
 
@@ -1389,7 +1360,7 @@ int do_imls (cmd_tbl_t *cmdtp, int flag, int argc, char *argv[])
 			len  = ntohl(hdr->ih_size);
 
 			puts ("   Verifying Checksum ... ");
-			if (crc32 (0, (char *)data, len) != ntohl(hdr->ih_dcrc)) {
+			if (crc32 (0, (uchar *)data, len) != ntohl(hdr->ih_dcrc)) {
 				puts ("   Bad Data CRC\n");
 			}
 			puts ("OK\n");
@@ -1408,8 +1379,6 @@ U_BOOT_CMD(
 	"    - Prints information about all images found at sector\n"
 	"      boundaries in flash.\n"
 );
-#endif
-
 #endif	/* CFG_CMD_IMLS */
 
 void
@@ -1420,14 +1389,13 @@ print_image_hdr (image_header_t *hdr)
 	struct rtc_time tm;
 #endif
 
-	printf ("   Image Name:   %.*s\n", IH_NMLEN, hdr->u.ih_name);
+	printf ("   Image Name:   %.*s\n", IH_NMLEN, hdr->ih_name);
 #if (CONFIG_COMMANDS & CFG_CMD_DATE) || defined(CONFIG_TIMESTAMP)
 	to_tm (timestamp, &tm);
 	printf ("   Created:      %4d-%02d-%02d  %2d:%02d:%02d UTC\n",
 		tm.tm_year, tm.tm_mon, tm.tm_mday,
 		tm.tm_hour, tm.tm_min, tm.tm_sec);
 #endif	/* CFG_CMD_DATE, CONFIG_TIMESTAMP */
-
 	puts ("   Image Type:   "); print_type(hdr);
 	printf ("\n   Data Size:    %d Bytes = ", ntohl(hdr->ih_size));
 	print_size (ntohl(hdr->ih_size), "\n");
@@ -1435,7 +1403,6 @@ print_image_hdr (image_header_t *hdr)
 		"   Entry Point:  %08x\n",
 		 ntohl(hdr->ih_load), ntohl(hdr->ih_ep));
 
-#ifdef IH_TYPE_MULTI_SUPPORT
 	if (hdr->ih_type == IH_TYPE_MULTI) {
 		int i;
 		ulong len;
@@ -1447,7 +1414,6 @@ print_image_hdr (image_header_t *hdr)
 			print_size (len, "\n");
 		}
 	}
-#endif // IH_TYPE_MULTI_SUPPORT //
 }
 
 
@@ -1488,19 +1454,17 @@ print_type (image_header_t *hdr)
 	case IH_CPU_SPARC64:	arch = "SPARC 64 Bit";		break;
 	case IH_CPU_M68K:	arch = "M68K"; 			break;
 	case IH_CPU_MICROBLAZE:	arch = "Microblaze"; 		break;
+	case IH_CPU_NIOS:	arch = "Nios";			break;
+	case IH_CPU_NIOS2:	arch = "Nios-II";		break;
 	default:		arch = "Unknown Architecture";	break;
 	}
 
 	switch (hdr->ih_type) {
 	case IH_TYPE_INVALID:	type = "Invalid Image";		break;
-#ifdef IH_TYPE_STANDALONE_SUPPORT
 	case IH_TYPE_STANDALONE:type = "Standalone Program";	break;
-#endif // IH_TYPE_STANDALONE_SUPPORT //
 	case IH_TYPE_KERNEL:	type = "Kernel Image";		break;
 	case IH_TYPE_RAMDISK:	type = "RAMDisk Image";		break;
-#ifdef IH_TYPE_MULTI_SUPPORT
 	case IH_TYPE_MULTI:	type = "Multi-File Image";	break;
-#endif // IH_TYPE_MULTI_SUPPORT //
 	case IH_TYPE_FIRMWARE:	type = "Firmware";		break;
 	case IH_TYPE_SCRIPT:	type = "Script";		break;
 	default:		type = "Unknown Image";		break;
@@ -1510,15 +1474,13 @@ print_type (image_header_t *hdr)
 	case IH_COMP_NONE:	comp = "uncompressed";		break;
 	case IH_COMP_GZIP:	comp = "gzip compressed";	break;
 	case IH_COMP_BZIP2:	comp = "bzip2 compressed";	break;
-	case IH_COMP_LZMA:      comp = "lzma compressed";       break;
-	case IH_COMP_XZ:        comp = "xz compressed";         break;
+	case IH_COMP_LZMA:	comp = "lzma compressed";	break;
 	default:		comp = "unknown compression";	break;
 	}
 
 	printf ("%s %s %s (%s)", arch, os, type, comp);
 }
 
-#ifdef CONFIG_GZIP
 #define	ZALLOC_ALIGNMENT	16
 
 static void *zalloc(void *x, unsigned items, unsigned size)
@@ -1538,7 +1500,6 @@ static void zfree(void *x, void *addr, unsigned nb)
 	free (addr);
 }
 
-
 #define HEAD_CRC	2
 #define EXTRA_FIELD	4
 #define ORIG_NAME	8
@@ -1546,8 +1507,7 @@ static void zfree(void *x, void *addr, unsigned nb)
 #define RESERVED	0xe0
 
 #define DEFLATED	8
-
-#if !defined(SHRINK_UBOOT)       
+#ifndef COMPRESSED_UBOOT
 int gunzip(void *dst, int dstlen, unsigned char *src, unsigned long *lenp)
 {
 	z_stream s;
@@ -1602,25 +1562,22 @@ int gunzip(void *dst, int dstlen, unsigned char *src, unsigned long *lenp)
 
 	return (0);
 }
-#endif // CONFIG_GZIP //
+
 #ifdef CONFIG_BZIP2
 void bz_internal_error(int errcode)
 {
 	printf ("BZIP2 internal error %d\n", errcode);
 }
 #endif /* CONFIG_BZIP2 */
-#endif //SHRINK_UBOOT
-
-#ifdef CONFIG_RTEMS
+#endif /* #ifndef COMPRESSED_UBOOT */
 static void
 do_bootm_rtems (cmd_tbl_t *cmdtp, int flag, int argc, char *argv[],
 		ulong addr, ulong *len_ptr, int verify)
 {
-	DECLARE_GLOBAL_DATA_PTR;
 	image_header_t *hdr = &header;
 	void	(*entry_point)(bd_t *);
 
-	entry_point = (void (*)(bd_t *)) hdr->ih_ep;
+	entry_point = (void (*)(bd_t *)) ntohl(hdr->ih_ep);
 
 	printf ("## Transferring control to RTEMS (at address %08lx) ...\n",
 		(ulong)entry_point);
@@ -1634,7 +1591,6 @@ do_bootm_rtems (cmd_tbl_t *cmdtp, int flag, int argc, char *argv[],
 
 	(*entry_point ) ( gd->bd );
 }
-#endif
 
 #if (CONFIG_COMMANDS & CFG_CMD_ELF)
 static void
@@ -1644,7 +1600,7 @@ do_bootm_vxworks (cmd_tbl_t *cmdtp, int flag, int argc, char *argv[],
 	image_header_t *hdr = &header;
 	char str[80];
 
-	sprintf(str, "%x", hdr->ih_ep); /* write entry-point into string */
+	sprintf(str, "%x", ntohl(hdr->ih_ep)); /* write entry-point into string */
 	setenv("loadaddr", str);
 	do_bootvx(cmdtp, 0, 0, NULL);
 }
@@ -1657,7 +1613,7 @@ do_bootm_qnxelf (cmd_tbl_t *cmdtp, int flag, int argc, char *argv[],
 	char *local_args[2];
 	char str[16];
 
-	sprintf(str, "%x", hdr->ih_ep); /* write entry-point into string */
+	sprintf(str, "%x", ntohl(hdr->ih_ep)); /* write entry-point into string */
 	local_args[0] = argv[0];
 	local_args[1] = str;	/* and provide it via the arguments */
 	do_bootelf(cmdtp, 0, 2, local_args);

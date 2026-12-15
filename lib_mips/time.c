@@ -23,19 +23,19 @@
 
 #include <common.h>
 
-extern unsigned long mips_cpu_feq;
 
-__attribute__((nomips16)) static void mips_compare_set(u32 v)
+static inline void mips_compare_set(u32 v)
 {
 	asm volatile ("mtc0 %0, $11" : : "r" (v));
 }
 
-__attribute__((nomips16)) static void  mips_count_set(u32 v)
+static inline void mips_count_set(u32 v)
 {
 	asm volatile ("mtc0 %0, $9" : : "r" (v));
 }
 
-__attribute__((nomips16)) static u32 mips_count_get(void)
+
+static inline u32 mips_count_get(void)
 {
 	u32 count;
 
@@ -46,51 +46,40 @@ __attribute__((nomips16)) static u32 mips_count_get(void)
 /*
  * timer without interrupts
  */
-__attribute__((nomips16)) int timer_init(void)
+
+int timer_init(void)
 {
-	
 	mips_compare_set(0);
 	mips_count_set(0);
-	
+
 	return 0;
 }
 
-
-__attribute__((nomips16)) ulong get_timer(ulong base)
+void reset_timer(void)
 {
-	//printf("%s = %x\n", __FUNCTION__, mips_count_get() );
+	mips_count_set(0);
+}
+
+ulong get_timer(ulong base)
+{
 	return mips_count_get() - base;
 }
 
-void vdelay (unsigned long usec)
+void set_timer(ulong t)
+{
+	mips_count_set(t);
+}
+
+void udelay (unsigned long usec)
 {
 	ulong tmo;
 	ulong start = get_timer(0);
 
-	tmo = usec * (580/2); // original mips_cpu_feq is 0 -> it should be the MTK's bug
+	tmo = usec * (CFG_HZ / 1000000);
 	while ((ulong)((mips_count_get() - start)) < tmo)
 		/*NOP*/;
 }
 
-__attribute__((nomips16)) void udelay (unsigned long usec)
-{
-	ulong tmo;
-	ulong start = get_timer(0);
-
-	tmo = usec * ((mips_cpu_feq/2) / 1000000);
-	while ((ulong)((mips_count_get() - start)) < tmo)
-		/*NOP*/;
-}
-
-//#if defined (CONFIG_USB_XHCI)
-__attribute__((nomips16)) void mdelay(unsigned long msec)
-{
-	while (msec--)
-		udelay(1000);
-}
-//#endif
-
-#if 0
 /*
  * This function is derived from PowerPC code (read timebase as long long).
  * On MIPS it just returns the timer value.
@@ -108,14 +97,3 @@ ulong get_tbclk(void)
 {
 	return CFG_HZ;
 }
-
-void reset_timer(void)
-{
-	mips_count_set(0);
-}
-
-void set_timer(ulong t)
-{
-	mips_count_set(t);
-}
-#endif

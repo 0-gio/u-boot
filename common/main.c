@@ -26,7 +26,9 @@
 #include <common.h>
 #include <watchdog.h>
 #include <command.h>
-#include <malloc.h>
+#ifdef CONFIG_MODEM_SUPPORT
+#include <malloc.h>		/* for free() prototype */
+#endif
 
 #ifdef CFG_HUSH_PARSER
 #include <hush.h>
@@ -34,11 +36,28 @@
 
 #include <post.h>
 
+#include "recovery.h"
+
+#ifdef CONFIG_SILENT_CONSOLE
+DECLARE_GLOBAL_DATA_PTR;
+#endif
+
+#ifdef CONFIG_DUALIMAGE_SUPPORT
+extern unsigned findbdr(unsigned int flashaddr);
+#endif
+
 #if defined(CONFIG_BOOT_RETRY_TIME) && defined(CONFIG_RESET_TO_RETRY)
 extern int do_reset (cmd_tbl_t *cmdtp, int flag, int argc, char *argv[]);		/* for do_reset() prototype */
 #endif
 
 extern int do_bootd (cmd_tbl_t *cmdtp, int flag, int argc, char *argv[]);
+
+/* add auto upload firmware, ly, 121126 */
+extern void ath_auto_gpio_init();
+extern int ath_is_rst_btn_pressed();
+extern void ath_wps_led_on();
+extern void ath_wps_led_off();
+/* end add auto upload firmware */
 
 
 #define MAX_DELAY_STOP_STR 32
@@ -51,17 +70,10 @@ static int abortboot(int);
 
 #undef DEBUG_PARSER
 
-extern char console_buffer[CFG_CBSIZE];		/* console I/O buffer	*/
+char        console_buffer[CFG_CBSIZE];		/* console I/O buffer	*/
 
-#define CONFIG_CMD_HISTORY
-#ifdef CONFIG_CMD_HISTORY
-#define     HISTORY_SIZE	10
-char 		console_history[HISTORY_SIZE][CFG_CBSIZE];
-static  int	history_cur_idx = -1;
-static  int	history_last_idx = -1;
-static  int history_counter = 0;
-static  int history_enable = 0;
-#endif
+static char erase_seq[] = "\b \b";		/* erase sequence	*/
+static char   tab_seq[] = "        ";		/* used to expand TABs	*/
 
 #ifdef CONFIG_BOOT_RETRY_TIME
 static uint64_t endtime = 0;  /* must be set, default is instant timeout */
@@ -110,14 +122,10 @@ static __inline__ int abortboot(int bootdelay)
 	u_int i;
 
 #ifdef CONFIG_SILENT_CONSOLE
-	{
-		DECLARE_GLOBAL_DATA_PTR;
-
-		if (gd->flags & GD_FLG_SILENT) {
-			/* Restore serial console */
-			console_assign (stdout, "serial");
-			console_assign (stderr, "serial");
-		}
+	if (gd->flags & GD_FLG_SILENT) {
+		/* Restore serial console */
+		console_assign (stdout, "serial");
+		console_assign (stderr, "serial");
 	}
 #endif
 
@@ -200,17 +208,13 @@ static __inline__ int abortboot(int bootdelay)
 #  endif
 
 #ifdef CONFIG_SILENT_CONSOLE
-	{
-		DECLARE_GLOBAL_DATA_PTR;
-
-		if (abort) {
-			/* permanently enable normal console output */
-			gd->flags &= ~(GD_FLG_SILENT);
-		} else if (gd->flags & GD_FLG_SILENT) {
-			/* Restore silent console */
-			console_assign (stdout, "nulldev");
-			console_assign (stderr, "nulldev");
-		}
+	if (abort) {
+		/* permanently enable normal console output */
+		gd->flags &= ~(GD_FLG_SILENT);
+	} else if (gd->flags & GD_FLG_SILENT) {
+		/* Restore silent console */
+		console_assign (stdout, "nulldev");
+		console_assign (stderr, "nulldev");
 	}
 #endif
 
@@ -228,14 +232,10 @@ static __inline__ int abortboot(int bootdelay)
 	int abort = 0;
 
 #ifdef CONFIG_SILENT_CONSOLE
-	{
-		DECLARE_GLOBAL_DATA_PTR;
-
-		if (gd->flags & GD_FLG_SILENT) {
-			/* Restore serial console */
-			console_assign (stdout, "serial");
-			console_assign (stderr, "serial");
-		}
+	if (gd->flags & GD_FLG_SILENT) {
+		/* Restore serial console */
+		console_assign (stdout, "serial");
+		console_assign (stderr, "serial");
 	}
 #endif
 
@@ -284,17 +284,13 @@ static __inline__ int abortboot(int bootdelay)
 	putc ('\n');
 
 #ifdef CONFIG_SILENT_CONSOLE
-	{
-		DECLARE_GLOBAL_DATA_PTR;
-
-		if (abort) {
-			/* permanently enable normal console output */
-			gd->flags &= ~(GD_FLG_SILENT);
-		} else if (gd->flags & GD_FLG_SILENT) {
-			/* Restore silent console */
-			console_assign (stdout, "nulldev");
-			console_assign (stderr, "nulldev");
-		}
+	if (abort) {
+		/* permanently enable normal console output */
+		gd->flags &= ~(GD_FLG_SILENT);
+	} else if (gd->flags & GD_FLG_SILENT) {
+		/* Restore silent console */
+		console_assign (stdout, "nulldev");
+		console_assign (stderr, "nulldev");
 	}
 #endif
 
@@ -304,7 +300,6 @@ static __inline__ int abortboot(int bootdelay)
 #endif	/* CONFIG_BOOTDELAY >= 0  */
 
 /****************************************************************************/
-
 
 void main_loop (void)
 {
@@ -328,6 +323,7 @@ void main_loop (void)
 	char *bcs;
 	char bcs_set[16];
 #endif /* CONFIG_BOOTCOUNT_LIMIT */
+
 #if defined(CONFIG_VFD) && defined(VFD_TEST_LOGO)
 	ulong bmp = 0;		/* default bitmap */
 	extern int trab_vfd (ulong bitmap);
@@ -352,7 +348,7 @@ void main_loop (void)
 #ifdef CONFIG_MODEM_SUPPORT
 	debug ("DEBUG: main_loop:   do_mdm_init=%d\n", do_mdm_init);
 	if (do_mdm_init) {
-		uchar *str = strdup(getenv("mdm_cmd"));
+		char *str = strdup(getenv("mdm_cmd"));
 		setenv ("preboot", str);  /* set or delete definition */
 		if (str != NULL)
 			free (str);
@@ -385,7 +381,6 @@ void main_loop (void)
 # ifndef CFG_HUSH_PARSER
 		run_command (p, 0);
 # else
-        printf("\n parse_string_outer \n");
 		parse_string_outer(p, FLAG_PARSE_SEMICOLON |
 				    FLAG_EXIT_FROM_LOOP);
 # endif
@@ -395,11 +390,12 @@ void main_loop (void)
 # endif
 	}
 #endif /* CONFIG_PREBOOT */
+
 #if defined(CONFIG_BOOTDELAY) && (CONFIG_BOOTDELAY >= 0)
 	s = getenv ("bootdelay");
 	bootdelay = s ? (int)simple_strtol(s, NULL, 10) : CONFIG_BOOTDELAY;
 
-	//debug ("### main_loop entered: bootdelay=%d\n", bootdelay);
+//	debug ("### main_loop entered: bootdelay=%d\n\n", bootdelay);
 
 # ifdef CONFIG_BOOT_RETRY_TIME
 	init_cmd_timeout ();
@@ -414,9 +410,123 @@ void main_loop (void)
 	else
 #endif /* CONFIG_BOOTCOUNT_LIMIT */
 		s = getenv ("bootcmd");
+       if (!s) {
+#ifdef CONFIG_ROOTFS_FLASH
+           /* XXX if rootfs is in flash, expect uImage to be in flash */
+#ifdef CONFIG_AR7100
+           setenv ("bootcmd", "bootm 0xbf200000");
+#else
+           setenv ("bootcmd", "bootm 0xbf450000");
+#endif /* CONFIG_AR7100 */
+#else
+           setenv ("bootcmd", "tftpboot 0x8022c090 uImage; bootm 0x8022c090");
+#endif
+       }
 
-	//debug ("### main_loop: bootcmd=\"%s\"\n", s ? s : "<UNDEFINED>");
-	bootdelay = -1;
+#ifdef CONFIG_DUALIMAGE_SUPPORT
+		findbdr(0);
+#endif
+		s = getenv ("bootcmd");
+
+//	debug ("### main_loop: bootcmd=\"%s\"\n", s ? s : "<UNDEFINED>");
+
+#ifdef FIRMWARE_RECOVERY
+	#define MAX_CMD_LEN		100
+	
+	int is_auto_upload_firmware = 0;
+	unsigned int original_product_id = 0;	
+	unsigned int original_product_ver = 0;	
+	unsigned int recovery_product_id = 0;
+	unsigned int recovery_product_ver = 0;
+	unsigned long file_size = 0;
+	extern ushort fw_recovery;
+	char cmdBuff[MAX_CMD_LEN] = {0};
+
+	ath_auto_gpio_init();
+	is_auto_upload_firmware = ath_is_rst_btn_pressed();
+	
+	if (is_auto_upload_firmware)
+	{		
+		ath_wps_led_on();
+		
+		/* wait for ethernet config done. by HouXB, 28Apr11 */
+		udelay(2000*1000);
+		fw_recovery = 1;
+
+		memset(cmdBuff, 0, MAX_CMD_LEN);
+		sprintf(cmdBuff, "setenv serverip %s", SERVER_IP);		
+		run_command(cmdBuff, 0);
+		
+		memset(cmdBuff, 0, MAX_CMD_LEN);
+		sprintf(cmdBuff, "setenv ipaddr %s", IP_ADDR);	
+		run_command(cmdBuff, 0);
+
+		memset(cmdBuff, 0, MAX_CMD_LEN);
+		sprintf(cmdBuff, "tftp 0x80060000 %s", FIRMWARE_RECOVERY_NAME);	
+		run_command(cmdBuff, 0);
+
+		memcpy(&original_product_id, ORG_PRODUCT_ID_POS, PRODUCT_ID_VER_LEN);
+		memcpy(&original_product_ver, ORG_PRODUCT_VER_POS, PRODUCT_ID_VER_LEN);
+		
+		memcpy(&recovery_product_id, UP_PRODUCT_ID_POS, PRODUCT_ID_VER_LEN);
+		memcpy(&recovery_product_ver, UP_PRODUCT_VER_POS, PRODUCT_ID_VER_LEN);
+
+		printf("original_product_id = %02x\r\n ",original_product_id);
+		printf("original_product_ver = %02x\r\n ",original_product_ver);
+		printf("recovery_product_id = %02x\r\n ",recovery_product_id);
+		printf("recovery_product_ver = %02x\r\n ",recovery_product_ver);
+
+		if ((original_product_id == recovery_product_id)
+			 && (original_product_ver== recovery_product_ver))
+		{
+			printf("auto update firmware: product id verify sucess!\n");
+			s = getenv("filesize");
+
+			if (s)
+			{
+				file_size = simple_strtoul(s, NULL, 16);
+			}
+			printf("Firmware recovery: product id verify sucess!\n");
+			printf("Firmware recovery: FLASH_SIZE = %d filesize = 0x%x.\n", FLASH_SIZE, file_size);
+			/* Add 16M flash support, by fwz 131226 */
+			if (FLASH_SIZE == 8)
+			{
+				if (file_size == 0x7c0000)
+				{
+					run_command("erase 0x9f020000 +7c0000; cp.b 0x80060000 0x9f020000 7c0000", 0);
+				}
+				else if (file_size == 0x7e0200)
+				{
+					run_command("erase 0x9f020000 +7c0000; cp.b 0x80080200 0x9f020000 7c0000", 0);
+				}
+			}
+			else if (FLASH_SIZE == 16)
+			{
+				if (file_size == 0xf80000)
+				{
+					run_command("erase 0x9f020000 +f80000; cp.b 0x80060000 0x9f020000 f80000", 0);
+				}
+				else if (file_size == 0xfa0200)
+				{
+					run_command("erase 0x9f020000 +f80000; cp.b 0x80080200 0x9f020000 f80000", 0);
+				}
+			}	
+			do_reset (NULL, 0, 0, NULL);
+		}
+		else
+		{
+			printf("auto update firmware: product id verify fail!\n");
+			ath_wps_led_off();
+		}
+	}
+	else
+	{
+		ath_wps_led_off();
+	}	
+#endif
+
+/* end add auto upload firmware, 121123 */
+
 	if (bootdelay >= 0 && s && !abortboot (bootdelay)) {
 # ifdef CONFIG_AUTOBOOT_KEYED
 		int prev = disable_ctrlc(1);	/* disable Control C checking */
@@ -473,7 +583,7 @@ void main_loop (void)
 			reset_cmd_timeout();
 		}
 #endif
-		len = readline (CFG_PROMPT, 0);
+		len = readline (CFG_PROMPT);
 
 		flag = 0;	/* assume no special flags for now */
 		if (len > 0)
@@ -493,6 +603,7 @@ void main_loop (void)
 # endif
 		}
 #endif
+
 		if (len == -1)
 			puts ("<INTERRUPT>\n");
 		else
@@ -512,7 +623,7 @@ void main_loop (void)
  */
 void init_cmd_timeout(void)
 {
-	char *s = getenv ("bootretry");
+	char *s =   getenv ("bootretry");
 
 	if (s != NULL)
 		retry_time = (int)simple_strtol(s, NULL, 10);
@@ -531,6 +642,147 @@ void reset_cmd_timeout(void)
 	endtime = endtick(retry_time);
 }
 #endif
+
+/****************************************************************************/
+
+/*
+ * Prompt for input and read a line.
+ * If  CONFIG_BOOT_RETRY_TIME is defined and retry_time >= 0,
+ * time out when time goes past endtime (timebase time in ticks).
+ * Return:	number of read characters
+ *		-1 if break
+ *		-2 if timed out
+ */
+int readline (const char *const prompt)
+{
+	char   *p = console_buffer;
+	int	n = 0;				/* buffer index		*/
+	int	plen = 0;			/* prompt length	*/
+	int	col;				/* output column cnt	*/
+	char	c;
+
+	/* print prompt */
+	if (prompt) {
+		plen = strlen (prompt);
+		puts (prompt);
+	}
+	col = plen;
+
+	for (;;) {
+#ifdef CONFIG_BOOT_RETRY_TIME
+		while (!tstc()) {	/* while no incoming data */
+			if (retry_time >= 0 && get_ticks() > endtime)
+				return (-2);	/* timed out */
+		}
+#endif
+		WATCHDOG_RESET();		/* Trigger watchdog, if needed */
+
+#ifdef CONFIG_SHOW_ACTIVITY
+		while (!tstc()) {
+			extern void show_activity(int arg);
+			show_activity(0);
+		}
+#endif
+		c = getc();
+
+		/*
+		 * Special character handling
+		 */
+		switch (c) {
+		case '\r':				/* Enter		*/
+		case '\n':
+			*p = '\0';
+			puts ("\r\n");
+			return (p - console_buffer);
+
+		case '\0':				/* nul			*/
+			continue;
+
+		case 0x03:				/* ^C - break		*/
+			console_buffer[0] = '\0';	/* discard input */
+			return (-1);
+
+		case 0x15:				/* ^U - erase line	*/
+			while (col > plen) {
+				puts (erase_seq);
+				--col;
+			}
+			p = console_buffer;
+			n = 0;
+			continue;
+
+		case 0x17:				/* ^W - erase word 	*/
+			p=delete_char(console_buffer, p, &col, &n, plen);
+			while ((n > 0) && (*p != ' ')) {
+				p=delete_char(console_buffer, p, &col, &n, plen);
+			}
+			continue;
+
+		case 0x08:				/* ^H  - backspace	*/
+		case 0x7F:				/* DEL - backspace	*/
+			p=delete_char(console_buffer, p, &col, &n, plen);
+			continue;
+
+		default:
+			/*
+			 * Must be a normal character then
+			 */
+			if (n < CFG_CBSIZE-2) {
+				if (c == '\t') {	/* expand TABs		*/
+#ifdef CONFIG_AUTO_COMPLETE
+					/* if auto completion triggered just continue */
+					*p = '\0';
+					if (cmd_auto_complete(prompt, console_buffer, &n, &col)) {
+						p = console_buffer + n;	/* reset */
+						continue;
+					}
+#endif
+					puts (tab_seq+(col&07));
+					col += 8 - (col&07);
+				} else {
+					++col;		/* echo input		*/
+					putc (c);
+				}
+				*p++ = c;
+				++n;
+			} else {			/* Buffer full		*/
+				putc ('\a');
+			}
+		}
+	}
+}
+
+/****************************************************************************/
+
+static char * delete_char (char *buffer, char *p, int *colp, int *np, int plen)
+{
+	char *s;
+
+	if (*np == 0) {
+		return (p);
+	}
+
+	if (*(--p) == '\t') {			/* will retype the whole line	*/
+		while (*colp > plen) {
+			puts (erase_seq);
+			(*colp)--;
+		}
+		for (s=buffer; s<p; ++s) {
+			if (*s == '\t') {
+				puts (tab_seq+((*colp) & 07));
+				*colp += 8 - ((*colp) & 07);
+			} else {
+				++(*colp);
+				putc (*s);
+			}
+		}
+	} else {
+		puts (erase_seq);
+		(*colp)--;
+	}
+	(*np)--;
+	return (p);
+}
 
 /****************************************************************************/
 
@@ -690,23 +942,6 @@ static void process_macros (const char *input, char *output)
 #endif
 }
 
-
-/****************************************************************************
- * returns:
- *	1  - command executed, repeatable
- *	0  - command executed but not repeatable, interrupted commands are
- *	     always considered not repeatable
- *	-1 - not executed (unrecognized, bootd recursion or too many args)
- *           (If cmd is NULL or "" or longer than CFG_CBSIZE-1 it is
- *           considered unrecognized)
- *
- * WARNING:
- *
- * We must create a temporary copy of the command since the command we get
- * may be the result from getenv(), which returns a pointer directly to
- * the environment data, which may change magicly when the command we run
- * creates or modifies environment variables (like "bootp" does).
- */
 /****************************************************************************
  * returns:
  *	1  - command executed, repeatable
@@ -799,7 +1034,10 @@ int run_command (const char *cmd, int flag)
 		process_macros (token, finaltoken);
 
 		/* Extract arguments */
-		argc = parse_line (finaltoken, argv);
+		if ((argc = parse_line (finaltoken, argv)) == 0) {
+			rc = -1;	/* no command at all */
+			continue;
+		}
 
 		/* Look up command in command table */
 		if ((cmdtp = find_cmd(argv[0])) == NULL) {
@@ -825,9 +1063,9 @@ int run_command (const char *cmd, int flag)
 				puts ("'bootd' recursion detected\n");
 				rc = -1;
 				continue;
-			}
-			else
+			} else {
 				flag |= CMD_FLAG_BOOTD;
+			}
 		}
 #endif	/* CFG_CMD_BOOTD */
 

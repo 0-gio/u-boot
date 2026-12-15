@@ -28,17 +28,15 @@
 #include <command.h>
 #include <net.h>
 
-/* -------------------------------------------------------------------- */
-#if !defined(SHRINK_UBOOT)
+#if defined(CONFIG_I386) || defined(CONFIG_MIPS)
+DECLARE_GLOBAL_DATA_PTR;
+#endif
+#ifndef COMPRESSED_UBOOT
 int do_go (cmd_tbl_t *cmdtp, int flag, int argc, char *argv[])
 {
-
-#if defined(CONFIG_I386)
-	DECLARE_GLOBAL_DATA_PTR;
-#endif
 	ulong	addr, rc;
 	int     rcode = 0;
-#if  1
+
 	if (argc < 2) {
 		printf ("Usage:\n%s\n", cmdtp->usage);
 		return 1;
@@ -60,7 +58,12 @@ int do_go (cmd_tbl_t *cmdtp, int flag, int argc, char *argv[])
 	argv[0] = (char *)gd;
 #endif
 #if !defined(CONFIG_NIOS)
-	rc = ((ulong (*)(int, char *[]))addr) (--argc, &argv[1]);
+	if (argc > 2 && argv[2][0] == 'b') {
+		printf ("## Board info at 0x%08lX ...\n", gd->bd);
+		rc = ((ulong (*)(int, int, int, int))addr)(gd->bd, 0, 0, 0);
+	} else {
+		rc = ((ulong (*)(int, char *[]))addr) (--argc, &argv[1]);
+	}
 #else
 	/*
 	 * Nios function pointers are address >> 1
@@ -70,9 +73,9 @@ int do_go (cmd_tbl_t *cmdtp, int flag, int argc, char *argv[])
 	if (rc != 0) rcode = 1;
 
 	printf ("## Application terminated, rc = 0x%lX\n", rc);
-#endif	
 	return rcode;
 }
+
 /* -------------------------------------------------------------------- */
 
 U_BOOT_CMD(
@@ -81,7 +84,7 @@ U_BOOT_CMD(
 	"addr [arg ...]\n    - start application at address 'addr'\n"
 	"      passing 'arg' as arguments\n"
 );
-#endif //SHRINK_UBOOT
+#endif /* #ifndef COMPRESSED_UBOOT */
 extern int do_reset (cmd_tbl_t *cmdtp, int flag, int argc, char *argv[]);
 
 U_BOOT_CMD(
@@ -89,4 +92,3 @@ U_BOOT_CMD(
 	"reset   - Perform RESET of the CPU\n",
 	NULL
 );
-

@@ -16,12 +16,14 @@ void install_hdlr(int, interrupt_handler_t*, void*);
 void free_hdlr(int);
 void *malloc(size_t);
 void free(void*);
-__attribute__((nomips16)) void udelay(unsigned long);
-__attribute__((nomips16)) unsigned long get_timer(unsigned long);
+void udelay(unsigned long);
+unsigned long get_timer(unsigned long);
 void vprintf(const char *, va_list);
 void do_reset (void);
-
-int ustrtoul(const char *cp, char **endp, unsigned int base);
+#if (CONFIG_COMMANDS & CFG_CMD_I2C)
+int i2c_write (uchar, uint, int , uchar* , int);
+int i2c_read (uchar, uint, int , uchar* , int);
+#endif	/* CFG_CMD_I2C */
 
 void app_startup(char **);
 

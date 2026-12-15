@@ -79,17 +79,11 @@ typedef __kernel_clock_t	clock_t;
 typedef __kernel_caddr_t	caddr_t;
 #endif
 
-#define true (1)
-#define false (0)
-
 /* bsd */
 typedef unsigned char		u_char;
 typedef unsigned short		u_short;
 typedef unsigned int		u_int;
 typedef unsigned long		u_long;
-#ifdef MTK_MSDC
-typedef int			bool;
-#endif
 
 /* sysv */
 typedef unsigned char		unchar;
@@ -97,14 +91,6 @@ typedef unsigned short		ushort;
 typedef unsigned int		uint;
 typedef unsigned long		ulong;
 
-#ifdef MTK_MSDC
-typedef unsigned char       uint8;
-typedef unsigned short      uint16;
-typedef unsigned int        uint32;
-typedef signed char         int8;
-typedef signed short        int16;
-typedef signed int          int32;
-#endif
 #ifndef __BIT_TYPES_DEFINED__
 #define __BIT_TYPES_DEFINED__
 
@@ -134,31 +120,6 @@ typedef		__s64		int64_t;
  * any application/library that wants linux/types.h.
  */
 
-#ifdef __CHECKER__
-#define __bitwise__ __attribute__((bitwise))
-#else
-#define __bitwise__
-#endif
-#ifdef __CHECK_ENDIAN__
-#define __bitwise __bitwise__
-#else
-#define __bitwise
-#endif
-
-typedef __u16 __bitwise __le16;
-typedef __u16 __bitwise __be16;
-typedef __u32 __bitwise __le32;
-typedef __u32 __bitwise __be32;
-#if defined(__GNUC__)
-typedef __u64 __bitwise __le64;
-typedef __u64 __bitwise __be64;
-#endif
-typedef __u16 __bitwise __sum16;
-typedef __u32 __bitwise __wsum;
-
-
-typedef unsigned __bitwise__	gfp_t;
-
 struct ustat {
 	__kernel_daddr_t	f_tfree;
 	__kernel_ino_t		f_tinode;
@@ -166,5 +127,4 @@ struct ustat {
 	char			f_fpack[6];
 };
 
-typedef unsigned long int uintptr_t;
 #endif /* _LINUX_TYPES_H */

@@ -1,5 +1,3 @@
-#ifndef _MALLOC_H_
-#define _MALLOC_H_
 /*
   A version of malloc/free/realloc written by Doug Lea and released to the
   public domain.  Send questions/comments/complaints/performance data
@@ -942,4 +940,3 @@ struct mallinfo mALLINFo();
 #ifdef __cplusplus
 };  /* end of extern "C" */
 #endif
-#endif	/* !_MALLOC_H_ */

@@ -29,13 +29,20 @@
 #include <s_record.h>
 #include <net.h>
 #include <exports.h>
+#include <xyzModem.h>
 
-#if defined(ASUS_RTN14U) || defined(ASUS_RTAC52U) || defined(ASUS_RTAC51U) || defined(ASUS_RTN11P) || defined(ASUS_RTN54U) || defined(ASUS_RTAC1200HP) || defined(ASUS_RTN56UB1) || defined(ASUS_RTAC1200GA1) || defined(ASUS_RTAC1200GU) || defined(ASUS_RTAC54U) || defined(ASUS_RTAC1200) || defined(ASUS_RPAC56)  || defined(ASUS_RPAC87)
-extern int do_bootm (cmd_tbl_t *cmdtp, int flag, int argc, char *argv[]);
-#endif
+DECLARE_GLOBAL_DATA_PTR;
+
+/* lsz add 081222 */
+#if (CONFIG_COMMANDS & CFG_CMD_LOADB)
+static ulong load_serial_ymodem (ulong offset);
+#endif /* CFG_CMD_LOADB */
 
 #if (CONFIG_COMMANDS & CFG_CMD_LOADS)
 static ulong load_serial (ulong offset);
+/* Del by lsz 081222
+static ulong load_serial_ymodem (ulong offset);
+*/
 static int read_record (char *buf, ulong len);
 # if (CONFIG_COMMANDS & CFG_CMD_SAVES)
 static int save_serial (ulong offset, ulong size);
@@ -50,14 +57,12 @@ static int do_echo = 1;
 #if (CONFIG_COMMANDS & CFG_CMD_LOADS)
 int do_load_serial (cmd_tbl_t *cmdtp, int flag, int argc, char *argv[])
 {
-
 	ulong offset = 0;
 	ulong addr;
 	int i;
 	char *env_echo;
 	int rcode = 0;
 #ifdef	CFG_LOADS_BAUD_CHANGE
-	DECLARE_GLOBAL_DATA_PTR;
 	int load_baudrate, current_baudrate;
 
 	load_baudrate = current_baudrate = gd->baudrate;
@@ -85,12 +90,7 @@ int do_load_serial (cmd_tbl_t *cmdtp, int flag, int argc, char *argv[])
 			load_baudrate);
 		udelay(50000);
 		gd->baudrate = load_baudrate;
-#if defined(RT6855A_ASIC_BOARD) || defined(RT6855A_FPGA_BOARD)
-		bbu_uart_init();
-#else
 		serial_setbrg ();
-#endif
-
 		udelay(50000);
 		for (;;) {
 			if (getc() == '\r')
@@ -133,11 +133,7 @@ int do_load_serial (cmd_tbl_t *cmdtp, int flag, int argc, char *argv[])
 			current_baudrate);
 		udelay (50000);
 		gd->baudrate = current_baudrate;
-#if defined(RT6855A_ASIC_BOARD) || defined(RT6855A_FPGA_BOARD)
-		bbu_uart_init();
-#else
 		serial_setbrg ();
-#endif
 		udelay (50000);
 		for (;;) {
 			if (getc() == 0x1B) /* ESC */
@@ -179,7 +175,7 @@ load_serial (ulong offset)
 		    if (addr2info(store_addr)) {
 			int rc;
 
-			rc = flash_write((uchar *)binbuf,store_addr,binlen);
+			rc = flash_write((char *)binbuf,store_addr,binlen);
 			if (rc != 0) {
 				flash_perror (rc);
 				return (~0);
@@ -226,7 +222,6 @@ load_serial (ulong offset)
 static int
 read_record (char *buf, ulong len)
 {
-	DECLARE_GLOBAL_DATA_PTR;
 	char *p;
 	char c;
 
@@ -269,7 +264,6 @@ int do_save_serial (cmd_tbl_t *cmdtp, int flag, int argc, char *argv[])
 	ulong offset = 0;
 	ulong size   = 0;
 #ifdef	CFG_LOADS_BAUD_CHANGE
-	DECLARE_GLOBAL_DATA_PTR;
 	int save_baudrate, current_baudrate;
 
 	save_baudrate = current_baudrate = gd->baudrate;
@@ -294,12 +288,7 @@ int do_save_serial (cmd_tbl_t *cmdtp, int flag, int argc, char *argv[])
 			save_baudrate);
 		udelay(50000);
 		gd->baudrate = save_baudrate;
-#if defined(RT6855A_ASIC_BOARD) || defined(RT6855A_FPGA_BOARD)
-		bbu_uart_init();
-#else
 		serial_setbrg ();
-#endif
-
 		udelay(50000);
 		for (;;) {
 			if (getc() == '\r')
@@ -328,12 +317,7 @@ int do_save_serial (cmd_tbl_t *cmdtp, int flag, int argc, char *argv[])
 			(int)current_baudrate);
 		udelay (50000);
 		gd->baudrate = current_baudrate;
-#if defined(RT6855A_ASIC_BOARD) || defined(RT6855A_FPGA_BOARD)
-		bbu_uart_init();
-#else
 		serial_setbrg ();
-#endif
-
 		udelay (50000);
 		for (;;) {
 			if (getc() == 0x1B) /* ESC */
@@ -454,10 +438,9 @@ int  his_pad_count;  /* number of pad chars he needs */
 char his_pad_char;   /* pad chars he needs */
 char his_quote;      /* quote chars he'll use */
 
+#ifndef COMPRESSED_UBOOT
 int do_load_serial_bin (cmd_tbl_t *cmdtp, int flag, int argc, char *argv[])
 {
-
-	DECLARE_GLOBAL_DATA_PTR;
 	ulong offset = 0;
 	ulong addr;
 	int load_baudrate, current_baudrate;
@@ -490,12 +473,7 @@ int do_load_serial_bin (cmd_tbl_t *cmdtp, int flag, int argc, char *argv[])
 			load_baudrate);
 		udelay(50000);
 		gd->baudrate = load_baudrate;
-#if defined(RT6855A_ASIC_BOARD) || defined(RT6855A_FPGA_BOARD)
-		bbu_uart_init();
-#else
 		serial_setbrg ();
-#endif
-
 		udelay(50000);
 		for (;;) {
 			if (getc() == '\r')
@@ -503,32 +481,37 @@ int do_load_serial_bin (cmd_tbl_t *cmdtp, int flag, int argc, char *argv[])
 		}
 	}
 
-	printf ("## Ready for binary (kermit) download "
-		"to 0x%08lX at %d bps...\n",
-		offset,
-		load_baudrate);
-	addr = load_serial_bin (offset);
+	if (strcmp(argv[0],"loady")==0) {
+		printf ("## Ready for binary (ymodem) download "
+			"to 0x%08lX at %d bps...\n",
+			offset,
+			load_baudrate);
 
-	if (addr == ~0) {
-		load_addr = 0;
-		printf ("## Binary (kermit) download aborted\n");
-		rcode = 1;
+		addr = load_serial_ymodem (offset);
+
 	} else {
-		printf ("## Start Addr      = 0x%08lX\n", addr);
-		load_addr = addr;
-	}
 
+		printf ("## Ready for binary (kermit) download "
+			"to 0x%08lX at %d bps...\n",
+			offset,
+			load_baudrate);
+		addr = load_serial_bin (offset);
+
+		if (addr == ~0) {
+			load_addr = 0;
+			printf ("## Binary (kermit) download aborted\n");
+			rcode = 1;
+		} else {
+			printf ("## Start Addr      = 0x%08lX\n", addr);
+			load_addr = addr;
+		}
+	}
 	if (load_baudrate != current_baudrate) {
 		printf ("## Switch baudrate to %d bps and press ESC ...\n",
 			current_baudrate);
 		udelay (50000);
 		gd->baudrate = current_baudrate;
-#if defined(RT6855A_ASIC_BOARD) || defined(RT6855A_FPGA_BOARD)
-		bbu_uart_init();
-#else
 		serial_setbrg ();
-#endif
-
 		udelay (50000);
 		for (;;) {
 			if (getc() == 0x1B) /* ESC */
@@ -536,26 +519,6 @@ int do_load_serial_bin (cmd_tbl_t *cmdtp, int flag, int argc, char *argv[])
 		}
 	}
 
-#if defined(ASUS_RTN14U) || defined(ASUS_RTAC52U) || defined(ASUS_RTAC51U) || defined(ASUS_RTN11P) || defined(ASUS_RTN54U) || defined(ASUS_RTAC1200HP) || defined(ASUS_RTN56UB1) || defined(ASUS_RTAC1200GA1) || defined(ASUS_RTAC1200GU) || defined(ASUS_RTAC54U) || defined(ASUS_RTAC1200) || defined(ASUS_RPAC56)  || defined(ASUS_RPAC87)
-	if(argc==4) //run in sdram
-	{   
-		/* Loading ok, check if we should attempt an auto-start */
-		if (((s = getenv("autostart")) != NULL) && (strcmp(s,"yes") == 0)) {
-			char *local_args[2];
-			local_args[0] = argv[0];
-			local_args[1] = NULL;
-	
-	         	setenv("autostart", "no");
-       	  		s = getenv("bootfile");
-	      		printf("save bootfile= %s\n", s);
-         		saveenv();		
-      
-			printf ("Automatic boot of image at addr 0x%08lX ...\n",	load_addr);
-			rcode = do_bootm (cmdtp, 0, 1, local_args);
-
-		}
-	}
-#else	
 #ifdef CONFIG_AUTOSCRIPT
 	if (load_addr) {
 		char *s;
@@ -566,10 +529,9 @@ int do_load_serial_bin (cmd_tbl_t *cmdtp, int flag, int argc, char *argv[])
 		}
 	}
 #endif
-#endif	
-
 	return rcode;
 }
+#endif /* #ifndef COMPRESSED_UBOOT */
 
 
 static ulong load_serial_bin (ulong offset)
@@ -1018,6 +980,66 @@ START:
 	}
 	return ((ulong) os_data_addr - (ulong) bin_start_address);
 }
+
+static int getcxmodem(void) {
+	if (tstc()) 
+		return (getc());
+	return -1;
+}
+static ulong load_serial_ymodem (ulong offset)
+{
+	int size;
+	char buf[32];
+	int err;
+	int res;
+	connection_info_t info;
+	char 	ymodemBuf[1024];
+	ulong	store_addr = ~0;
+	ulong	addr = 0;
+
+	size=0;	
+	info.mode=xyzModem_ymodem;
+	res=xyzModem_stream_open(&info, &err);
+	if (!res) {
+	   
+	   while ((res=xyzModem_stream_read(ymodemBuf, 1024, &err)) > 0 ){
+		    store_addr = addr + offset;
+		    size+=res;
+		    addr+=res; 
+#ifndef CFG_NO_FLASH
+		    if (addr2info(store_addr)) {
+			int rc;
+
+			rc = flash_write((char *)ymodemBuf,store_addr,res);
+			if (rc != 0) {
+				flash_perror (rc);
+				return (~0);
+			}
+		    } else
+#endif
+		    {
+			memcpy ((char *)(store_addr), ymodemBuf, res);
+		    }
+	
+	   }
+	} 
+	else {
+		printf ("%s\n",xyzModem_error(err));
+	}
+	
+	xyzModem_stream_close(&err);
+  	xyzModem_stream_terminate(false,&getcxmodem);	
+
+
+	flush_cache (offset, size);
+
+	printf("## Total Size      = 0x%08x = %d Bytes\n", size, size);
+	sprintf(buf, "%X", size);
+	setenv("filesize", buf);
+
+	return offset;
+}
+
 #endif	/* CFG_CMD_LOADB */
 
 /* -------------------------------------------------------------------- */
@@ -1077,6 +1099,14 @@ U_BOOT_CMD(
 	" with offset 'off' and baudrate 'baud'\n"
 );
 
+U_BOOT_CMD(
+	loady, 3, 0,	do_load_serial_bin,
+	"loady   - load binary file over serial line (ymodem mode)\n",
+	"[ off ] [ baud ]\n"
+	"    - load binary file over serial line"
+	" with offset 'off' and baudrate 'baud'\n"
+);
+
 #endif	/* CFG_CMD_LOADB */
 
 /* -------------------------------------------------------------------- */
@@ -1107,5 +1137,4 @@ U_BOOT_CMD(
 	"[on|off]\n - change RTS/CTS hardware flow control over serial line\n"
 );
 
-#endif
-
+#endif /* CFG_CMD_HWFLOW */

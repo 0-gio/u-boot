@@ -1,5 +1,5 @@
 /*
- * (C) Copyright 2000
+ * (C) Copyright 2000-2005
  * Wolfgang Denk, DENX Software Engineering, wd@denx.de.
  *
  * See file CREDITS for list of people who contributed to this
@@ -19,6 +19,13 @@
  * along with this program; if not, write to the Free Software
  * Foundation, Inc., 59 Temple Place, Suite 330, Boston,
  * MA 02111-1307 USA
+ *
+ ********************************************************************
+ * NOTE: This header file defines an interface to U-Boot. Including
+ * this (unmodified) header file in another file is considered normal
+ * use of U-Boot, and does *not* fall under the heading of "derived
+ * work".
+ ********************************************************************
  */
 
 #ifndef __IMAGE_H__
@@ -68,6 +75,7 @@
 #define IH_CPU_NIOS		13	/* Nios-32	*/
 #define IH_CPU_MICROBLAZE	14	/* MicroBlaze   */
 #define IH_CPU_NIOS2		15	/* Nios-II	*/
+#define IH_CPU_BLACKFIN		16	/* Blackfin	*/
 
 /*
  * Image Types
@@ -123,8 +131,7 @@
 #define IH_COMP_NONE		0	/*  No	 Compression Used	*/
 #define IH_COMP_GZIP		1	/* gzip	 Compression Used	*/
 #define IH_COMP_BZIP2		2	/* bzip2 Compression Used	*/
-#define IH_COMP_LZMA            3       /* lzma Compression Used        */
-#define IH_COMP_XZ		5	/* xz    Compression Used       */
+#define IH_COMP_LZMA		3	/* lzma  Compression Used	*/
 
 #define IH_MAGIC	0x27051956	/* Image Magic Number		*/
 #define IH_NMLEN		32	/* Image Name Length		*/
@@ -133,88 +140,6 @@
  * all data in network byte order (aka natural aka bigendian)
  */
 
-/* If hw[i].kernel == ROOTFS_OFFSET_MAGIC,
- * rootfilesystem offset (uImage header size + kernel size)
- * can be calculated by following equation:
- * (hw[i].minor << 16) | (hw[i+1].major << 8) | (hw[i+1].minor)
- */
-#define ROOTFS_OFFSET_MAGIC	0xA9	/* Occupy two version_t		*/
-
-#define MAX_STRING 12
-#define MAX_VER 4
-
-typedef struct {
-       uint8_t major;
-       uint8_t minor; 
-} version_t;
-   
-typedef struct {
-       version_t kernel;
-       version_t fs;
-       char      productid[MAX_STRING];
-       version_t hw[MAX_VER*2];
-} TAIL;
-
-typedef struct  __attribute__ ((packed)) dram_header {
-#if defined(MT7620_ASIC_BOARD) || defined(MT7620_FPGA_BOARD)
-	uint16_t	ddr_self_refresh;
-	uint16_t	ddr_cfg11;
-	uint32_t	ddr_cfg10;
-#endif
-#if defined (RT6855A_ASIC_BOARD) || defined (RT6855A_FPGA_BOARD)
-	uint32_t	dram_pad_setting;
-	uint32_t	ddr_cfg2;
-	uint32_t	ddr_cfg3;
-	uint32_t	ddr_cfg4;
-#endif
-	uint8_t		dram_parm;	/* DRAM setting */
-	union{
-	uint8_t		dram_magic;	/* Magic number of DRAM setting (0x5a) */
-	struct {
-		uint8_t	cpu_pll_magic_l:4;	
-		uint8_t	dram_magic_h:4;
-		}u;
-	};
-	uint16_t	cpu_pll_cfg;
-#if defined(RT3052_ASIC_BOARD) || defined(RT3052_FPGA_BOARD) ||\
-	defined(RT3352_ASIC_BOARD) || defined(RT3352_FPGA_BOARD) ||\
-	defined(RT5350_ASIC_BOARD) || defined(RT5350_FPGA_BOARD) ||\
-	defined(RT3883_ASIC_BOARD) || defined(RT3883_FPGA_BOARD)
-	uint16_t	magic_lh;       /* low half word of magic number 0x5244 */
-	uint16_t	magic_hh;       /* high half word of magic number 0x4D41 */
-	union {
-	    struct {
-		uint8_t syscfg1;
-		uint8_t ddr_cfg3;
-		uint16_t resv1;
-		uint32_t resv2;
-	    }ddr;
-	    
-	    struct {
-		uint32_t sdram_cfg0;
-		uint32_t sdram_cfg1;
-	    }sdr;
-	};
-#else
-	uint8_t		magic;       /* magic number 0x68 */
-#if defined (RT6855A_ASIC_BOARD) || defined (RT6855A_FPGA_BOARD)
-	uint8_t		rsvd0[3];
-#else
-	uint8_t		reservd;
-	uint16_t	syscfg1_ddrcfg3_odt;
-#endif	
-	union {
-		struct {
-		uint32_t ddr_cfg0;
-		uint32_t ddr_cfg1;
-		}ddr;		
-		struct {
-		uint32_t sdram_cfg0;
-		uint32_t sdram_cfg1;
-		}sdr;
-	};
-#endif
-} dram_header_t;
 typedef struct image_header {
 	uint32_t	ih_magic;	/* Image Header Magic Number	*/
 	uint32_t	ih_hcrc;	/* Image Header CRC Checksum	*/
@@ -227,10 +152,7 @@ typedef struct image_header {
 	uint8_t		ih_arch;	/* CPU architecture		*/
 	uint8_t		ih_type;	/* Image Type			*/
 	uint8_t		ih_comp;	/* Compression Type		*/
-	union {
-		uint8_t		ih_name[IH_NMLEN];	/* Image Name		*/
-		TAIL		tail;		/* ASUS firmware infomation	*/
-	} u;
+	uint8_t		ih_name[IH_NMLEN];	/* Image Name		*/
 } image_header_t;
 
 
