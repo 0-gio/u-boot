@@ -20,22 +20,15 @@
  * The quirk devices support hasn't been given yet.
  */
 
-#include <asm/errno.h>
-
-#include <compiler.h>
 #include <common.h>
-
+#include <asm/byteorder.h>
 #include <usb.h>
-
+#include <malloc.h>
+#include <watchdog.h>
+#include <asm/cache.h>
+#include <asm/unaligned.h>
+#include <asm-generic/errno.h>
 #include "xhci.h"
-
-//#define USB_XHCI_DEBUG
-
-#ifdef	USB_XHCI_DEBUG
-#define	USB_XHCI_PRINTF(fmt,args...)	printf (fmt ,##args)
-#else
-#define USB_XHCI_PRINTF(fmt,args...)
-#endif
 
 #ifndef CONFIG_USB_MAX_CONTROLLER_COUNT
 #define CONFIG_USB_MAX_CONTROLLER_COUNT 1
@@ -117,49 +110,6 @@ static struct descriptor {
 
 static struct xhci_ctrl xhcic[CONFIG_USB_MAX_CONTROLLER_COUNT];
 
-/* TODO: copied from ehci.h - can be refactored? */
-/* xHCI spec says all registers are little endian */
-unsigned int xhci_readl(uint32_t volatile *regs)
-{
-	return readl(regs);
-}
-
-void xhci_writel(uint32_t volatile *regs, const unsigned int val)
-{
-	writel(val, regs);
-}
-
-/*
- * Registers should always be accessed with double word or quad word accesses.
- * Some xHCI implementations may support 64-bit address pointers.  Registers
- * with 64-bit address pointers should be written to with dword accesses by
- * writing the low dword first (ptr[0]), then the high dword (ptr[1]) second.
- * xHCI implementations that do not support 64-bit address pointers will ignore
- * the high dword, and write order is irrelevant.
- */
-u64 xhci_readq(__le64 volatile *regs)
-{
-	volatile unsigned int *ptr = (unsigned int *)regs;
-	__u64 val_lo, val_hi;
-
-	val_lo = readl(ptr);
-	val_hi = readl(ptr + 1);
-
-	return val_lo + (val_hi << 32);
-}
-
-void xhci_writeq(__le64 volatile *regs, const u64 val)
-{
-	unsigned int volatile *ptr = (unsigned int *)regs;
-	u32 val_lo = lower_32_bits(val);
-	/* FIXME */
-	u32 val_hi = 0;
-	writel(val_lo, ptr);
-	writel(val_hi, ptr + 1);
-}
-
-
-
 /**
  * Waits for as per specified amount of time
  * for the "result" to match with "done"
@@ -170,7 +120,7 @@ void xhci_writeq(__le64 volatile *regs, const u64 val)
  * @param usec	time to wait till
  * @return 0 if handshake is success else < 0 on failure
  */
-int handshake(uint32_t volatile *ptr, uint32_t mask,
+static int handshake(uint32_t volatile *ptr, uint32_t mask,
 					uint32_t done, int usec)
 {
 	uint32_t result;
@@ -211,7 +161,7 @@ static int xhci_start(struct xhci_hcor *hcor)
 	 */
 	ret = handshake(&hcor->or_usbsts, STS_HALT, 0, XHCI_MAX_HALT_USEC);
 	if (ret)
-		USB_XHCI_PRINTF("Host took too long to start, "
+		debug("Host took too long to start, "
 				"waited %u microseconds.\n",
 				XHCI_MAX_HALT_USEC);
 	return ret;
@@ -230,7 +180,7 @@ int xhci_reset(struct xhci_hcor *hcor)
 	int ret;
 
 	/* Halting the Host first */
-	USB_XHCI_PRINTF("// Halt the HC\n");
+	debug("// Halt the HC\n");
 	state = xhci_readl(&hcor->or_usbsts) & STS_HALT;
 	if (!state) {
 		cmd = xhci_readl(&hcor->or_usbcmd);
@@ -241,12 +191,12 @@ int xhci_reset(struct xhci_hcor *hcor)
 	ret = handshake(&hcor->or_usbsts,
 			STS_HALT, STS_HALT, XHCI_MAX_HALT_USEC);
 	if (ret) {
-		USB_XHCI_PRINTF("Host not halted after %u microseconds.\n",
+		printf("Host not halted after %u microseconds.\n",
 				XHCI_MAX_HALT_USEC);
 		return -EBUSY;
 	}
 
-	USB_XHCI_PRINTF("// Reset the HC\n");
+	debug("// Reset the HC\n");
 	cmd = xhci_readl(&hcor->or_usbcmd);
 	cmd |= CMD_RESET;
 	xhci_writel(&hcor->or_usbcmd, cmd);
@@ -296,7 +246,7 @@ static unsigned int xhci_get_ep_index(struct usb_endpoint_descriptor *desc)
  * @param ctx_change	flag to indicate the Context has changed or NOT
  * @return 0 on success, -1 on failure
  */
-static int xhci_configure_endpoints(struct usb_device *udev, int ctx_change)
+static int xhci_configure_endpoints(struct usb_device *udev, bool ctx_change)
 {
 	struct xhci_container_ctx *in_ctx;
 	struct xhci_virt_device *virt_dev;
@@ -315,7 +265,7 @@ static int xhci_configure_endpoints(struct usb_device *udev, int ctx_change)
 
 	switch (GET_COMP_CODE(le32_to_cpu(event->event_cmd.status))) {
 	case COMP_SUCCESS:
-		USB_XHCI_PRINTF("Successful %s command\n",
+		debug("Successful %s command\n",
 			ctx_change ? "Evaluate Context" : "Configure Endpoint");
 		break;
 	default:
@@ -445,7 +395,7 @@ static int xhci_address_device(struct usb_device *udev)
 	 * This is the first Set Address since device plug-in
 	 * so setting up the slot context.
 	 */
-	USB_XHCI_PRINTF("Setting up addressable devices\n");
+	debug("Setting up addressable devices\n");
 	xhci_setup_addressable_virt_dev(udev);
 
 	ctrl_ctx = xhci_get_input_control_ctx(virt_dev->in_ctx);
@@ -473,7 +423,7 @@ static int xhci_address_device(struct usb_device *udev)
 		ret = -ENODEV;
 		break;
 	case COMP_SUCCESS:
-		USB_XHCI_PRINTF("Successful Address Device command\n");
+		debug("Successful Address Device command\n");
 		udev->status = 0;
 		break;
 	default:
@@ -496,7 +446,7 @@ static int xhci_address_device(struct usb_device *udev)
 				virt_dev->out_ctx->size);
 	slot_ctx = xhci_get_slot_ctx(ctrl, virt_dev->out_ctx);
 
-	USB_XHCI_PRINTF("xHC internal address is: %d\n",
+	debug("xHC internal address is: %d\n",
 		le32_to_cpu(slot_ctx->dev_state) & DEV_ADDR_MASK);
 
 	return 0;
@@ -581,10 +531,10 @@ int xhci_check_maxpacket(struct usb_device *udev)
 	hw_max_packet_size = MAX_PACKET_DECODED(le32_to_cpu(ep_ctx->ep_info2));
 	max_packet_size = usb_endpoint_maxp(&ifdesc->ep_desc[0]);
 	if (hw_max_packet_size != max_packet_size) {
-		USB_XHCI_PRINTF("Max Packet Size for ep 0 changed.\n");
-		USB_XHCI_PRINTF("Max packet size in usb_device = %d\n", max_packet_size);
-		USB_XHCI_PRINTF("Max packet size in xHCI HW = %d\n", hw_max_packet_size);
-		USB_XHCI_PRINTF("Issuing evaluate context command.\n");
+		debug("Max Packet Size for ep 0 changed.\n");
+		debug("Max packet size in usb_device = %d\n", max_packet_size);
+		debug("Max packet size in xHCI HW = %d\n", hw_max_packet_size);
+		debug("Issuing evaluate context command.\n");
 
 		/* Set up the modified control endpoint 0 */
 		xhci_endpoint_copy(ctrl, ctrl->devs[slot_id]->in_ctx,
@@ -653,7 +603,7 @@ static void xhci_clear_port_change_bit(u16 wValue,
 	xhci_writel(addr, port_status | status);
 
 	port_status = xhci_readl(addr);
-	USB_XHCI_PRINTF("clear port %s change, actual port %d status  = 0x%x\n",
+	debug("clear port %s change, actual port %d status  = 0x%x\n",
 			port_change_bit, wIndex, port_status);
 }
 
@@ -667,7 +617,7 @@ static void xhci_clear_port_change_bit(u16 wValue,
  *	   same state, if the value was written to the port
  *	   status control register.
  */
-u32 xhci_port_state_to_neutral(u32 state)
+static u32 xhci_port_state_to_neutral(u32 state)
 {
 	/* Save read-only status and port state */
 	return (state & XHCI_PORT_RO) | (state & XHCI_PORT_RWS);
@@ -710,17 +660,17 @@ static int xhci_submit_root(struct usb_device *udev, unsigned long pipe,
 	case DeviceRequest | USB_REQ_GET_DESCRIPTOR:
 		switch (le16_to_cpu(req->value) >> 8) {
 		case USB_DT_DEVICE:
-			USB_XHCI_PRINTF("USB_DT_DEVICE request\n");
+			debug("USB_DT_DEVICE request\n");
 			srcptr = &descriptor.device;
 			srclen = 0x12;
 			break;
 		case USB_DT_CONFIG:
-			USB_XHCI_PRINTF("USB_DT_CONFIG config\n");
+			debug("USB_DT_CONFIG config\n");
 			srcptr = &descriptor.config;
 			srclen = 0x19;
 			break;
 		case USB_DT_STRING:
-			USB_XHCI_PRINTF("USB_DT_STRING config\n");
+			debug("USB_DT_STRING config\n");
 			switch (le16_to_cpu(req->value) & 0xff) {
 			case 0:	/* Language */
 				srcptr = "\4\3\11\4";
@@ -750,7 +700,7 @@ static int xhci_submit_root(struct usb_device *udev, unsigned long pipe,
 	case USB_REQ_GET_DESCRIPTOR | ((USB_DIR_IN | USB_RT_HUB) << 8):
 		switch (le16_to_cpu(req->value) >> 8) {
 		case USB_DT_HUB:
-			USB_XHCI_PRINTF("USB_DT_HUB config\n");
+			debug("USB_DT_HUB config\n");
 			srcptr = &descriptor.hub;
 			srclen = 0x8;
 			break;
@@ -760,7 +710,7 @@ static int xhci_submit_root(struct usb_device *udev, unsigned long pipe,
 		}
 		break;
 	case USB_REQ_SET_ADDRESS | (USB_RECIP_DEVICE << 8):
-		USB_XHCI_PRINTF("USB_REQ_SET_ADDRESS\n");
+		debug("USB_REQ_SET_ADDRESS\n");
 		ctrl->rootdev = le16_to_cpu(req->value);
 		break;
 	case DeviceOutRequest | USB_REQ_SET_CONFIGURATION:
@@ -779,18 +729,18 @@ static int xhci_submit_root(struct usb_device *udev, unsigned long pipe,
 			tmpbuf[0] |= USB_PORT_STAT_CONNECTION;
 			switch (reg & DEV_SPEED_MASK) {
 			case XDEV_FS:
-				USB_XHCI_PRINTF("SPEED = FULLSPEED\n");
+				debug("SPEED = FULLSPEED\n");
 				break;
 			case XDEV_LS:
-				USB_XHCI_PRINTF("SPEED = LOWSPEED\n");
+				debug("SPEED = LOWSPEED\n");
 				tmpbuf[1] |= USB_PORT_STAT_LOW_SPEED >> 8;
 				break;
 			case XDEV_HS:
-				USB_XHCI_PRINTF("SPEED = HIGHSPEED\n");
+				debug("SPEED = HIGHSPEED\n");
 				tmpbuf[1] |= USB_PORT_STAT_HIGH_SPEED >> 8;
 				break;
 			case XDEV_SS:
-				USB_XHCI_PRINTF("SPEED = SUPERSPEED\n");
+				debug("SPEED = SUPERSPEED\n");
 				tmpbuf[1] |= USB_PORT_STAT_SUPER_SPEED >> 8;
 				break;
 			}
@@ -876,7 +826,7 @@ static int xhci_submit_root(struct usb_device *udev, unsigned long pipe,
 		goto unknown;
 	}
 
-	USB_XHCI_PRINTF("scrlen = %d\n req->length = %d\n",
+	debug("scrlen = %d\n req->length = %d\n",
 		srclen, le16_to_cpu(req->length));
 
 	len = min(srclen, le16_to_cpu(req->length));
@@ -884,7 +834,7 @@ static int xhci_submit_root(struct usb_device *udev, unsigned long pipe,
 	if (srcptr != NULL && len > 0)
 		memcpy(buffer, srcptr, len);
 	else
-		USB_XHCI_PRINTF("Len is 0\n");
+		debug("Len is 0\n");
 
 	udev->act_len = len;
 	udev->status = 0;
@@ -1015,8 +965,6 @@ int usb_lowlevel_init(int index, enum usb_init_type init, void **controller)
 	val |= (val2 & ~HCS_SLOTS_MASK);
 	xhci_writel(&hcor->or_config, val);
 
-
-        mtk_xhci_scheduler_init();
 	/* initializing xhci data structures */
 	if (xhci_mem_init(ctrl, hccr, hcor) < 0)
 		return -ENOMEM;
@@ -1025,8 +973,6 @@ int usb_lowlevel_init(int index, enum usb_init_type init, void **controller)
 	descriptor.hub.bNbrPorts = ((reg & HCS_MAX_PORTS_MASK) >>
 						HCS_MAX_PORTS_SHIFT);
 	printf("Register %x NbrPorts %d\n", reg, descriptor.hub.bNbrPorts);
-	
-	enableXhciAllPortPower(hcor);
 
 	/* Port Indicators */
 	reg = xhci_readl(&hccr->cr_hccparams);
@@ -1044,14 +990,14 @@ int usb_lowlevel_init(int index, enum usb_init_type init, void **controller)
 		return -ENODEV;
 	}
 
-	xhci_writel(&ctrl->ir_set->irq_control, 0);
-	xhci_writel(&ctrl->ir_set->irq_pending, 0);
-
+	/* Zero'ing IRQ control register and IRQ pending register */
+	xhci_writel(&ctrl->ir_set->irq_control, 0x0);
+	xhci_writel(&ctrl->ir_set->irq_pending, 0x0);
 
 	reg = HC_VERSION(xhci_readl(&hccr->cr_capbase));
+	printf("USB XHCI %x.%02x\n", reg >> 8, reg & 0xff);
 
 	*controller = &xhcic[index];
-
 
 	return 0;
 }
@@ -1070,7 +1016,7 @@ int usb_lowlevel_stop(int index)
 
 	xhci_reset(ctrl->hcor);
 
-	USB_XHCI_PRINTF("// Disabling event ring interrupts\n");
+	debug("// Disabling event ring interrupts\n");
 	temp = xhci_readl(&ctrl->hcor->or_usbsts);
 	xhci_writel(&ctrl->hcor->or_usbsts, temp & ~STS_EINT);
 	temp = xhci_readl(&ctrl->ir_set->irq_pending);
@@ -1082,4 +1028,3 @@ int usb_lowlevel_stop(int index)
 
 	return 0;
 }
-

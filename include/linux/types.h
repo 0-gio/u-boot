@@ -1,12 +1,9 @@
 #ifndef _LINUX_TYPES_H
 #define _LINUX_TYPES_H
 
-#ifdef	__KERNEL__
-#include <linux/config.h>
-#endif
-
 #include <linux/posix_types.h>
 #include <asm/types.h>
+#include <stdbool.h>
 
 #ifndef __KERNEL_STRICT_NAMES
 
@@ -79,17 +76,11 @@ typedef __kernel_clock_t	clock_t;
 typedef __kernel_caddr_t	caddr_t;
 #endif
 
-#define true (1)
-#define false (0)
-
 /* bsd */
 typedef unsigned char		u_char;
 typedef unsigned short		u_short;
 typedef unsigned int		u_int;
 typedef unsigned long		u_long;
-#ifdef MTK_MSDC
-typedef int			bool;
-#endif
 
 /* sysv */
 typedef unsigned char		unchar;
@@ -97,14 +88,6 @@ typedef unsigned short		ushort;
 typedef unsigned int		uint;
 typedef unsigned long		ulong;
 
-#ifdef MTK_MSDC
-typedef unsigned char       uint8;
-typedef unsigned short      uint16;
-typedef unsigned int        uint32;
-typedef signed char         int8;
-typedef signed short        int16;
-typedef signed int          int32;
-#endif
 #ifndef __BIT_TYPES_DEFINED__
 #define __BIT_TYPES_DEFINED__
 
@@ -133,7 +116,6 @@ typedef		__s64		int64_t;
  * Below are truly Linux-specific types that should never collide with
  * any application/library that wants linux/types.h.
  */
-
 #ifdef __CHECKER__
 #define __bitwise__ __attribute__((bitwise))
 #else
@@ -166,5 +148,4 @@ struct ustat {
 	char			f_fpack[6];
 };
 
-typedef unsigned long int uintptr_t;
 #endif /* _LINUX_TYPES_H */

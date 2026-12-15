@@ -11,7 +11,6 @@
 
 #include <usb_defs.h>
 #include <linux/usb/ch9.h>
-#include <asm/cache.h>
 
 /*
  * The EHCI spec says that we must align to at least 32 bytes.  However,
@@ -130,18 +129,16 @@ struct usb_device {
 	unsigned int slot_id;
 };
 
-
-enum usb_init_type {
-        USB_INIT_HOST,
-        USB_INIT_DEVICE
-};
-
-
 /*
  * You can initialize platform's USB host or device
  * ports by passing this enum as an argument to
  * board_usb_init().
  */
+enum usb_init_type {
+	USB_INIT_HOST,
+	USB_INIT_DEVICE
+};
+
 /**********************************************************************
  * this is how the lowlevel part communicate with the outer world
  */
@@ -215,7 +212,7 @@ int usb_cable_connected(void);
 #define USB_MAX_STOR_DEV 5
 block_dev_desc_t *usb_stor_get_dev(int index);
 int usb_stor_scan(int mode);
-void usb_stor_info(void);
+int usb_stor_info(void);
 
 #endif
 
@@ -320,15 +317,9 @@ int usb_set_interface(struct usb_device *dev, int interface, int alternate);
  * appropriately.
  */
 /* Create various pipes... */
-#if defined (RALINK_OHCI) || defined (RALINK_EHCI)
-#define create_pipe(dev,endpoint) \
-		(((dev)->devnum << 8) | (endpoint << 15) | ((dev)->speed << 26) | (dev)->maxpacketsize)
-#else
 #define create_pipe(dev,endpoint) \
 		(((dev)->devnum << 8) | ((endpoint) << 15) | \
 		(dev)->maxpacketsize)
-#endif
-
 #define default_pipe(dev) ((dev)->speed << 26)
 
 #define usb_sndctrlpipe(dev, endpoint)	((PIPE_CONTROL << 30) | \
@@ -379,8 +370,6 @@ int usb_set_interface(struct usb_device *dev, int interface, int alternate);
 #define usb_pipe_endpdev(pipe)	(((pipe) >> 8) & 0x7ff)
 #define usb_pipeendpoint(pipe)	(((pipe) >> 15) & 0xf)
 #define usb_pipedata(pipe)	(((pipe) >> 19) & 1)
-#define usb_pipespeed(pipe) (((pipe) >> 26) & 3)
-#define usb_pipeslow(pipe)  (usb_pipespeed(pipe) == USB_SPEED_LOW)
 #define usb_pipetype(pipe)	(((pipe) >> 30) & 3)
 #define usb_pipeisoc(pipe)	(usb_pipetype((pipe)) == PIPE_ISOCHRONOUS)
 #define usb_pipeint(pipe)	(usb_pipetype((pipe)) == PIPE_INTERRUPT)
@@ -426,6 +415,7 @@ struct usb_hub_device {
 	struct usb_hub_descriptor desc;
 };
 
+int usb_hub_probe(struct usb_device *dev, int ifnum);
 void usb_hub_reset(void);
 int hub_port_reset(struct usb_device *dev, int port,
 			  unsigned short *portstat);
