@@ -14,6 +14,9 @@
 #ifdef CONFIG_SYS_DIRECT_FLASH_TFTP
 #include <flash.h>
 #endif
+#include <dni_common.h>
+
+#include "nmrp.h"
 
 /* Well known TFTP port # */
 #define WELL_KNOWN_PORT	69
@@ -40,7 +43,6 @@
 
 static ulong TftpTimeoutMSecs = TIMEOUT;
 static int TftpTimeoutCountMax = TIMEOUT_COUNT;
-static ulong time_start;   /* Record time we started tftp */
 
 /*
  * These globals govern the timeout behavior when attempting a connection to a
@@ -100,6 +102,16 @@ static int	TftpFinalBlock;	/* 1 if we have sent the last block */
 #define STATE_RECV_WRQ	6
 #define STATE_SEND_WRQ	7
 
+uchar TestNmrpIP[2] = {192,168};
+static int Nmrp_Waiting_TimeoutCount = 0;
+static int nmrpconfflag = 1;
+
+#define STATE_WRQ 10
+#define STATE_BAD_IMAGE_TYPE 11
+#define STATE_BAD_IMAGE_CHKSUM 12
+static int TftpClientPort;
+static uchar ImageCheckSum = 0;
+
 /* default TFTP block size */
 #define TFTP_BLOCK_SIZE		512
 /* sequence number is 16 bit */
@@ -157,7 +169,7 @@ mcast_cleanup(void)
 #endif	/* CONFIG_MCAST_TFTP */
 
 static inline void
-store_block(int block, uchar *src, unsigned len)
+store_block(unsigned block, uchar *src, unsigned len)
 {
 	ulong offset = block * TftpBlkSize + TftpBlockWrapOffset;
 	ulong newsize = offset + len;
@@ -184,6 +196,16 @@ store_block(int block, uchar *src, unsigned len)
 	} else
 #endif /* CONFIG_SYS_DIRECT_FLASH_TFTP */
 	{
+		if(NetRunTftpServer)
+		{
+			uchar *dest=(uchar *)(load_addr + offset);
+			while(len--)
+			{
+				ImageCheckSum = (ImageCheckSum + (*src)) & 0xFF;
+				*dest++=*src++;
+			}
+		}
+		else
 		(void)memcpy((void *)(load_addr + offset), src, len);
 	}
 #ifdef CONFIG_MCAST_TFTP
@@ -281,7 +303,7 @@ static void update_block_number(void)
 	 * number of 0 this means that there was a wrap
 	 * around of the (16 bit) counter.
 	 */
-	if (TftpBlock == 0 && TftpLastBlock != 0) {
+	if (TftpBlock == 0) {
 		TftpBlockWrap++;
 		TftpBlockWrapOffset += TftpBlkSize * TFTP_SEQUENCE_SIZE;
 		TftpTimeoutCount = 0; /* we've done well, reset thhe timeout */
@@ -300,12 +322,6 @@ static void tftp_complete(void)
 		TftpNumchars++;
 	}
 #endif
-	time_start = get_timer(time_start);
-	if (time_start > 0) {
-		puts("\n\t ");	/* Line up with "Loading: " */
-		print_size(NetBootFileXferSize /
-			time_start * 1000, "/s");
-	}
 	puts("\ndone\n");
 	net_set_state(NETLOOP_SUCCESS);
 }
@@ -425,8 +441,43 @@ TftpSend(void)
 		pkt += 18 /*strlen("File has bad magic")*/ + 1;
 		len = pkt - xp;
 		break;
+		case STATE_BAD_IMAGE_TYPE:
+			xp = pkt;
+			s = (ushort *)pkt;
+			*s++=htons(TFTP_ERROR);
+			*s++=htons(2);
+			pkt = (uchar *)s;
+			strcpy ((char *)pkt, "No binary mode used");
+			pkt += 19/*strlen("No binary mode used")*/ + 1;
+			len = pkt - xp;
+			break;
+		case STATE_BAD_IMAGE_CHKSUM:
+			xp = pkt;
+			s=(ushort *)pkt;
+			*s++=htons(TFTP_ERROR);
+			*s++=htons(2);
+			pkt = (uchar *)s;
+			strcpy ((char *)pkt, "File has bad checksum");
+			pkt += 21 /*"File has bad checksum"*/ +1;
+			len = pkt -xp;
+			break;
 	}
 
+	if (NetRunTftpServer)
+	{
+		NetSendUDPPacket(TftpClientEther, TftpClientIP, TftpClientPort,TftpOurPort,len);
+		if (TftpState == STATE_BAD_IMAGE_TYPE)
+		{
+			puts("\nNo binary mode used!\n");
+			ResetTftpServer();
+		}
+		else if (TftpState == STATE_BAD_IMAGE_CHKSUM)
+		{
+			puts("File has bad checksum!\n");
+			ResetTftpServer();
+		}
+	}
+	else
 	NetSendUDPPacket(NetServerEther, TftpRemoteIP, TftpRemotePort,
 			 TftpOurPort, len);
 }
@@ -446,8 +497,8 @@ static void
 TftpHandler(uchar *pkt, unsigned dest, IPaddr_t sip, unsigned src,
 	    unsigned len)
 {
-	__be16 proto;
-	__be16 *s;
+	ushort proto;
+	ushort *s;
 	int i;
 
 	if (dest != TftpOurPort) {
@@ -465,7 +516,7 @@ TftpHandler(uchar *pkt, unsigned dest, IPaddr_t sip, unsigned src,
 		return;
 	len -= 2;
 	/* warning: don't use increment (++) in ntohs() macros!! */
-	s = (__be16 *)pkt;
+	s = (ushort *)pkt;
 	proto = *s++;
 	pkt = (uchar *)s;
 	switch (ntohs(proto)) {
@@ -556,7 +607,7 @@ TftpHandler(uchar *pkt, unsigned dest, IPaddr_t sip, unsigned src,
 		if (len < 2)
 			return;
 		len -= 2;
-		TftpBlock = ntohs(*(__be16 *)pkt);
+		TftpBlock = ntohs(*(ushort *)pkt);
 
 		update_block_number();
 
@@ -644,9 +695,9 @@ TftpHandler(uchar *pkt, unsigned dest, IPaddr_t sip, unsigned src,
 
 	case TFTP_ERROR:
 		printf("\nTFTP error: '%s' (%d)\n",
-		       pkt + 2, ntohs(*(__be16 *)pkt));
+		       pkt + 2, ntohs(*(ushort *)pkt));
 
-		switch (ntohs(*(__be16 *)pkt)) {
+		switch (ntohs(*(ushort *)pkt)) {
 		case TFTP_ERR_FILE_NOT_FOUND:
 		case TFTP_ERR_ACCESS_DENIED:
 			puts("Not retrying...\n");
@@ -782,7 +833,6 @@ void TftpStart(enum proto_t protocol)
 		TftpState = STATE_SEND_RRQ;
 	}
 
-	time_start = get_timer(0);
 	TftpTimeoutCountMax = TftpRRQTimeoutCountMax;
 
 	NetSetTimeout(TftpTimeoutMSecs, TftpTimeout);
@@ -849,11 +899,219 @@ TftpStartServer(void)
 
 	TftpState = STATE_RECV_WRQ;
 	net_set_udp_handler(TftpHandler);
-
-	/* zero out server ether in case the server ip has changed */
-	memset(NetServerEther, 0, 6);
 }
 #endif /* CONFIG_CMD_TFTPSRV */
+
+static int TftpServerWaiting = 1;
+static uint TftpLedCount = 0;
+
+static void
+TftpServerTimeout (void)
+{
+	ulong timeout = TIMEOUT;
+
+	workaround_duplicate_tftp_data_packet_bug_of_nmrp_server();
+	if(TftpServerWaiting)
+	{
+		if(NmrpState == STATE_CONFIGING )
+		{
+			if(nmrpconfflag){
+				puts("\nwaiting nmrp server to upload firmware!\n");
+				nmrpconfflag = 0;
+			}
+			if( ++Nmrp_Waiting_TimeoutCount > NMRP_MAX_RETRY_TFTP_UL)
+			{
+				puts("\n retry tftp_upload count exceeded;\n");
+				Nmrp_Waiting_TimeoutCount = 0;
+				NmrpState = STATE_LISTENING;
+				NmrpSend();
+			}else{
+				puts("T");
+				NmrpSend();
+				NetSetTimeout((NMRP_TIMEOUT_REQ*CONFIG_SYS_HZ)/2,TftpServerTimeout);
+			}
+		}else{
+		TftpLedCount++;
+		if ((TftpLedCount % 2)== 1)
+		{
+			printf("Upgrade Mode\b\b\b\b\b\b\b\b\b\b\b\b");
+			/*power LED (GREEN) 0.25 second on */
+			board_power_led(0);
+			NetSetTimeout ((CONFIG_SYS_HZ*1)/4, TftpServerTimeout);
+		}else{
+			/* power LED (GREEN) 0.75 second off */
+			board_power_led(1);
+			printf("            \b\b\b\b\b\b\b\b\b\b\b\b");
+			NetSetTimeout ((CONFIG_SYS_HZ*3)/4, TftpServerTimeout);
+		}
+	}
+	}
+	else{
+		if (++TftpTimeoutCount > TIMEOUT_COUNT) {
+			puts ("\nRetry to wait TFTP Client's Data count exceeded; starting again\n");
+			ResetTftpServer ();
+		} else {
+			puts ("T ");
+			NetSetTimeout (timeout, TftpServerTimeout);
+			TftpSend ();
+		}
+	}
+}
+
+static void
+TftpServerHandler(uchar * pkt, unsigned dest, IPaddr_t sip, unsigned src,
+                  unsigned len)
+{
+	ushort  proto;
+	ushort *s;
+	ulong timeout = TIMEOUT;
+
+	workaround_duplicate_tftp_data_packet_bug_of_nmrp_server();
+	if (dest != TftpOurPort) {
+		return;
+	}
+	if (TftpState != STATE_WRQ && src != TftpClientPort) {
+		return;
+	}
+
+	if (len < 2) {
+		return;
+	}
+	len -= 2;
+	/* warning: don't use increment (++) in ntohs() macros!! */
+	s = (ushort *)pkt;
+	proto = *s++;
+	pkt = (uchar *)s;
+	switch(ntohs(proto)){
+		case TFTP_RRQ:
+		case TFTP_ACK:
+		case TFTP_OACK:
+			break;
+
+		case TFTP_WRQ:
+			TftpClientPort = src;
+			TftpServerWaiting = 0;
+
+			pkt += strlen((char *)pkt) + 1;
+
+			if(strcmp(pkt, "octet"))
+			{
+				TftpState = STATE_BAD_IMAGE_TYPE;
+			}
+			else
+			{
+				TftpState = STATE_OACK;
+				puts ("\nRcv:\n\t");
+			}
+			TftpSend (); /* Send ACK */
+			break;
+
+		case TFTP_DATA:
+			if (len < 2)
+				return;
+			len -= 2;
+			TftpBlock = ntohs(*(ushort *)pkt);
+
+			if (TftpBlock == 0)
+			{
+				TftpBlockWrap++;
+				TftpBlockWrapOffset += TFTP_BLOCK_SIZE * TFTP_SEQUENCE_SIZE;
+				printf ("\n\t %lu MB reveived\n\t ", TftpBlockWrapOffset>>20);
+			}
+
+			else
+			{
+				if (((TftpBlock - 1) % 10) == 0)
+				{
+					putc ('.');
+				}
+				else if ((TftpBlock % (10 * HASHES_PER_LINE)) == 0)
+				{
+					puts ("\n\t");
+				}
+			}
+			if (TftpState == STATE_OACK)
+			{
+				/* first block received */
+				TftpState = STATE_DATA;
+				TftpLastBlock = 0;
+				TftpBlockWrap = 0;
+				TftpBlockWrapOffset = 0;
+
+				if (TftpBlock != 1)
+				{
+					/* Assertion */
+					printf ("\nTFTP error: "
+						"First block is not block 1 (%ld)\n"
+						"Starting again\n\n",
+						TftpBlock);
+					ResetTftpServer ();
+					break;
+				}
+			}
+
+			if (TftpBlock == TftpLastBlock)
+			{
+				break;
+			}
+
+			TftpLastBlock = TftpBlock;
+			NetSetTimeout (timeout, TftpServerTimeout);
+
+			store_block (TftpBlock - 1, pkt + 2, len);
+			if(len < TFTP_BLOCK_SIZE)
+			{
+				ImageCheckSum = ~ImageCheckSum;
+				if (ImageCheckSum != 0x00 &&
+				    (!image_match_open_source_fw_id(
+						load_addr) &&
+				     !board_model_id_match_open_source_id()))
+				{
+					TftpState = STATE_BAD_IMAGE_CHKSUM;
+				}
+			}
+			TftpSend ();
+			if (len < TFTP_BLOCK_SIZE && TftpState == STATE_DATA)
+			{
+				puts ("\nDone!\n");
+				net_set_state(NETLOOP_SUCCESS);
+			}
+
+			break;
+
+		case TFTP_ERROR:
+			printf ("\nTFTP error: '%s' (%d)\n", pkt + 2, ntohs(*(ushort *)pkt));
+			puts ("Starting again\n\n");
+			ResetTftpServer();
+			break;
+	}
+}
+
+void
+TftpServerStart(void)
+{
+	if(NmrpState != STATE_CONFIGING)
+	puts ("\nThe Router is in TFTP Server Firmware Recovery mode NOW!\n");
+
+	printf("Listening on Port : 69, IP Address: %pI4 ...\n", &NetOurIP);
+	NetSetTimeout (CONFIG_SYS_HZ/10, TftpServerTimeout);
+	net_set_udp_handler(TftpServerHandler);
+
+	TftpOurPort  = WELL_KNOWN_PORT;
+	TftpTimeoutCount = 0;
+	TftpClientPort = 0;
+	TftpState = STATE_WRQ;
+	TftpBlock = 0;
+
+	TftpServerWaiting = 1;
+	TftpLedCount = 0;
+
+	ImageCheckSum = 0;
+
+	/* zero out client ether in case the client ip has changed */
+	memset(TftpClientEther, 0, 6);
+	TftpClientIP = 0;
+}
 
 #ifdef CONFIG_MCAST_TFTP
 /* Credits: atftp project.
