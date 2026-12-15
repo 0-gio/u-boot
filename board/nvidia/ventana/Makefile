@@ -24,7 +24,9 @@
 
 include $(TOPDIR)/config.mk
 
-$(shell mkdir -p $(obj)../seaboard)
+ifneq ($(OBJTREE),$(SRCTREE))
+$(shell mkdir -p $(obj)../common $(obj)../seaboard)
+endif
 
 LIB	= $(obj)lib$(BOARD).o
 

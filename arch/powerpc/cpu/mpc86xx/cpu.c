@@ -67,7 +67,7 @@ checkcpu(void)
 	}
 	puts("CPU:   ");
 
-	cpu = gd->arch.cpu;
+	cpu = gd->cpu;
 
 	puts(cpu->name);
 

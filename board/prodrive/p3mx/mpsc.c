@@ -962,7 +962,7 @@ static int galmpsc_set_snoop (int mpsc, int value)
 *       None.
 *
 * RETURN:
-*       true for success, false otherwise.
+*       True for success, false otherwise.
 *
 *******************************************************************************/
 
