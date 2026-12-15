@@ -1,1 +1,0 @@
-/home/dev/newUI_vr200v/lantiq/build_dir/linux-ltqcpe_AC750/u-boot-2010.06/lib_bootstrap/tune_ddr.c
