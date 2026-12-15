@@ -29,7 +29,7 @@
  */
 
 #include <asm/arch-ipq806x/iomap.h>
-#include <asm/arch-qcom-common/gpio.h>
+#include <asm/arch-ipq806x/gpio.h>
 #include <asm/io.h>
 
 /*******************************************************
@@ -40,33 +40,23 @@ unsigned int func - Functionality number
 unsigned int dir  - direction 0- i/p, 1- o/p
 unsigned int pull - pull up/down, no pull range(0-3)
 unsigned int drvstr - range (0 - 7)-> (2- 16)MA steps of 2
-unsigned int oe - 0 - Disable, 1- Enable.
+unsigned int enable - 1 - Disable, 2- Enable.
 
 Return : None
 *******************************************************/
 
 
 void gpio_tlmm_config(unsigned int gpio, unsigned int func,
-                      unsigned int out, unsigned int pull,
-                      unsigned int drvstr, unsigned int oe)
+                      unsigned int dir, unsigned int pull,
+                      unsigned int drvstr, unsigned int enable)
 {
         unsigned int val = 0;
         val |= pull;
         val |= func << 2;
         val |= drvstr << 6;
-        val |= oe << 9;
+        val |= enable << 9;
         unsigned int *addr = (unsigned int *)GPIO_CONFIG_ADDR(gpio);
         writel(val, addr);
-
-	/* Output value is only relevant if GPIO has been configured for fixed
-	 * output setting - i.e. func == 0 */
-	if (func == 0) {
-		addr = (unsigned int *)GPIO_IN_OUT_ADDR(gpio);
-		val = readl(addr);
-		val |= out << 1;
-		writel(val, addr);
-	}
-
         return;
 }
 

@@ -341,8 +341,6 @@ int	getenv_f     (const char *name, char *buf, unsigned len);
 ulong getenv_ulong(const char *name, int base, ulong default_val);
 #ifdef CONFIG_IPQ806X_ENV
 extern int	(*saveenv)   (void);
-#elif defined CONFIG_IPQ40XX_ENV
-extern int	(*saveenv)(void);
 #else
 int	saveenv	     (void);
 #endif
@@ -729,9 +727,6 @@ void	flush_dcache_range(unsigned long start, unsigned long stop);
 void	invalidate_dcache_range(unsigned long start, unsigned long stop);
 void	invalidate_dcache_all(void);
 void	invalidate_icache_all(void);
-void	set_l2_indirect_reg(u32 reg_addr, u32 val);
-void	clear_l2cache_err(void);
-u32 	get_l2_indirect_reg(u32 reg_addr);
 
 /* arch/$(ARCH)/lib/ticks.S */
 unsigned long long get_ticks(void);

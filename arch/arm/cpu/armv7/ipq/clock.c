@@ -16,7 +16,6 @@
 #include <asm/arch-ipq806x/nss/clock.h>
 #include <asm/arch-ipq806x/iomap.h>
 #include <asm/io.h>
-#include <asm/arch-qcom-common/clk.h>
 
 /**
  * uart_pll_vote_clk_enable - enables PLL8
@@ -69,7 +68,7 @@ static void usb_set_rate_mnd(unsigned int usb_port, unsigned int m,
 	/* Assert MND reset. */
 	setbits_le32(USB30_MASTER_CLK_NS, BIT(7));
 	/* Program M and D values. */
-	writel(MD8(16, m, 0, n), USB30_MASTER_CLK_MD);
+	writel(MD16(m, n), USB30_MASTER_CLK_MD);
 	/* Deassert MND reset. */
 	clrbits_le32(USB30_MASTER_CLK_NS, BIT(7));
 }
@@ -80,7 +79,7 @@ static void usb_set_rate_mnd_utmi(unsigned int usb_port, unsigned int m,
 	/* Assert MND reset. */
 	setbits_le32(USB30_MOC_UTMI_CLK_NS, BIT(7));
 	/* Program M and D values. */
-	writel(MD8(16, m, 0, n), USB30_MOC_UTMI_CLK_MD);
+	writel(MD16(m, n), USB30_MOC_UTMI_CLK_MD);
 	/* Deassert MND reset. */
 	clrbits_le32(USB30_MOC_UTMI_CLK_NS, BIT(7));
 }
@@ -129,7 +128,6 @@ static void usb_utmi_local_clock_enable(unsigned int usb_port, unsigned int n,
 	writel(reg_val, reg);
 
 	/* Enable root. */
-	reg_val = readl(reg);
 	reg_val |= USB_en_mask;
 	writel(reg_val, reg);
 }
@@ -168,7 +166,6 @@ static void usb_local_clock_enable(unsigned int usb_port, unsigned int n,
 	writel(reg_val, reg);
 
 	/* Enable root. */
-	reg_val = readl(reg);
 	reg_val |= USB_en_mask;
 	writel(reg_val, reg);
 }
@@ -261,7 +258,7 @@ static void uart_set_gsbi_clk(unsigned int gsbi_port)
 void usb_ss_core_clock_config(unsigned int usb_port, unsigned int m,
 		unsigned int n, unsigned int d, unsigned int clk_dummy)
 {
-	usb_set_rate_mnd(usb_port, m, n);
+	usb_set_rate_mnd(usb_port, m, d);
 	usb_pll_vote_clk_enable(clk_dummy);
 	usb_local_clock_enable(usb_port, n, m);
 	usb_set_master_clk(usb_port);
@@ -271,7 +268,7 @@ void usb_ss_core_clock_config(unsigned int usb_port, unsigned int m,
 void usb_ss_utmi_clock_config(unsigned int usb_port, unsigned int m,
 		unsigned int n, unsigned int d, unsigned int clk_dummy)
 {
-	usb_set_rate_mnd_utmi(usb_port, m, n);
+	usb_set_rate_mnd_utmi(usb_port, m, d);
 	usb_utmi_local_clock_enable(usb_port, n, m);
 	usb_set_utmi_clk(usb_port);
 	usb_set_utmi_1_clk(usb_port);
@@ -412,6 +409,8 @@ void pcie_clock_shutdown(clk_offset_t *pci_clk)
 {
 	/* PCIE_ALT_REF_CLK_NS */
 	writel(0x0, pci_clk->alt_ref_clk_ns);
+	/* PCIE_ALT_REF_CLK_ACR */
+	writel(0x0, pci_clk->alt_ref_clk_acr);
 
 	/* PCIE20_PARF_PHY_REFCLK */
 	writel(0x1019, pci_clk->parf_phy_refclk);
@@ -434,6 +433,8 @@ void pcie_clock_config(clk_offset_t *pci_clk)
 	/* PCIE_ALT_REF_CLK_NS */
 	writel(0x0A59, pci_clk->alt_ref_clk_ns);
 
+	/* PCIE_ALT_REF_CLK_ACR */
+	writel(0x0, pci_clk->alt_ref_clk_acr);
 
 	/* PCIE_ACLK_FS */
 	writel(0x4F, pci_clk->aclk_fs);

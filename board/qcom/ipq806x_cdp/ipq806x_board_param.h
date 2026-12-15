@@ -17,7 +17,7 @@
 #include <asm/arch-ipq806x/iomap.h>
 #include "ipq806x_cdp.h"
 #include "../board/qcom/common/athrs17_phy.h"
-#include <asm/arch-qcom-common/gpio.h>
+#include <asm/arch-ipq806x/gpio.h>
 #include <asm/arch-ipq806x/nss/msm_ipq806x_gmac.h>
 #include <phy.h>
 #include <asm/sizes.h>
@@ -27,30 +27,34 @@ gpio_func_data_t gmac0_gpio[] = {
 	{
 		.gpio = 0,
 		.func = 1,
+		.dir = GPIO_OUTPUT,
 		.pull = GPIO_NO_PULL,
 		.drvstr = GPIO_8MA,
-		.oe = GPIO_OE_DISABLE
+		.enable = GPIO_ENABLE
 	},
 	{
 		.gpio = 1,
 		.func = 1,
+		.dir = GPIO_OUTPUT,
 		.pull = GPIO_NO_PULL,
 		.drvstr = GPIO_8MA,
-		.oe = GPIO_OE_ENABLE
+		.enable = GPIO_DISABLE
 	},
 	{
 		.gpio = 2,
 		.func = 0,
+		.dir = GPIO_OUTPUT,
 		.pull = GPIO_NO_PULL,
 		.drvstr = GPIO_8MA,
-		.oe = GPIO_OE_DISABLE
+		.enable = GPIO_ENABLE
 	},
 	{
 		.gpio = 66,
 		.func = 0,
+		.dir = GPIO_OUTPUT,
 		.pull = GPIO_NO_PULL,
 		.drvstr = GPIO_16MA,
-		.oe = GPIO_OE_DISABLE
+		.enable = GPIO_ENABLE
 	},
 };
 
@@ -58,110 +62,115 @@ gpio_func_data_t gmac1_gpio[] = {
 	{
 		.gpio = 0,
 		.func = 1,
+		.dir = GPIO_OUTPUT,
 		.pull = GPIO_NO_PULL,
 		.drvstr = GPIO_8MA,
-		.oe = GPIO_OE_DISABLE
+		.enable = GPIO_ENABLE
 	},
 	{
 		.gpio = 1,
 		.func = 1,
+		.dir = GPIO_OUTPUT,
 		.pull = GPIO_NO_PULL,
 		.drvstr = GPIO_8MA,
-		.oe = GPIO_OE_ENABLE
+		.enable = GPIO_DISABLE
 	},
 	{
 		.gpio = 51,
 		.func = 2,
+		.dir = GPIO_OUTPUT,
 		.pull = GPIO_NO_PULL,
 		.drvstr = GPIO_8MA,
-		.oe = GPIO_OE_DISABLE
+		.enable = GPIO_ENABLE
 	},
 	{
 		.gpio = 52,
 		.func = 2,
+		.dir = GPIO_OUTPUT,
 		.pull = GPIO_NO_PULL,
 		.drvstr = GPIO_8MA,
-		.oe = GPIO_OE_DISABLE
+		.enable = GPIO_ENABLE
 	},
 	{
 		.gpio = 59,
 		.func = 2,
+		.dir = GPIO_OUTPUT,
 		.pull = GPIO_NO_PULL,
 		.drvstr = GPIO_8MA,
-		.oe = GPIO_OE_DISABLE
+		.enable = GPIO_ENABLE
 	},
 	{
 		.gpio = 60,
 		.func = 2,
+		.dir = GPIO_OUTPUT,
 		.pull = GPIO_NO_PULL,
 		.drvstr = GPIO_8MA,
-		.oe = GPIO_OE_DISABLE
+		.enable = GPIO_ENABLE
 	},
 	{
 		.gpio = 61,
 		.func = 2,
+		.dir = GPIO_OUTPUT,
 		.pull = GPIO_NO_PULL,
 		.drvstr = GPIO_8MA,
-		.oe = GPIO_OE_DISABLE
+		.enable = GPIO_ENABLE
 	},
 	{
 		.gpio = 62,
 		.func = 2,
+		.dir = GPIO_OUTPUT,
 		.pull = GPIO_NO_PULL,
 		.drvstr = GPIO_8MA,
-		.oe = GPIO_OE_DISABLE
+		.enable = GPIO_ENABLE
 	},
 	{
 		.gpio = 27,
 		.func = 2,
+		.dir = GPIO_OUTPUT,
 		.pull = GPIO_NO_PULL,
 		.drvstr = GPIO_8MA,
-		.oe = GPIO_OE_ENABLE
+		.enable = GPIO_DISABLE
 	},
 	{
 		.gpio = 28,
 		.func = 2,
+		.dir = GPIO_OUTPUT,
 		.pull = GPIO_NO_PULL,
 		.drvstr = GPIO_8MA,
-		.oe = GPIO_OE_ENABLE
+		.enable = GPIO_DISABLE
 	},
 	{
 		.gpio = 29,
 		.func = 2,
+		.dir = GPIO_OUTPUT,
 		.pull = GPIO_NO_PULL,
 		.drvstr = GPIO_8MA,
-		.oe = GPIO_OE_ENABLE
+		.enable = GPIO_DISABLE
 	},
 	{
 		.gpio = 30,
 		.func = 2,
+		.dir = GPIO_OUTPUT,
 		.pull = GPIO_NO_PULL,
 		.drvstr = GPIO_8MA,
-		.oe = GPIO_OE_ENABLE
+		.enable = GPIO_DISABLE
 	},
 	{
 		.gpio = 31,
 		.func = 2,
+		.dir = GPIO_OUTPUT,
 		.pull = GPIO_NO_PULL,
 		.drvstr = GPIO_8MA,
-		.oe = GPIO_OE_ENABLE
+		.enable = GPIO_DISABLE
 	},
 	{
 		.gpio = 32,
 		.func = 2,
+		.dir = GPIO_OUTPUT,
 		.pull = GPIO_NO_PULL,
 		.drvstr = GPIO_8MA,
-		.oe = GPIO_OE_ENABLE
+		.enable = GPIO_DISABLE
 	},
-};
-
-gpio_func_data_t storm_switch_gpio = {
-	.gpio = 26,
-	.func = 0,
-	.out = GPIO_OUT_LOW,
-	.pull = GPIO_PULL_DOWN,
-	.drvstr = GPIO_8MA,
-	.oe = GPIO_OE_ENABLE
 };
 
 #ifdef CONFIG_IPQ806X_PCI
@@ -219,25 +228,28 @@ gpio_func_data_t storm_switch_gpio = {
 gpio_func_data_t pci_0_rst_gpio = {
 		.gpio = PCIE_RST_GPIO,
 		.func = 1,
+		.dir = GPIO_OUTPUT,
 		.pull = GPIO_PULL_UP,
 		.drvstr = GPIO_12MA,
-		.oe = GPIO_OE_ENABLE
+		.enable = GPIO_DISABLE
 };
 
 gpio_func_data_t pci_1_rst_gpio = {
 		.gpio = PCIE_1_RST_GPIO,
 		.func = 1,
+		.dir = GPIO_OUTPUT,
 		.pull = GPIO_PULL_UP,
 		.drvstr = GPIO_12MA,
-		.oe = GPIO_OE_ENABLE
+		.enable = GPIO_DISABLE
 };
 
 gpio_func_data_t pci_2_rst_gpio = {
 		.gpio = PCIE_2_RST_GPIO,
 		.func = 1,
+		.dir = GPIO_OUTPUT,
 		.pull = GPIO_PULL_UP,
 		.drvstr = GPIO_12MA,
-		.oe = GPIO_OE_ENABLE
+		.enable = GPIO_DISABLE
 };
 
 clk_offset_t pcie_0_clk	= {
@@ -312,75 +324,75 @@ gpio_func_data_t emmc1_gpio[] = {
 		.func = 2,
 		.pull = GPIO_PULL_UP,
 		.drvstr = GPIO_10MA,
-		.oe = GPIO_OE_DISABLE
+		.enable = GPIO_ENABLE
 	},
 	{
 		.gpio = 39,
 		.func = 2,
 		.pull = GPIO_PULL_UP,
 		.drvstr = GPIO_10MA,
-		.oe = GPIO_OE_DISABLE
+		.enable = GPIO_ENABLE
 	},
 	{
 		.gpio = 40,
 		.func = 2,
 		.pull = GPIO_PULL_UP,
 		.drvstr = GPIO_10MA,
-		.oe = GPIO_OE_DISABLE
+		.enable = GPIO_ENABLE
 	},
 	{
 		.gpio = 41,
 		.func = 2,
 		.pull = GPIO_PULL_UP,
 		.drvstr = GPIO_10MA,
-		.oe = GPIO_OE_DISABLE
+		.enable = GPIO_ENABLE
 	},
 	{
 		.gpio = 42,
 		.func = 2,
 		.pull = GPIO_NO_PULL,
 		.drvstr = GPIO_16MA,
-		.oe = GPIO_OE_DISABLE
+		.enable = GPIO_ENABLE
 	},
 	{
 		.gpio = 43,
 		.func = 2,
 		.pull = GPIO_PULL_UP,
 		.drvstr = GPIO_10MA,
-		.oe = GPIO_OE_DISABLE
+		.enable = GPIO_ENABLE
 	},
 	{
 		.gpio = 44,
 		.func = 2,
 		.pull = GPIO_PULL_UP,
 		.drvstr = GPIO_10MA,
-		.oe = GPIO_OE_DISABLE
+		.enable = GPIO_ENABLE
 	},
 	{
 		.gpio = 45,
 		.func = 2,
 		.pull = GPIO_PULL_UP,
 		.drvstr = GPIO_10MA,
-		.oe = GPIO_OE_DISABLE
+		.enable = GPIO_ENABLE
 	},
 	{
 		.gpio = 46,
 		.func = 2,
 		.pull = GPIO_PULL_UP,
 		.drvstr = GPIO_10MA,
-		.oe = GPIO_OE_DISABLE
+		.enable = GPIO_ENABLE
 	},
 	{
 		.gpio = 47,
 		.func = 2,
 		.pull = GPIO_PULL_UP,
 		.drvstr = GPIO_10MA,
-		.oe = GPIO_OE_DISABLE
+		.enable = GPIO_ENABLE
 	},
 };
 #endif
 
-#define gmac_board_cfg(_b, _sec, _p, _p0, _p1, _mp, _pn, ...)		\
+#define gmac_board_cfg(_b, _sec, _p, _p0, _p1, _mp, _pn, ...)	\
 {									\
 	.base			= NSS_GMAC##_b##_BASE,			\
 	.unit			= _b,					\
@@ -389,8 +401,7 @@ gpio_func_data_t emmc1_gpio[] = {
 	.phy_addr		= { .count = _pn, { __VA_ARGS__ } },	\
 	.mac_pwr0		= _p0,					\
 	.mac_pwr1		= _p1,					\
-	.mac_conn_to_phy	= _mp,					\
-	.phy_name		= "IPQ MDIO"#_b		 		\
+	.mac_conn_to_phy	= _mp					\
 }
 
 #define gmac_board_cfg_invalid()	{ .unit = -1, }
@@ -408,7 +419,7 @@ board_ipq806x_params_t board_params[] = {
 		.uart_gsbi_base = UART_GSBI1_BASE,
 		.uart_dm_base = UART1_DM_BASE,
 		.uart_mnd_value = { 48, 125, 63 },
-		.usb_core_mnd_value = { 5, 32, 1 },
+		.usb_core_mnd_value = { 1, 5, 32 },
 		.usb_utmi_mnd_value = { 1, 40, 1 },
 		.flashdesc = NAND_NOR,
 		.flash_param = {
@@ -421,16 +432,18 @@ board_ipq806x_params_t board_params[] = {
 			{
 				.gpio = 51,
 				.func = 1,
+				.dir = GPIO_OUTPUT,
 				.pull = GPIO_NO_PULL,
 				.drvstr = GPIO_12MA,
-				.oe = GPIO_OE_ENABLE
+				.enable = GPIO_DISABLE
 			},
 			{
 				.gpio = 52,
 				.func = 1,
+				.dir = GPIO_INPUT,
 				.pull = GPIO_NO_PULL,
 				.drvstr = GPIO_12MA,
-				.oe = GPIO_OE_ENABLE
+				.enable = GPIO_DISABLE
 			},
 		},
 #ifdef CONFIG_IPQ806X_I2C
@@ -441,16 +454,18 @@ board_ipq806x_params_t board_params[] = {
 			{
 				.gpio = 13,
 				.func = 1,
+				.dir = GPIO_OUTPUT,
 				.pull = GPIO_NO_PULL,
 				.drvstr = GPIO_12MA,
-				.oe = GPIO_OE_ENABLE
+				.enable = GPIO_DISABLE
 			},
 			{
 				.gpio = 12,
 				.func = 1,
+				.dir = GPIO_INPUT,
 				.pull = GPIO_NO_PULL,
 				.drvstr = GPIO_12MA,
-				.oe = GPIO_OE_ENABLE
+				.enable = GPIO_DISABLE
 			},
 		},
 #endif
@@ -488,16 +503,18 @@ board_ipq806x_params_t board_params[] = {
 			{
 				.gpio = 22,
 				.func = 1,
+				.dir = GPIO_OUTPUT,
 				.pull = GPIO_NO_PULL,
 				.drvstr = GPIO_12MA,
-				.oe = GPIO_OE_ENABLE
+				.enable = GPIO_DISABLE
 			},
 			{
 				.gpio = 23,
 				.func = 1,
+				.dir = GPIO_INPUT,
 				.pull = GPIO_NO_PULL,
 				.drvstr = GPIO_12MA,
-				.oe = GPIO_OE_ENABLE
+				.enable = GPIO_DISABLE
 			},
 		},
 #ifdef CONFIG_IPQ806X_I2C
@@ -508,16 +525,18 @@ board_ipq806x_params_t board_params[] = {
 			{
 				.gpio = 13,
 				.func = 1,
+				.dir = GPIO_OUTPUT,
 				.pull = GPIO_NO_PULL,
 				.drvstr = GPIO_12MA,
-				.oe = GPIO_OE_ENABLE
+				.enable = GPIO_DISABLE
 			},
 			{
 				.gpio = 12,
 				.func = 1,
+				.dir = GPIO_INPUT,
 				.pull = GPIO_NO_PULL,
 				.drvstr = GPIO_12MA,
-				.oe = GPIO_OE_ENABLE
+				.enable = GPIO_DISABLE
 			},
 		},
 #endif
@@ -561,16 +580,18 @@ board_ipq806x_params_t board_params[] = {
 			{
 				.gpio = 22,
 				.func = 1,
+				.dir = GPIO_OUTPUT,
 				.pull = GPIO_NO_PULL,
 				.drvstr = GPIO_12MA,
-				.oe = GPIO_OE_ENABLE
+				.enable = GPIO_DISABLE
 			},
 			{
 				.gpio = 23,
 				.func = 1,
+				.dir = GPIO_INPUT,
 				.pull = GPIO_NO_PULL,
 				.drvstr = GPIO_12MA,
-				.oe = GPIO_OE_ENABLE
+				.enable = GPIO_DISABLE
 			},
 		},
 #ifdef CONFIG_IPQ806X_I2C
@@ -581,16 +602,18 @@ board_ipq806x_params_t board_params[] = {
 			{
 				.gpio = 13,
 				.func = 1,
+				.dir = GPIO_OUTPUT,
 				.pull = GPIO_NO_PULL,
 				.drvstr = GPIO_12MA,
-				.oe = GPIO_OE_ENABLE
+				.enable = GPIO_DISABLE
 			},
 			{
 				.gpio = 12,
 				.func = 1,
+				.dir = GPIO_INPUT,
 				.pull = GPIO_NO_PULL,
 				.drvstr = GPIO_12MA,
-				.oe = GPIO_OE_ENABLE
+				.enable = GPIO_DISABLE
 			},
 		},
 #endif
@@ -634,16 +657,18 @@ board_ipq806x_params_t board_params[] = {
 			{
 				.gpio = 22,
 				.func = 1,
+				.dir = GPIO_OUTPUT,
 				.pull = GPIO_NO_PULL,
 				.drvstr = GPIO_12MA,
-				.oe = GPIO_OE_ENABLE
+				.enable = GPIO_DISABLE
 			},
 			{
 				.gpio = 23,
 				.func = 1,
+				.dir = GPIO_INPUT,
 				.pull = GPIO_NO_PULL,
 				.drvstr = GPIO_12MA,
-				.oe = GPIO_OE_ENABLE
+				.enable = GPIO_DISABLE
 			},
 		},
 #ifdef CONFIG_IPQ806X_I2C
@@ -654,16 +679,18 @@ board_ipq806x_params_t board_params[] = {
 			{
 				.gpio = 13,
 				.func = 1,
+				.dir = GPIO_OUTPUT,
 				.pull = GPIO_NO_PULL,
 				.drvstr = GPIO_12MA,
-				.oe = GPIO_OE_ENABLE
+				.enable = GPIO_DISABLE
 			},
 			{
 				.gpio = 12,
 				.func = 1,
+				.dir = GPIO_INPUT,
 				.pull = GPIO_NO_PULL,
 				.drvstr = GPIO_12MA,
-				.oe = GPIO_OE_ENABLE
+				.enable = GPIO_DISABLE
 			},
 		},
 #endif
@@ -712,16 +739,18 @@ board_ipq806x_params_t board_params[] = {
 			{
 				.gpio = 22,
 				.func = 1,
+				.dir = GPIO_OUTPUT,
 				.pull = GPIO_NO_PULL,
 				.drvstr = GPIO_12MA,
-				.oe = GPIO_OE_ENABLE
+				.enable = GPIO_DISABLE
 			},
 			{
 				.gpio = 23,
 				.func = 1,
+				.dir = GPIO_INPUT,
 				.pull = GPIO_NO_PULL,
 				.drvstr = GPIO_12MA,
-				.oe = GPIO_OE_ENABLE
+				.enable = GPIO_DISABLE
 			},
 		},
 #ifdef CONFIG_IPQ806X_I2C
@@ -732,16 +761,18 @@ board_ipq806x_params_t board_params[] = {
 			{
 				.gpio = 13,
 				.func = 1,
+				.dir = GPIO_OUTPUT,
 				.pull = GPIO_NO_PULL,
 				.drvstr = GPIO_12MA,
-				.oe = GPIO_OE_ENABLE
+				.enable = GPIO_DISABLE
 			},
 			{
 				.gpio = 12,
 				.func = 1,
+				.dir = GPIO_INPUT,
 				.pull = GPIO_NO_PULL,
 				.drvstr = GPIO_12MA,
-				.oe = GPIO_OE_ENABLE
+				.enable = GPIO_DISABLE
 			},
 		},
 #endif
@@ -783,16 +814,18 @@ board_ipq806x_params_t board_params[] = {
 			{
 				.gpio = 22,
 				.func = 1,
+				.dir = GPIO_OUTPUT,
 				.pull = GPIO_NO_PULL,
 				.drvstr = GPIO_12MA,
-				.oe = GPIO_OE_ENABLE
+				.enable = GPIO_DISABLE
 			},
 			{
 				.gpio = 23,
 				.func = 1,
+				.dir = GPIO_INPUT,
 				.pull = GPIO_NO_PULL,
 				.drvstr = GPIO_12MA,
-				.oe = GPIO_OE_ENABLE
+				.enable = GPIO_DISABLE
 			},
 		},
 #ifdef CONFIG_IPQ806X_I2C
@@ -803,16 +836,18 @@ board_ipq806x_params_t board_params[] = {
 			{
 				.gpio = 13,
 				.func = 1,
+				.dir = GPIO_OUTPUT,
 				.pull = GPIO_NO_PULL,
 				.drvstr = GPIO_12MA,
-				.oe = GPIO_OE_ENABLE
+				.enable = GPIO_DISABLE
 			},
 			{
 				.gpio = 12,
 				.func = 1,
+				.dir = GPIO_INPUT,
 				.pull = GPIO_NO_PULL,
 				.drvstr = GPIO_12MA,
-				.oe = GPIO_OE_ENABLE
+				.enable = GPIO_DISABLE
 			},
 		},
 #endif
@@ -854,16 +889,18 @@ board_ipq806x_params_t board_params[] = {
 			{
 				.gpio = 10,
 				.func = 1,
+				.dir = GPIO_OUTPUT,
 				.pull = GPIO_NO_PULL,
 				.drvstr = GPIO_12MA,
-				.oe = GPIO_OE_ENABLE
+				.enable = GPIO_DISABLE
 			},
 			{
 				.gpio = 11,
 				.func = 1,
+				.dir = GPIO_INPUT,
 				.pull = GPIO_NO_PULL,
 				.drvstr = GPIO_12MA,
-				.oe = GPIO_OE_ENABLE
+				.enable = GPIO_DISABLE
 			},
 		},
 #ifdef CONFIG_IPQ806X_I2C
@@ -874,16 +911,18 @@ board_ipq806x_params_t board_params[] = {
 			{
 				.gpio = 13,
 				.func = 1,
+				.dir = GPIO_OUTPUT,
 				.pull = GPIO_NO_PULL,
 				.drvstr = GPIO_12MA,
-				.oe = GPIO_OE_ENABLE
+				.enable = GPIO_DISABLE
 			},
 			{
 				.gpio = 12,
 				.func = 1,
+				.dir = GPIO_INPUT,
 				.pull = GPIO_NO_PULL,
 				.drvstr = GPIO_12MA,
-				.oe = GPIO_OE_ENABLE
+				.enable = GPIO_DISABLE
 			},
 		},
 #endif
@@ -925,16 +964,18 @@ board_ipq806x_params_t board_params[] = {
 			{
 				.gpio = 10,
 				.func = 1,
+				.dir = GPIO_OUTPUT,
 				.pull = GPIO_NO_PULL,
 				.drvstr = GPIO_12MA,
-				.oe = GPIO_OE_ENABLE
+				.enable = GPIO_DISABLE
 			},
 			{
 				.gpio = 11,
 				.func = 1,
+				.dir = GPIO_INPUT,
 				.pull = GPIO_NO_PULL,
 				.drvstr = GPIO_12MA,
-				.oe = GPIO_OE_ENABLE
+				.enable = GPIO_DISABLE
 			},
 		},
 #ifdef CONFIG_IPQ806X_I2C
@@ -945,16 +986,18 @@ board_ipq806x_params_t board_params[] = {
 			{
 				.gpio = 13,
 				.func = 1,
+				.dir = GPIO_OUTPUT,
 				.pull = GPIO_NO_PULL,
 				.drvstr = GPIO_12MA,
-				.oe = GPIO_OE_ENABLE
+				.enable = GPIO_DISABLE
 			},
 			{
 				.gpio = 12,
 				.func = 1,
+				.dir = GPIO_INPUT,
 				.pull = GPIO_NO_PULL,
 				.drvstr = GPIO_12MA,
-				.oe = GPIO_OE_ENABLE
+				.enable = GPIO_DISABLE
 			},
 		},
 #endif
@@ -996,16 +1039,18 @@ board_ipq806x_params_t board_params[] = {
 			{
 				.gpio = 10,
 				.func = 1,
+				.dir = GPIO_OUTPUT,
 				.pull = GPIO_NO_PULL,
 				.drvstr = GPIO_12MA,
-				.oe = GPIO_OE_ENABLE
+				.enable = GPIO_DISABLE
 			},
 			{
 				.gpio = 11,
 				.func = 1,
+				.dir = GPIO_INPUT,
 				.pull = GPIO_NO_PULL,
 				.drvstr = GPIO_12MA,
-				.oe = GPIO_OE_ENABLE
+				.enable = GPIO_DISABLE
 			},
 		},
 #ifdef CONFIG_IPQ806X_I2C
@@ -1016,16 +1061,18 @@ board_ipq806x_params_t board_params[] = {
 			{
 				.gpio = 13,
 				.func = 1,
+				.dir = GPIO_OUTPUT,
 				.pull = GPIO_NO_PULL,
 				.drvstr = GPIO_12MA,
-				.oe = GPIO_OE_ENABLE
+				.enable = GPIO_DISABLE
 			},
 			{
 				.gpio = 12,
 				.func = 1,
+				.dir = GPIO_INPUT,
 				.pull = GPIO_NO_PULL,
 				.drvstr = GPIO_12MA,
-				.oe = GPIO_OE_ENABLE
+				.enable = GPIO_DISABLE
 			},
 		},
 #endif
@@ -1067,16 +1114,18 @@ board_ipq806x_params_t board_params[] = {
 			{
 				.gpio = 10,
 				.func = 1,
+				.dir = GPIO_OUTPUT,
 				.pull = GPIO_NO_PULL,
 				.drvstr = GPIO_12MA,
-				.oe = GPIO_OE_ENABLE
+				.enable = GPIO_DISABLE
 			},
 			{
 				.gpio = 11,
 				.func = 1,
+				.dir = GPIO_INPUT,
 				.pull = GPIO_NO_PULL,
 				.drvstr = GPIO_12MA,
-				.oe = GPIO_OE_ENABLE
+				.enable = GPIO_DISABLE
 			},
 		},
 #ifdef CONFIG_IPQ806X_I2C
@@ -1087,228 +1136,18 @@ board_ipq806x_params_t board_params[] = {
 			{
 				.gpio = 13,
 				.func = 1,
+				.dir = GPIO_OUTPUT,
 				.pull = GPIO_NO_PULL,
 				.drvstr = GPIO_12MA,
-				.oe = GPIO_OE_ENABLE
+				.enable = GPIO_DISABLE
 			},
 			{
 				.gpio = 12,
 				.func = 1,
+				.dir = GPIO_INPUT,
 				.pull = GPIO_NO_PULL,
 				.drvstr = GPIO_12MA,
-				.oe = GPIO_OE_ENABLE
-			},
-		},
-#endif
-#ifdef CONFIG_IPQ806X_PCI
-		.pcie_cfg = {
-			pcie_board_cfg(0),
-			pcie_board_cfg(1),
-			pcie_board_cfg(2),
-		}
-#endif /* CONFIG_IPQ806X_PCI */
-	},
-	{
-		.machid = MACH_TYPE_IPQ806X_AP160,
-		.ddr_size = (256 << 20),
-		.uart_gsbi = GSBI_4,
-		.uart_gsbi_base = UART_GSBI4_BASE,
-		.uart_dm_base = UART4_DM_BASE,
-		.uart_mnd_value = { 12, 625, 313 },
-		.usb_core_mnd_value = { 1, 5, 32 },
-		.usb_utmi_mnd_value = { 1, 40, 1 },
-		.gmac_gpio_count = ARRAY_SIZE(gmac1_gpio),
-		.gmac_gpio = gmac1_gpio,
-		.gmac_cfg = {
-			gmac_board_cfg(1, 1, RGMII, S17_RGMII0_1_8V,
-			S17_RGMII1_1_8V, 0, 1, 4),
-			gmac_board_cfg(2, 1, SGMII, S17_RGMII0_1_8V,
-			S17_RGMII1_1_8V, 0, 4, 0, 1, 2, 3),
-			gmac_board_cfg_invalid(),
-			gmac_board_cfg_invalid(),
-		},
-		.flashdesc = NAND_NOR,
-		.flash_param = {
-			.mode = NOR_SPI_MODE_0,
-			.bus_number = GSBI_BUS_5,
-			.chip_select = SPI_CS_0,
-			.vendor = SPI_NOR_FLASH_VENDOR_SPANSION,
-		},
-		.dbg_uart_gpio = {
-			{
-				.gpio = 10,
-				.func = 1,
-				.pull = GPIO_NO_PULL,
-				.drvstr = GPIO_12MA,
-				.oe = GPIO_OE_ENABLE
-			},
-			{
-				.gpio = 11,
-				.func = 1,
-				.pull = GPIO_NO_PULL,
-				.drvstr = GPIO_12MA,
-				.oe = GPIO_OE_ENABLE
-			},
-		},
-#ifdef CONFIG_IPQ806X_I2C
-		.i2c_gsbi = GSBI_4,
-		.i2c_gsbi_base = I2C_GSBI4_BASE,
-		.i2c_mnd_value = { 1, 4, 2 },
-		.i2c_gpio = {
-			{
-				.gpio = 13,
-				.func = 1,
-				.pull = GPIO_NO_PULL,
-				.drvstr = GPIO_12MA,
-				.oe = GPIO_OE_ENABLE
-			},
-			{
-				.gpio = 12,
-				.func = 1,
-				.pull = GPIO_NO_PULL,
-				.drvstr = GPIO_12MA,
-				.oe = GPIO_OE_ENABLE
-			},
-		},
-#endif
-#ifdef CONFIG_IPQ806X_PCI
-		.pcie_cfg = {
-			pcie_board_cfg(0),
-			pcie_board_cfg(1),
-			pcie_board_cfg(2),
-		}
-#endif /* CONFIG_IPQ806X_PCI */
-	},
-	{
-		.machid = MACH_TYPE_IPQ806X_AP160_2XX,
-		.ddr_size = (256 << 20),
-		.uart_gsbi = GSBI_4,
-		.uart_gsbi_base = UART_GSBI4_BASE,
-		.uart_dm_base = UART4_DM_BASE,
-		.uart_mnd_value = { 12, 625, 313 },
-		.usb_core_mnd_value = { 1, 5, 32 },
-		.usb_utmi_mnd_value = { 1, 40, 1 },
-		.gmac_gpio_count = ARRAY_SIZE(gmac1_gpio),
-		.gmac_gpio = gmac1_gpio,
-		.gmac_cfg = {
-			gmac_board_cfg(0, 0, QSGMII, 0,
-			0, 0, 1, 4),
-			gmac_board_cfg_invalid(),
-			gmac_board_cfg_invalid(),
-			gmac_board_cfg_invalid(),
-		},
-		.flashdesc = NAND_NOR,
-		.flash_param = {
-			.mode = NOR_SPI_MODE_0,
-			.bus_number = GSBI_BUS_5,
-			.chip_select = SPI_CS_0,
-			.vendor = SPI_NOR_FLASH_VENDOR_SPANSION,
-		},
-		.dbg_uart_gpio = {
-			{
-				.gpio = 10,
-				.func = 1,
-				.pull = GPIO_NO_PULL,
-				.drvstr = GPIO_12MA,
-				.oe = GPIO_OE_ENABLE
-			},
-			{
-				.gpio = 11,
-				.func = 1,
-				.pull = GPIO_NO_PULL,
-				.drvstr = GPIO_12MA,
-				.oe = GPIO_OE_ENABLE
-			},
-		},
-#ifdef CONFIG_IPQ806X_I2C
-		.i2c_gsbi = GSBI_4,
-		.i2c_gsbi_base = I2C_GSBI4_BASE,
-		.i2c_mnd_value = { 1, 4, 2 },
-		.i2c_gpio = {
-			{
-				.gpio = 13,
-				.func = 1,
-				.pull = GPIO_NO_PULL,
-				.drvstr = GPIO_12MA,
-				.oe = GPIO_OE_ENABLE
-			},
-			{
-				.gpio = 12,
-				.func = 1,
-				.pull = GPIO_NO_PULL,
-				.drvstr = GPIO_12MA,
-				.oe = GPIO_OE_ENABLE
-			},
-		},
-#endif
-#ifdef CONFIG_IPQ806X_PCI
-		.pcie_cfg = {
-			pcie_board_cfg(0),
-			pcie_board_cfg(1),
-			pcie_board_cfg(2),
-		}
-#endif /* CONFIG_IPQ806X_PCI */
-	},
-	{
-		.machid = MACH_TYPE_IPQ806X_AP161,
-		.ddr_size = (256 << 20),
-		.uart_gsbi = GSBI_4,
-		.uart_gsbi_base = UART_GSBI4_BASE,
-		.uart_dm_base = UART4_DM_BASE,
-		.uart_mnd_value = { 12, 625, 313 },
-		.usb_core_mnd_value = { 1, 5, 32 },
-		.usb_utmi_mnd_value = { 1, 40, 1 },
-		.gmac_gpio_count = ARRAY_SIZE(gmac1_gpio),
-		.gmac_gpio = gmac1_gpio,
-		.gmac_cfg = {
-			gmac_board_cfg(1, 1, RGMII, S17_RGMII0_1_8V,
-					S17_RGMII1_1_8V, 0, 1, 4),
-			gmac_board_cfg(2, 1, SGMII, S17_RGMII0_1_8V,
-					S17_RGMII1_1_8V, 0, 4, 0, 1, 2, 3),
-			gmac_board_cfg_invalid(),
-			gmac_board_cfg_invalid(),
-		},
-		.flashdesc = NAND_NOR,
-		.flash_param = {
-			.mode =	NOR_SPI_MODE_0,
-			.bus_number = GSBI_BUS_5,
-			.chip_select = SPI_CS_0,
-			.vendor = SPI_NOR_FLASH_VENDOR_SPANSION,
-		},
-		.dbg_uart_gpio = {
-			{
-				.gpio = 10,
-				.func = 1,
-				.pull = GPIO_NO_PULL,
-				.drvstr = GPIO_12MA,
-				.oe = GPIO_OE_ENABLE
-			},
-			{
-				.gpio = 11,
-				.func = 1,
-				.pull = GPIO_NO_PULL,
-				.drvstr = GPIO_12MA,
-				.oe = GPIO_OE_ENABLE
-			},
-		},
-#ifdef CONFIG_IPQ806X_I2C
-		.i2c_gsbi = GSBI_4,
-		.i2c_gsbi_base = I2C_GSBI4_BASE,
-		.i2c_mnd_value = { 1, 4, 2 },
-		.i2c_gpio = {
-			{
-				.gpio = 13,
-				.func = 1,
-				.pull = GPIO_NO_PULL,
-				.drvstr = GPIO_12MA,
-				.oe = GPIO_OE_ENABLE
-			},
-			{
-				.gpio = 12,
-				.func = 1,
-				.pull = GPIO_NO_PULL,
-				.drvstr = GPIO_12MA,
-				.oe = GPIO_OE_ENABLE
+				.enable = GPIO_DISABLE
 			},
 		},
 #endif
@@ -1332,14 +1171,11 @@ board_ipq806x_params_t board_params[] = {
 		.gmac_gpio_count = ARRAY_SIZE(gmac0_gpio),
 		.gmac_gpio = gmac0_gpio,
 		.gmac_cfg = {
-			gmac_board_cfg(0, 1, RGMII, S17_RGMII0_1_8V,
-					S17_RGMII1_1_8V, 0, 1, 4),
-			gmac_board_cfg(2, 1, SGMII, S17_RGMII0_1_8V,
-					S17_RGMII1_1_8V, 0, 3, 0, 1, 2),
+			gmac_board_cfg(0, 0, RGMII, 0, 0, 0, 1, 4),
 			gmac_board_cfg_invalid(),
+			gmac_board_cfg(2, 1, SGMII, 0, 0, 0, 4, 0, 1, 2, 3),
 			gmac_board_cfg_invalid(),
 		},
-		.switch_gpio = &storm_switch_gpio,
 		.flashdesc = ONLY_NOR,
 		.flash_param = {
 			.mode =	NOR_SPI_MODE_0,
@@ -1351,16 +1187,18 @@ board_ipq806x_params_t board_params[] = {
 			{
 				.gpio = 10,
 				.func = 1,
+				.dir = GPIO_OUTPUT,
 				.pull = GPIO_NO_PULL,
 				.drvstr = GPIO_12MA,
-				.oe = GPIO_OE_ENABLE
+				.enable = GPIO_DISABLE
 			},
 			{
 				.gpio = 11,
 				.func = 1,
+				.dir = GPIO_INPUT,
 				.pull = GPIO_NO_PULL,
 				.drvstr = GPIO_12MA,
-				.oe = GPIO_OE_ENABLE
+				.enable = GPIO_DISABLE
 			},
 		}
 

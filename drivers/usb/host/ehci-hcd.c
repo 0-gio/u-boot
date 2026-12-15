@@ -22,7 +22,6 @@
  */
 #include <common.h>
 #include <asm/byteorder.h>
-#include <asm/unaligned.h>
 #include <usb.h>
 #include <asm/io.h>
 #include <malloc.h>
@@ -720,12 +719,12 @@ unknown:
 	return -1;
 }
 
-int usb_lowlevel_stop(int index)
+int usb_lowlevel_stop(void)
 {
 	return ehci_hcd_stop();
 }
 
-int usb_lowlevel_init(int index, void **controller)
+int usb_lowlevel_init(void)
 {
 	uint32_t reg;
 	uint32_t cmd;
@@ -756,12 +755,10 @@ int usb_lowlevel_init(int index, void **controller)
 	printf("Register %x NbrPorts %d\n", reg, descriptor.hub.bNbrPorts);
 	/* Port Indicators */
 	if (HCS_INDICATOR(reg))
-		put_unaligned(get_unaligned(&descriptor.hub.wHubCharacteristics)
-				| 0x80, &descriptor.hub.wHubCharacteristics);
+		descriptor.hub.wHubCharacteristics |= 0x80;
 	/* Port Power Control */
 	if (HCS_PPC(reg))
-		put_unaligned(get_unaligned(&descriptor.hub.wHubCharacteristics)
-				| 0x01, &descriptor.hub.wHubCharacteristics);
+		descriptor.hub.wHubCharacteristics |= 0x01;
 
 	/* Start the host controller. */
 	cmd = ehci_readl(&hcor->or_usbcmd);

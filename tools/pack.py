@@ -1,5 +1,6 @@
+#!/usr/bin/env python
 #
-# Copyright (c) 2013-2015 The Linux Foundation. All rights reserved.
+# Copyright (c) 2013 The Linux Foundation. All rights reserved.
 #
 """
 Script to create a U-Boot flashable multi-image blob.
@@ -31,7 +32,7 @@ within U-Boot. The procedure to use this script is listed below.
      with address location where the image has been loaded. The script
      expects the variable 'imgaddr' to be set.
 
-     u-boot> imgaddr=0x88000000 source $imgaddr:script
+     u-boot> imgaddr=0x41000000 source $imgaddr:script
 
 Host-side Pre-req
 
@@ -109,97 +110,12 @@ def error(msg, ex=None):
 
 FlashInfo = namedtuple("FlashInfo", "type pagesize blocksize chipsize")
 ImageInfo = namedtuple("ProgInfo", "name filename type")
-PartInfo = namedtuple("PartInfo", "name offset length which_flash")
+PartInfo = namedtuple("PartInfo", "name offset length")
 
 def roundup(value, roundto):
     """Return the next largest multiple of 'roundto'."""
 
     return ((value + roundto - 1) // roundto) * roundto
-
-class GPT(object):
-    GPTheader = namedtuple("GPTheader", "signature revision header_size"
-                            " crc32 current_lba backup_lba first_usable_lba"
-                            " last_usable_lba disk_guid start_lba_part_entry"
-                            " num_part_entry part_entry_size part_crc32")
-    GPT_SIGNATURE = 'EFI PART'
-    GPT_REVISION = '\x00\x00\x01\x00'
-    GPT_HEADER_SIZE = 0x5C
-    GPT_HEADER_FMT = "<8s4sLL4xQQQQ16sQLLL"
-
-    GPTtable = namedtuple("GPTtable", "part_type unique_guid first_lba"
-                           " last_lba attribute_flag part_name")
-    GPT_TABLE_FMT = "<16s16sQQQ72s"
-
-    def __init__(self, filename, pagesize, blocksize, chipsize):
-        self.filename = filename
-        self.pagesize = pagesize
-        self.blocksize = blocksize
-        self.chipsize = chipsize
-        self.__partitions = OrderedDict()
-
-    def __validate_and_read_parts(self, part_fp):
-        """Validate the GPT and read the partition"""
-        part_fp.seek(self.blocksize, os.SEEK_SET)
-        gptheader_str = part_fp.read(struct.calcsize(GPT.GPT_HEADER_FMT))
-        gptheader = struct.unpack(GPT.GPT_HEADER_FMT, gptheader_str)
-        gptheader = GPT.GPTheader._make(gptheader)
-
-        if gptheader.signature != GPT.GPT_SIGNATURE:
-            error("Invalid signature")
-
-        if gptheader.revision != GPT.GPT_REVISION:
-            error("Unsupported GPT Revision")
-
-        if gptheader.header_size != GPT.GPT_HEADER_SIZE:
-            error("Invalid Header size")
-
-        # Adding GPT partition info. This has to be flashed first.
-        # GPT Header starts at LBA1 so (current_lba -1) will give the
-        # starting of primary GPT.
-        # blocksize will equal to gptheader.first_usuable_lba - current_lba + 1
-
-        name = "0:GPT"
-        block_start = gptheader.current_lba - 1
-        block_count = gptheader.first_usable_lba - gptheader.current_lba + 1
-        which_flash = 0
-        part_info = PartInfo(name, block_start, block_count, which_flash)
-        self.__partitions[name] = part_info
-
-        part_fp.seek(2 * self.blocksize, os.SEEK_SET)
-
-        for i in range(gptheader.num_part_entry):
-            gpt_table_str = part_fp.read(struct.calcsize(GPT.GPT_TABLE_FMT))
-            gpt_table = struct.unpack(GPT.GPT_TABLE_FMT, gpt_table_str)
-            gpt_table = GPT.GPTtable._make(gpt_table)
-
-            block_start = gpt_table.first_lba
-            block_count = gpt_table.last_lba - gpt_table.first_lba + 1
-
-            part_name = gpt_table.part_name.strip(chr(0))
-            name = part_name.replace('\0','')
-            part_info = PartInfo(name, block_start, block_count, which_flash)
-            self.__partitions[name] = part_info
-
-        # Adding the GPT Backup partition.
-        # GPT header backup_lba gives block number where the GPT backup header will be.
-        # GPT Backup header will start from offset of 32 blocks before
-        # the GPTheader.backup_lba. Backup GPT size is 33 blocks.
-        name = "0:GPTBACKUP"
-        block_start = gptheader.backup_lba - 32
-        block_count = 33
-        part_info = PartInfo(name, block_start, block_count, which_flash)
-        self.__partitions[name] = part_info
-
-    def get_parts(self):
-        """Returns a list of partitions present in the GPT."""
-
-        try:
-            with open(self.filename, "r") as part_fp:
-                self.__validate_and_read_parts(part_fp)
-        except IOError, e:
-            error("error opening %s" % self.filename, e)
-
-        return self.__partitions
 
 class MIBIB(object):
     Header = namedtuple("Header", "magic1 magic2 version age")
@@ -212,19 +128,17 @@ class MIBIB(object):
     TABLE_FMT = "<LLLL"
     TABLE_MAGIC1 = 0x55EE73AA
     TABLE_MAGIC2 = 0xE35EBDDB
-    TABLE_VERSION = 4
+    TABLE_VERSION = 3
 
     Entry = namedtuple("Entry", "name offset length"
                         " attr1 attr2 attr3 which_flash")
     ENTRY_FMT = "<16sLLBBBB"
 
-    def __init__(self, filename, pagesize, blocksize, chipsize, nand_blocksize, nand_chipsize):
+    def __init__(self, filename, pagesize, blocksize, chipsize):
         self.filename = filename
         self.pagesize = pagesize
         self.blocksize = blocksize
         self.chipsize = chipsize
-        self.nand_blocksize = nand_blocksize
-        self.nand_chipsize = nand_chipsize
         self.__partitions = OrderedDict()
 
     def __validate(self, part_fp):
@@ -261,23 +175,15 @@ class MIBIB(object):
             mentry = struct.unpack(MIBIB.ENTRY_FMT, mentry_str)
             mentry = MIBIB.Entry._make(mentry)
 
-            if mentry.which_flash == 0:
-                byte_offset = mentry.offset * self.blocksize
+            byte_offset = mentry.offset * self.blocksize
 
-                if mentry.length == 0xFFFFFFFF:
-                    byte_length = self.chipsize - byte_offset
-                else:
-                    byte_length = mentry.length * self.blocksize
+            if mentry.length == 0xFFFFFFFF:
+                byte_length = self.chipsize - byte_offset
             else:
-                byte_offset = mentry.offset * self.nand_blocksize
-
-                if mentry.length == 0xFFFFFFFF:
-                    byte_length = self.nand_chipsize - byte_offset
-                else:
-                    byte_length = mentry.length * self.nand_blocksize
+                byte_length = mentry.length * self.blocksize
 
             part_name = mentry.name.strip(chr(0))
-            part_info = PartInfo(part_name, byte_offset, byte_length, mentry.which_flash)
+            part_info = PartInfo(part_name, byte_offset, byte_length)
             self.__partitions[part_name] = part_info
 
     def __write_header(self, part_fp):
@@ -461,10 +367,9 @@ class FlashScript(object):
 class NandScript(FlashScript):
     """Class for creating NAND flash scripts."""
 
-    def __init__(self, flinfo, ipq_nand, spi_nand):
+    def __init__(self, flinfo, ipq_nand):
         FlashScript.__init__(self, flinfo)
         self.ipq_nand = ipq_nand
-        self.spi_nand = spi_nand
 
     def erase(self, offset, size):
         """Generate code, to erase the specified partition."""
@@ -475,31 +380,23 @@ class NandScript(FlashScript):
     def write(self, offset, size, yaffs):
         """Generate code, to write to a partition."""
 
-        if size > 0:
-            if yaffs:
-                self.append("nand write.yaffs $fileaddr 0x%08x 0x%08x"
+        if yaffs:
+            self.append("nand write.yaffs $fileaddr 0x%08x 0x%08x"
                         % (offset, size))
-            else:
-                size = roundup(size, self.pagesize)
-                self.append("nand write $fileaddr 0x%08x 0x%08x" % (offset, size))
+        else:
+            size = roundup(size, self.pagesize)
+            self.append("nand write $fileaddr 0x%08x 0x%08x" % (offset, size))
 
     def switch_layout(self, layout):
         """Generate code, to switch between sbl/linux layouts."""
 
         self.append("ipq_nand %s" % layout)
 
-    def probe(self):
-        if self.spi_nand == "true":
-            self.append("nand device 1")
-        else:
-            self.append("nand device 0")
-
 class NorScript(FlashScript):
     """Class for creating NAND flash scripts."""
 
-    def __init__(self, flinfo, spi_nand):
+    def __init__(self, flinfo):
         FlashScript.__init__(self, flinfo)
-        self.spi_nand = spi_nand
 
     def erase(self, offset, size):
         """Generate code, to erase the specified partition."""
@@ -510,51 +407,20 @@ class NorScript(FlashScript):
     def write(self, offset, size, yaffs):
         """Generate code, to write to a partition."""
 
-        if size > 0:
-            self.append("sf write $fileaddr 0x%08x 0x%08x" % (offset, size))
+        size = roundup(size, self.pagesize)
+        self.append("sf write $fileaddr 0x%08x 0x%08x" % (offset, size))
 
-    def nand_write(self, offset, part_size, img_size):
+    def nand_write(self, offset, size):
         """Handle the NOR + NAND case
            All binaries upto HLOS will go to NOR and Root FS will go to NAND
            Assumed all nand page sizes are less than are equal to 8KB
            """
-        if self.spi_nand == "true":
-            self.append("nand device 1 && nand erase 0x%08x 0x%08x" % (offset, part_size))
-        else:
-            self.append("nand device 0 && nand erase 0x%08x 0x%08x" % (offset, part_size))
-
-        if img_size > 0:
-            self.append("nand write $fileaddr 0x%08x 0x%08x" % (offset, img_size))
-
-
-    def probe(self):
-        self.append("sf probe")
+        common_max_pagesize = 8*KB
+        size = roundup(size, common_max_pagesize)
+        self.append("nand device 0 && nand erase.chip")
+        self.append("nand write $fileaddr 0x%08x 0x%08x" % (offset, size))
 
     def switch_layout(self, layout):
-        pass
-
-class EmmcScript(FlashScript):
-    """Class for creating EMMC scripts."""
-
-    def __init__(self, flinfo):
-        FlashScript.__init__(self, flinfo)
-
-    def erase(self, offset, size):
-        """Generate code, to erase the specified partition."""
-
-        self.append("mmc erase 0x%08x %x" % (offset, size))
-
-    def write(self, offset, size, yaffs):
-        """Generate code, to write to a partition."""
-        if size > 0:
-           size = roundup(size, self.blocksize)
-           blk_cnt = size / self.blocksize
-           self.append("mmc write $fileaddr 0x%08x %x" % (offset, blk_cnt))
-
-    def switch_layout(self, layout):
-        pass
-
-    def probe(self):
         pass
 
 its_tmpl = Template("""
@@ -594,14 +460,11 @@ class Pack(object):
     Combine multiple images present in a directory, and generate a
     U-Boot script to flash the images.
     """
-    # The maximum rootfs size is 64MB
-    norplusnand_rootfs_img_size = (64 * 1024 * 1024)
 
     def __init__(self):
         self.flinfo = None
         self.images_dname = None
         self.ipq_nand = None
-        self.spi_nand = "false"
         self.partitions = {}
 
         self.fconf_fname = None
@@ -675,9 +538,6 @@ class Pack(object):
 
         filaneme -- string, filename of the image to be flashed
         """
-
-        if filename.lower() == "none":
-            return 0
         try:
             return getsize(os.path.join(self.images_dname, filename))
         except OSError, e:
@@ -693,7 +553,7 @@ class Pack(object):
         except KeyError, e:
             return None
 
-    def __gen_flash_script(self, info, script, flinfo):
+    def __gen_flash_script(self, info, script):
         """Generate the script to flash the images.
 
         info -- ConfigParser object, containing image flashing info
@@ -719,82 +579,36 @@ class Pack(object):
             img_size = self.__get_img_size(filename)
             part_info = self.__get_part_info(partition)
 
-            if self.flinfo.type == 'nand':
-                size = roundup(img_size, flinfo.pagesize)
-                tr = ' | tr \"\\000\" \"\\377\"'
-
-            if self.flinfo.type == 'emmc':
-                size = roundup(img_size, flinfo.blocksize)
-                tr = ''
-
-            if ((self.flinfo.type == 'nand' or self.flinfo.type == 'emmc') and (size != img_size)):
-                pad_size = size - img_size
-                filename_abs = os.path.join(self.images_dname, filename)
-                filename_abs_pad = filename_abs + ".padded"
-                cmd = 'cat %s > %s' % (filename_abs, filename_abs_pad)
-                ret = subprocess.call(cmd, shell=True)
-                if ret != 0:
-                    error("failed to copy image")
-                cmd = 'dd if=/dev/zero count=1 bs=%s %s >> %s' % (pad_size, tr, filename_abs_pad)
-                cmd = '(' + cmd + ') 1>/dev/null 2>/dev/null'
-                ret = subprocess.call(cmd, shell=True)
-                if ret != 0:
-                    error("failed to create padded image from script")
-
-            if self.flinfo.type != "emmc":
-               if part_info == None:
-                   if self.flinfo.type == 'norplusnand':
-                       if count > 2:
-                           error("More than 2 NAND images for NOR+NAND is not allowed")
-               elif img_size > part_info.length:
-                   error("img size is larger than part. len in '%s'" % section)
-            else:
-                if part_info != None:
-                    if (img_size > 0):
-                        if img_size > (part_info.length * self.flinfo.blocksize):
-                            error("img size is larger than part. len in '%s'" % section)
-
-            if part_info == None and self.flinfo.type != 'norplusnand':
-                continue
+            if part_info == None:
+                if self.flinfo.type != 'norplusnand':
+                    error("Invalid partition '%s'" % partition)
+                if count > 0:
+                    error("Multiple NAND images for NOR image not allowed")
+                count = count + 1
+            elif img_size > part_info.length:
+                error("img size is larger than part. len in '%s'" % section)
 
             if machid:
                 script.start_if("machid", machid)
 
             script.start_activity("Flashing %s:" % section)
             if self.ipq_nand: script.switch_layout(layout)
-            if img_size > 0:
-                if ((self.flinfo.type == 'nand' or self.flinfo.type == 'emmc') and (size != img_size)):
-                    filename_pad = filename + ".padded"
-                    script.imxtract(section + "-" + sha1(filename_pad))
-                else:
-                    script.imxtract(section + "-" + sha1(filename))
+            script.imxtract(section + "-" + sha1(filename))
 
             if part_info == None:
-                if self.flinfo.type == 'norplusnand':
-                    offset = count * Pack.norplusnand_rootfs_img_size
-                    part_size = Pack.norplusnand_rootfs_img_size
-                    script.nand_write(offset, part_size, img_size)
-                    count = count + 1
+                script.nand_write(0, img_size)
             else:
-                if part_info.which_flash == 0:
-                    offset = part_info.offset
-                    script.erase(offset, part_info.length)
-                    script.write(offset, img_size, yaffs)
-                else:
-                    offset = part_info.offset
-                    script.nand_write(offset, part_info.length, img_size)
-
+                offset = part_info.offset
+                script.erase(offset, part_info.length)
+                script.write(offset, img_size, yaffs)
             script.finish_activity()
 
             if machid:
                 script.end_if()
 
-        if part_info == None and self.flinfo.type != 'norplusnand':
-            print "Flash type is norplusemmc"
-        else:
-            script.end()
+        script.end()
 
-    def __gen_script(self, script_fp, info_fp, script, images, flinfo):
+    def __gen_script(self, script_fp, info_fp, script, images):
         """Generate the script to flash the multi-image blob.
 
         script_fp -- file object, to write script to
@@ -808,34 +622,17 @@ class Pack(object):
         except ConfigParserError, e:
             error("error parsing info file '%s'" % self.fconf_fname, e)
 
-        self.__gen_flash_script(info, script, flinfo)
+        self.__gen_flash_script(info, script)
 
         for section in info.sections():
             if info.get(section, "include").lower() in ["0", "no"]:
                 continue
 
-            partition = info.get(section, "partition")
-            part_info = self.__get_part_info(partition)
-
-            if part_info == None and self.flinfo.type != 'norplusnand':
-                continue
-
             filename = info.get(section, "filename")
-            if self.flinfo.type == 'nand':
-                img_size = self.__get_img_size(filename)
-                size = roundup(img_size, flinfo.pagesize)
-                if ( size != img_size ):
-                    filename = filename + ".padded"
-            if self.flinfo.type == 'emmc':
-                img_size = self.__get_img_size(filename)
-                size = roundup(img_size, flinfo.blocksize)
-                if ( size != img_size ):
-                    filename = filename + ".padded"
             image_info = ImageInfo(section + "-" + sha1(filename),
                                    filename, "firmware")
-            if filename.lower() != "none":
-               if image_info not in images:
-                   images.append(image_info)
+            if image_info not in images:
+                images.append(image_info)
 
     def __its_escape(self, string):
         """Return string with ITS special characters escaped.
@@ -905,40 +702,22 @@ class Pack(object):
         except IOError, e:
             error("error opening flash config file '%s'" % fconf_fname, e)
 
-        if flinfo.type != "emmc":
-            nand_pagesize = int(self.bconf.get(board_section, "nand_pagesize"))
-            nand_pages_per_block = int(self.bconf.get(board_section,
-                                                 "nand_pages_per_block"))
-            nand_blocks_per_chip = int(self.bconf.get(board_section,
-                                                 "nand_total_blocks"))
-
-            nand_blocksize = nand_pages_per_block * nand_pagesize
-            nand_chipsize = nand_blocks_per_chip * nand_blocksize
-
-            mibib = MIBIB(part_fname, flinfo.pagesize, flinfo.blocksize,
-                          flinfo.chipsize, nand_blocksize, nand_chipsize)
-            self.partitions = mibib.get_parts()
-        else:
-            gpt = GPT(part_fname, flinfo.pagesize, flinfo.blocksize, flinfo.chipsize)
-            self.partitions = gpt.get_parts()
+        mibib = MIBIB(part_fname, flinfo.pagesize, flinfo.blocksize,
+                      flinfo.chipsize)
+        self.partitions = mibib.get_parts()
 
         self.flinfo = flinfo
         if flinfo.type == "nand":
-            self.ipq_nand = False
-            script = NandScript(flinfo, self.ipq_nand, self.spi_nand)
+            self.ipq_nand = True
+            script = NandScript(flinfo, self.ipq_nand)
         elif flinfo.type == "nor" or flinfo.type == "norplusnand":
-            self.spi_nand = self.bconf.get(board_section, "spi_nand_available")
             self.ipq_nand = False
-            script = NorScript(flinfo, self.spi_nand)
-        elif flinfo.type == "emmc":
-            self.ipq_nand = False
-            script = EmmcScript(flinfo)
+            script = NorScript(flinfo)
         else:
             error("error, flash type unspecified.")
 
         script.start_if("machid", machid)
-        script.probe()
-        self.__gen_script(script_fp, fconf_fp, script, images, flinfo)
+        self.__gen_script(script_fp, fconf_fp, script, images)
         script.end_if()
 
         try:
@@ -948,60 +727,10 @@ class Pack(object):
 
         script_fp.close()
 
-    def __process_board_flash_emmc(self, ftype, board_section, machid, images):
-        """Extract board info from config and generate the flash script.
-
-        ftype -- string, flash type 'emmc'
-        board_section -- string, board section in config file
-        machid -- string, board machine ID in hex format
-        images -- list of ImageInfo, append images used by the board here
-        """
-
-        pagesize_param = "%s_pagesize" % ftype
-        blocksize_param = "%s_blocksize" % "emmc"
-        blocks_per_chip_param = "%s_total_blocks" % "emmc"
-        part_fname_param = "%s_partition_mbn" % ftype
-        fconf_fname_param = "%s_flash_conf" % ftype
-
-        if ftype == "norplusemmc":
-            part_fname_param = "%s_gpt_bin" % ftype
-
-        try:
-            pagesize = int(self.bconf.get(board_section, pagesize_param))
-            blocksize = int(self.bconf.get(board_section, blocksize_param))
-            chipsize = int(self.bconf.get(board_section,
-                                                 blocks_per_chip_param))
-        except ConfigParserError, e:
-            error("missing flash info in section '%s'" % board_section, e)
-        except ValueError, e:
-            error("invalid flash info in section '%s'" % board_section, e)
-
-        if ftype == "norplusemmc":
-            ftype = "emmc"
-
-        flinfo = FlashInfo(ftype, pagesize, blocksize, chipsize)
-
-        try:
-            part_fname = self.bconf.get(board_section, part_fname_param)
-            if not os.path.isabs(part_fname):
-                part_fname = os.path.join(self.images_dname, part_fname)
-        except ConfigParserError, e:
-            error("missing partition file in section '%s'" % board_section, e)
-
-        try:
-            fconf_fname = self.bconf.get(board_section, fconf_fname_param)
-            if not os.path.isabs(fconf_fname):
-                fconf_fname = os.path.join(self.images_dname, fconf_fname)
-        except ConfigParserError, e:
-            error("missing NAND config in section '%s'" % board_section, e)
-
-        self.__gen_board_script(board_section, machid, flinfo,
-                                part_fname, fconf_fname, images)
-
     def __process_board_flash(self, ftype, board_section, machid, images):
         """Extract board info from config and generate the flash script.
 
-        ftype -- string, flash type 'nand' or 'nor' or 'emmc' or 'norplusnand'
+        ftype -- string, flash type 'nand' or 'nor' or 'norplusnand'
         board_section -- string, board section in config file
         machid -- string, board machine ID in hex format
         images -- list of ImageInfo, append images used by the board here
@@ -1013,7 +742,7 @@ class Pack(object):
         part_fname_param = "%s_partition_mbn" % ftype
         fconf_fname_param = "%s_flash_conf" % ftype
 
-        if ftype == "norplusnand" or ftype == "norplusemmc":
+        if ftype == "norplusnand":
             pagesize_param = "%s_pagesize" % "nor"
             pages_per_block_param = "%s_pages_per_block" % "nor"
             blocks_per_chip_param = "%s_total_blocks" % "nor"
@@ -1031,9 +760,6 @@ class Pack(object):
 
         blocksize = pages_per_block * pagesize
         chipsize = blocks_per_chip * blocksize
-        if ftype == "norplusemmc":
-            ftype = "nor"
-
         flinfo = FlashInfo(ftype, pagesize, blocksize, chipsize)
 
         try:
@@ -1077,33 +803,16 @@ class Pack(object):
             error("error getting board info in section '%s'" % board_section, e)
 
         try:
-            available = self.bconf.get(board_section, "emmc_available")
-            if available == "true" and self.flash_type == "emmc":
-                self.__process_board_flash_emmc("emmc", board_section, machid, images)
-        except ConfigParserError, e:
-            error("error getting board info in section '%s'" % board_section, e)
-
-        try:
             available = self.bconf.get(board_section, "norplusnand_available")
             if available == "true" and self.flash_type == "norplusnand":
                 self.__process_board_flash("norplusnand", board_section, machid, images)
         except ConfigParserError, e:
             error("error getting board info in section '%s'" % board_section, e)
 
-        try:
-            available = self.bconf.get(board_section, "norplusemmc_available")
-            if available == "true" and self.flash_type == "norplusemmc":
-                self.__process_board_flash("norplusemmc", board_section, machid, images)
-                self.__process_board_flash_emmc("norplusemmc", board_section, machid, images)
-        except ConfigParserError, e:
-            error("error getting board info in section '%s'" % board_section, e)
-
-
-
     def main_bconf(self, flash_type, images_dname, out_fname, brdconfig):
         """Start the packing process, using board config.
 
-        flash_type -- string, indicates flash type, 'nand' or 'nor' or 'emmc' or 'norplusnand'
+        flash_type -- string, indicates flash type, 'nand' or 'nor' or 'norplusnand'
         images_dname -- string, name of images directory
         out_fname -- string, output file path
         """
@@ -1157,8 +866,6 @@ class Pack(object):
             script = NandScript(self.flinfo, self.ipq_nand)
         elif self.flinfo.type == "nor" or self.flinfo.type == "norplusnand":
             script = NorScript(self.flinfo)
-        elif self.flinfo.type == "emmc":
-            script = EmmcScript(self.flinfo)
         else:
             error("Invalid flash type specified. It should be 'nand' or 'nor' or 'norplusnand'")
 
@@ -1168,17 +875,8 @@ class Pack(object):
         if not os.path.isabs(fconf_fname):
             self.fconf_fname = os.path.join(self.images_dname, fconf_fname)
 
-        nand_pagesize = int(self.bconf.get(board_section, "nand_pagesize"))
-        nand_pages_per_block = int(self.bconf.get(board_section,
-                                             "nand_pages_per_block"))
-        nand_blocks_per_chip = int(self.bconf.get(board_section,
-                                             "nand_total_blocks"))
-
-        nand_blocksize = nand_pages_per_block * nand_pagesize
-        nand_chipsize = nand_blocks_per_chip * nand_blocksize
-
         mibib = MIBIB(part_fname, self.flinfo.pagesize, self.flinfo.blocksize,
-                      self.flinfo.chipsize, nand_blocksize, nand_chipsize)
+                      self.flinfo.chipsize)
         self.partitions = mibib.get_parts()
 
         script.echo("", verbose=True)
@@ -1234,7 +932,7 @@ class ArgParser(object):
         self.images_dname = None
         self.ipq_nand = False
         self.bconf = False
-        self.bconf_fname = "boardconfig"
+	self.bconf_fname = "boardconfig"
         self.part_fname = None
         self.fconf_fname = None
 
@@ -1303,7 +1001,7 @@ class ArgParser(object):
 
         if flash_type == None:
             self.__flash_type = ArgParser.DEFAULT_TYPE
-        elif flash_type in [ "nand", "nor", "emmc", "norplusnand", "norplusemmc" ]:
+        elif flash_type in [ "nand", "nor", "norplusnand" ]:
             self.__flash_type = flash_type
         else:
             raise UsageError("invalid flash type '%s'" % flash_type)
@@ -1383,7 +1081,7 @@ class ArgParser(object):
         part_fname = None
         fconf_fname = None
         bconf = False
-        bconf_fname = None
+	bconf_fname = None
 
         try:
             opts, args = getopt(argv[1:], "Bib:hp:t:o:c:m:f:F:")
@@ -1431,8 +1129,8 @@ class ArgParser(object):
 
         self.ipq_nand = ipq_nand
         self.bconf = bconf
-        if bconf_fname != None:
-            self.bconf_fname = bconf_fname
+	if bconf_fname != None:
+		self.bconf_fname = bconf_fname
 
     def usage(self, msg):
         """Print error message and command usage information.
@@ -1473,7 +1171,7 @@ class ArgParser(object):
         print
         print "where IDIR is the path containing the images."
         print
-        print "   -t TYPE    specifies partition type, 'nand' or 'nor', or 'emmc'"
+        print "   -t TYPE    specifies partition type, 'nand' or 'nor',"
         print "              default is '%s'." % ArgParser.DEFAULT_TYPE
         print "   -B         specifies board config should be used, for"
         print "              flash parameters."

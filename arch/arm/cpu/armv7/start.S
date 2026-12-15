@@ -185,7 +185,6 @@ stack_setup:
 	adr	r0, _start
 	cmp	r0, r6
 	moveq	r9, #0		/* no relocation. relocation offset(r9) = 0 */
-#ifndef CONFIG_IPQ40XX_XIP
 	beq	clear_bss		/* skip relocation */
 	mov	r1, r6			/* r1 <- scratch for copy_loop */
 	ldr	r3, _image_copy_end_ofs
@@ -197,7 +196,6 @@ copy_loop:
 	cmp	r0, r2			/* until source end address [r2]    */
 	blo	copy_loop
 
-#endif
 #ifndef CONFIG_SPL_BUILD
 	/*
 	 * fix .rel.dyn relocations
@@ -267,7 +265,6 @@ clbss_l:cmp	r0, r1			/* clear loop... */
 	add	r0, r0, #4
 	b	clbss_l
 clbss_e:
-    bl extra_gpio_init
 
 /*
  * We are done. Do not return, instead branch to second part of board

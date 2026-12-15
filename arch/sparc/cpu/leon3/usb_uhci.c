@@ -706,7 +706,7 @@ void handle_usb_interrupt(void)
 
 /* init uhci
  */
-int usb_lowlevel_init(int index, void **controller)
+int usb_lowlevel_init(void)
 {
 	unsigned char temp;
 	ambapp_ahbdev ahbdev;
@@ -745,7 +745,7 @@ int usb_lowlevel_init(int index, void **controller)
 
 /* stop uhci
  */
-int usb_lowlevel_stop(int index)
+int usb_lowlevel_stop(void)
 {
 	if (grusb_irq == -1)
 		return 1;

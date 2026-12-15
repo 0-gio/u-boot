@@ -43,15 +43,14 @@
 #include <linux/ctype.h>
 #include <menu.h>
 
-#if defined(CONFIG_SILENT_CONSOLE) || defined(CONFIG_POST) || \
-	defined(CONFIG_CMDLINE_EDITING) || defined(CONFIG_IPQ_ETH_INIT_DEFER)
+#if defined(CONFIG_SILENT_CONSOLE) || defined(CONFIG_POST) || defined(CONFIG_CMDLINE_EDITING)
 DECLARE_GLOBAL_DATA_PTR;
 #endif
 
 /*
  * Board-specific Platform code can reimplement show_boot_progress () if needed
  */
-void __show_boot_progress (int val) {}
+void inline __show_boot_progress (int val) {}
 void show_boot_progress (int val) __attribute__((weak, alias("__show_boot_progress")));
 
 #if defined(CONFIG_UPDATE_TFTP)
@@ -256,13 +255,6 @@ int abortboot(int bootdelay)
 		printf("\b\b\b%2d ", bootdelay);
 	}
 
-#ifdef CONFIG_IPQ_ETH_INIT_DEFER
-	if (abort) {
-		puts("\nNet:   ");
-		eth_initialize(gd->bd);
-	}
-#endif
-
 	putc('\n');
 
 #ifdef CONFIG_SILENT_CONSOLE
@@ -353,11 +345,6 @@ void main_loop (void)
 	update_tftp (0UL);
 #endif /* CONFIG_UPDATE_TFTP */
 
-	/* add by wanghao  */
-	/* disable ethernet forwarding then start booting kernel */
-	run_command("debugFy 0", 0);
-	/* add end  */
-
 #if defined(CONFIG_BOOTDELAY) && (CONFIG_BOOTDELAY >= 0)
 	s = getenv ("bootdelay");
 	bootdelay = s ? (int)simple_strtol(s, NULL, 10) : CONFIG_BOOTDELAY;
@@ -409,11 +396,6 @@ void main_loop (void)
 	}
 #endif /* CONFIG_MENUKEY */
 #endif /* CONFIG_BOOTDELAY */
-
-	/* add by wanghao  */
-	/* enable ethernet forwarding when enterd CMD  */
-	run_command("debugFy 1", 0);
-	/* add end  */
 
 	/*
 	 * Main Loop for Monitor Command Processing

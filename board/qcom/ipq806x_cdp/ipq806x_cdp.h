@@ -19,17 +19,16 @@
 #include <phy.h>
 #include <asm/arch-ipq806x/clock.h>
 #include <asm/u-boot.h>
-#include "../common/qca_common.h"
 
 unsigned int smem_get_board_machtype(void);
 
 typedef struct {
 	int gpio;
 	unsigned int func;
-	unsigned int out;
+	unsigned int dir;
 	unsigned int pull;
 	unsigned int drvstr;
-	unsigned int oe;
+	unsigned int enable;
 } gpio_func_data_t;
 
 typedef struct {
@@ -102,7 +101,6 @@ typedef struct {
 	uint mac_conn_to_phy;
 	phy_interface_t phy;
 	ipq_gmac_phy_addr_t phy_addr;
-	const char phy_name[MDIO_NAME_LEN];
 } ipq_gmac_board_cfg_t;
 
 #define IPQ_GMAC_NMACS		4
@@ -140,7 +138,6 @@ typedef struct {
 	unsigned int gmac_gpio_count;
 	gpio_func_data_t *gmac_gpio;
 	ipq_gmac_board_cfg_t gmac_cfg[IPQ_GMAC_NMACS];
-	gpio_func_data_t *switch_gpio;
 	flash_desc flashdesc;
 	spinorflash_params_t flash_param;
 	gpio_func_data_t dbg_uart_gpio[NO_OF_DBG_UART_GPIOS];
@@ -182,6 +179,15 @@ void ipq_configure_gpio(gpio_func_data_t *gpio, uint count);
 
 #define MSM_SDC1_BASE      0x12400000
 
-extern qca_mmc mmc_host;
+typedef struct {
+	uint base;
+	uint clk_mode;
+	struct mmc *mmc;
+	int dev_num;
+} ipq_mmc;
+
+extern ipq_mmc mmc_host;
+int ipq_mmc_init(bd_t *, ipq_mmc *);
+void board_mmc_deinit(void);
 #endif
 #endif

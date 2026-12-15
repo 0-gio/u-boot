@@ -33,14 +33,12 @@
 #endif
 #endif /* !DO_DEPS_ONLY */
 
-#define CONFIG_IPQ806X
 #define CONFIG_BOARD_EARLY_INIT_F
 
 #define CONFIG_SYS_NO_FLASH
 #define CONFIG_SYS_CACHELINE_SIZE   64
 #define CONFIG_IPQ806X_ENV
 
-#define CONFIG_IPQ806X_USB
 #ifdef CONFIG_IPQ806X_USB
 #define CONFIG_USB_XHCI
 #define CONFIG_CMD_USB
@@ -48,9 +46,10 @@
 #define CONFIG_USB_STORAGE
 #define CONFIG_SYS_USB_XHCI_MAX_ROOT_PORTS 2
 #define CONFIG_USB_MAX_CONTROLLER_COUNT 2
+#define BOOL_WAS_DEFINED
 #endif
 
-#define CONFIG_QCOM_UART
+#define CONFIG_IPQ806X_UART
 #undef CONFIG_CMD_FLASH
 #undef CONFIG_CMD_FPGA		        /* FPGA configuration support */
 #undef CONFIG_CMD_IMI
@@ -91,7 +90,6 @@
 
 #define CONFIG_IPQ_ATAG_PART_LIST
 #define IPQ_ROOT_FS_PART_NAME		"rootfs"
-#define IPQ_ROOT_FS_ALT_PART_NAME	IPQ_ROOT_FS_PART_NAME "_1"
 
 /* allow to overwrite serial and ethaddr */
 #define CONFIG_ENV_OVERWRITE
@@ -134,7 +132,6 @@
 #define CONFIG_IPQ_MMC
 
 #ifdef CONFIG_IPQ_MMC
-#define CONFIG_QCA_MMC
 #define CONFIG_CMD_MMC
 #define CONFIG_MMC
 #define CONFIG_EFI_PARTITION
@@ -317,13 +314,8 @@ typedef struct {
 #define CONFIG_CMD_BOOTZ
 
 #define CONFIG_IPQ_SNPS_GMAC
-#define CONFIG_IPQ_MDIO
-#define CONFIG_MII
-#define CONFIG_CMD_MII
-
 
 #define CONFIG_IPQ_SWITCH_ATHRS17
-#define CONFIG_IPQ_SWITCH_QCA8511
 
 /* Add MBN header to U-Boot */
 #define CONFIG_MBN_HEADER
@@ -343,10 +335,6 @@ typedef struct {
  * size is configured to 64 */
 #define CONFIG_SYS_CACHELINE_SIZE  64
 /*#define CONFIG_SYS_DCACHE_OFF*/
-
-/* Enabling this flag will report any L2 errors.
- * By default we are disabling it */
-/*#define CONFIG_IPQ_REPORT_L2ERR*/
 
 #endif /* _IPQCDP_H */
 

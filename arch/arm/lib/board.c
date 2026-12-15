@@ -83,24 +83,24 @@ extern void dataflash_print_info(void);
  ************************************************************************
  * May be supplied by boards if desired
  */
-void __coloured_LED_init(void) {}
+inline void __coloured_LED_init(void) {}
 void coloured_LED_init(void)
 	__attribute__((weak, alias("__coloured_LED_init")));
-void __red_led_on(void) {}
+inline void __red_led_on(void) {}
 void red_led_on(void) __attribute__((weak, alias("__red_led_on")));
-void __red_led_off(void) {}
+inline void __red_led_off(void) {}
 void red_led_off(void) __attribute__((weak, alias("__red_led_off")));
-void __green_led_on(void) {}
+inline void __green_led_on(void) {}
 void green_led_on(void) __attribute__((weak, alias("__green_led_on")));
-void __green_led_off(void) {}
+inline void __green_led_off(void) {}
 void green_led_off(void) __attribute__((weak, alias("__green_led_off")));
-void __yellow_led_on(void) {}
+inline void __yellow_led_on(void) {}
 void yellow_led_on(void) __attribute__((weak, alias("__yellow_led_on")));
-void __yellow_led_off(void) {}
+inline void __yellow_led_off(void) {}
 void yellow_led_off(void) __attribute__((weak, alias("__yellow_led_off")));
-void __blue_led_on(void) {}
+inline void __blue_led_on(void) {}
 void blue_led_on(void) __attribute__((weak, alias("__blue_led_on")));
-void __blue_led_off(void) {}
+inline void __blue_led_off(void) {}
 void blue_led_off(void) __attribute__((weak, alias("__blue_led_off")));
 
 /*
@@ -325,11 +325,8 @@ void board_init_f(ulong bootflag)
 	 */
 	gd->ram_size -= CONFIG_SYS_MEM_TOP_HIDE;
 #endif
-#ifdef CONFIG_IPQ40XX_XIP
-	addr= _TEXT_BASE;
-#else
+
 	addr = CONFIG_SYS_SDRAM_BASE + gd->ram_size;
-#endif
 
 #ifdef CONFIG_IPQ_APPSBL_DLOAD
 	/* We reserve 2MB of memory when built with crashdump enabled */
@@ -379,7 +376,6 @@ void board_init_f(ulong bootflag)
 #endif /* CONFIG_FB_ADDR */
 #endif /* CONFIG_LCD */
 
-#ifndef CONFIG_IPQ40XX_XIP
 	/*
 	 * reserve memory for U-Boot code, data & bss
 	 * round down to next 4 kB limit
@@ -388,7 +384,6 @@ void board_init_f(ulong bootflag)
 	addr &= ~(4096 - 1);
 
 	debug("Reserving %ldk for U-Boot at: %08lx\n", gd->mon_len >> 10, addr);
-#endif
 
 #ifndef CONFIG_SPL_BUILD
 	/*
@@ -445,25 +440,13 @@ void board_init_f(ulong bootflag)
 	dram_init_banksize();
 	display_dram_config();	/* and display it */
 
-#ifdef CONFIG_IPQ40XX_XIP
-	gd->malloc_end = addr;
-	gd->relocaddr = _TEXT_BASE;
-	gd->start_addr_sp = addr_sp;
-	gd->reloc_off = 0;
-#else
 	gd->relocaddr = addr;
 	gd->start_addr_sp = addr_sp;
 	gd->reloc_off = addr - _TEXT_BASE;
-#endif
-
 	debug("relocation Offset is: %08lx\n", gd->reloc_off);
 	memcpy(id, (void *)gd, sizeof(gd_t));
 
-#ifdef CONFIG_IPQ40XX_XIP
-	relocate_code(addr_sp, id, _TEXT_BASE);
-#else
 	relocate_code(addr_sp, id, addr);
-#endif
 
 	/* NOTREACHED - relocate_code() does not return */
 }
@@ -525,11 +508,7 @@ void board_init_r(gd_t *id, ulong dest_addr)
 #endif
 
 	/* The Malloc area is immediately below the monitor copy in DRAM */
-#ifdef CONFIG_IPQ40XX_XIP
-	malloc_start = gd->malloc_end - TOTAL_MALLOC_LEN;
-#else
 	malloc_start = dest_addr - TOTAL_MALLOC_LEN;
-#endif
 	mem_malloc_init (malloc_start, TOTAL_MALLOC_LEN);
 
 #ifdef CONFIG_ARCH_EARLY_INIT_R
@@ -568,10 +547,6 @@ void board_init_r(gd_t *id, ulong dest_addr)
 #if defined(CONFIG_CMD_NAND)
 	puts("NAND:  ");
 	nand_init();		/* go init the NAND */
-#endif
-
-#if defined(CONFIG_LED_INIT)
-	board_led_init();
 #endif
 
 #if defined(CONFIG_CMD_ONENAND)
@@ -641,10 +616,8 @@ void board_init_r(gd_t *id, ulong dest_addr)
 	bb_miiphy_init();
 #endif
 #if defined(CONFIG_CMD_NET)
-#if !defined(CONFIG_IPQ_ETH_INIT_DEFER)
 	puts("Net:   ");
 	eth_initialize(gd->bd);
-#endif
 #if defined(CONFIG_RESET_PHY_R)
 	debug("Reset Ethernet PHY\n");
 	reset_phy();

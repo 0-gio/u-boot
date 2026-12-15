@@ -473,9 +473,9 @@ int do_nand(cmd_tbl_t * cmdtp, int flag, int argc, char * const argv[])
 		}
 
 		dev = (int)simple_strtoul(argv[2], NULL, 10);
-		ret = set_dev(dev);
+		set_dev(dev);
 
-		return ret;
+		return 0;
 	}
 
 #ifdef CONFIG_ENV_OFFSET_OOB

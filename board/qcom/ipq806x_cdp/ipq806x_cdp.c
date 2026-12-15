@@ -13,13 +13,12 @@
 
 #include <common.h>
 #include <linux/mtd/ipq_nand.h>
-#include <asm/arch-qcom-common/gpio.h>
+#include <asm/arch-ipq806x/gpio.h>
 #include <asm/global_data.h>
 #include <asm/io.h>
 #include <asm/arch-ipq806x/clock.h>
+#include <asm/arch-ipq806x/ebi2.h>
 #include <asm/arch-ipq806x/smem.h>
-#include <asm/arch-qcom-common/ebi2.h>
-#include <asm/arch-qcom-common/nand.h>
 #include <asm/errno.h>
 #include "ipq806x_board_param.h"
 #include "ipq806x_cdp.h"
@@ -31,7 +30,6 @@
 #include <mmc.h>
 #include <environment.h>
 #include <watchdog.h>
-#include <asm/arch-qcom-common/clk.h>
 
 DECLARE_GLOBAL_DATA_PTR;
 
@@ -43,18 +41,6 @@ DECLARE_GLOBAL_DATA_PTR;
  * of 0x31F3, effectively disabling the watchdog bark interrupt
  */
 #define RESET_WDT_BARK_TIME (5 * RESET_WDT_BITE_TIME)
-
-#define L2ESR_IND_ADDR		(0x204)
-
-/* L2ESR bit fields */
-#define L2ESR_MPDCD		BIT(0)
-#define L2ESR_MPSLV		BIT(1)
-#define L2ESR_TSESB		BIT(2)
-#define L2ESR_TSEDB		BIT(3)
-#define L2ESR_DSESB		BIT(4)
-#define L2ESR_DSEDB		BIT(5)
-#define L2ESR_MSE		BIT(6)
-#define L2ESR_MPLDREXNOK	BIT(8)
 
 /*
  * If SMEM is not found, we provide a value, that will prevent the
@@ -71,7 +57,7 @@ loff_t board_env_offset;
 loff_t board_env_range;
 extern int nand_env_device;
 #ifdef CONFIG_IPQ_MMC
-qca_mmc mmc_host;
+ipq_mmc mmc_host;
 #endif
 char *env_name_spec;
 extern char *mmc_env_name_spec;
@@ -87,6 +73,7 @@ extern void mmc_env_relocate_spec(void);
 extern int nand_env_init(void);
 extern int nand_saveenv(void);
 extern void nand_env_relocate_spec(void);
+
 /*
  * Don't have this as a '.bss' variable. The '.bss' and '.rel.dyn'
  * sections seem to overlap.
@@ -131,35 +118,6 @@ static board_ipq806x_params_t *get_board_param(unsigned int machid)
 	for (;;);
 }
 
-#ifdef CONFIG_IPQ_REPORT_L2ERR
-static void report_l2err(u32 l2esr)
-{
-	if (l2esr & L2ESR_MPDCD)
-		printf("L2 Master port decode error\n");
-
-	if (l2esr & L2ESR_MPSLV)
-		printf("L2 master port slave error\n");
-
-	if (l2esr & L2ESR_TSESB)
-		printf("L2 tag soft error, single-bit\n");
-
-	if (l2esr & L2ESR_TSEDB)
-		printf("L2 tag soft error, double-bit\n");
-
-	if (l2esr & L2ESR_DSESB)
-		printf("L2 data soft error, single-bit\n");
-
-	if (l2esr & L2ESR_DSEDB)
-		printf("L2 data soft error, double-bit\n");
-
-	if (l2esr & L2ESR_MSE)
-		printf("L2 modified soft error\n");
-
-	if (l2esr & L2ESR_MPLDREXNOK)
-		printf("L2 master port LDREX received Normal OK response\n");
-}
-#endif
-
 #ifdef CONFIG_HW_WATCHDOG
 void hw_watchdog_reset(void)
 {
@@ -173,17 +131,6 @@ int board_init()
 	uint32_t start_blocks;
 	uint32_t size_blocks;
 	loff_t board_env_size;
-
-#ifdef CONFIG_IPQ_REPORT_L2ERR
-	u32 l2esr;
-
-	/* Record any kind of L2 errors caused during
-	 * the previous boot stages as we are clearing
-	 * the L2 errors before jumping to linux.
-	 * Refer to cleanup_before_linux() */
-	l2esr = get_l2_indirect_reg(L2ESR_IND_ADDR);
-	report_l2err(l2esr);
-#endif
 	ipq_smem_flash_info_t *sfi = &ipq_smem_flash_info;
 
 	/*
@@ -299,17 +246,6 @@ void enable_caches(void)
 #endif
 }
 
-void clear_l2cache_err(void)
-{
-	unsigned int val;
-
-	val = get_l2_indirect_reg(L2ESR_IND_ADDR);
-#ifdef CONFIG_IPQ_REPORT_L2ERR
-	report_l2err(val);
-#endif
-	set_l2_indirect_reg(L2ESR_IND_ADDR, val);
-}
-
 int env_init(void)
 {
 	ipq_smem_flash_info_t sfi;
@@ -406,24 +342,24 @@ void reset_cpu(ulong addr)
 static void configure_nand_gpio(void)
 {
 	/* EBI2 CS, CLE, ALE, WE, OE */
-	gpio_tlmm_config(34, 1, 0, GPIO_NO_PULL, GPIO_10MA, GPIO_OE_ENABLE);
-	gpio_tlmm_config(35, 1, 0, GPIO_NO_PULL, GPIO_10MA, GPIO_OE_ENABLE);
-	gpio_tlmm_config(36, 1, 0, GPIO_NO_PULL, GPIO_10MA, GPIO_OE_ENABLE);
-	gpio_tlmm_config(37, 1, 0, GPIO_NO_PULL, GPIO_10MA, GPIO_OE_ENABLE);
-	gpio_tlmm_config(38, 1, 0, GPIO_NO_PULL, GPIO_10MA, GPIO_OE_ENABLE);
+	gpio_tlmm_config(34, 1, 0, GPIO_NO_PULL, GPIO_10MA, GPIO_DISABLE);
+	gpio_tlmm_config(35, 1, 0, GPIO_NO_PULL, GPIO_10MA, GPIO_DISABLE);
+	gpio_tlmm_config(36, 1, 0, GPIO_NO_PULL, GPIO_10MA, GPIO_DISABLE);
+	gpio_tlmm_config(37, 1, 0, GPIO_NO_PULL, GPIO_10MA, GPIO_DISABLE);
+	gpio_tlmm_config(38, 1, 0, GPIO_NO_PULL, GPIO_10MA, GPIO_DISABLE);
 
 	/* EBI2 BUSY */
-	gpio_tlmm_config(39, 1, 0, GPIO_PULL_UP, GPIO_10MA, GPIO_OE_ENABLE);
+	gpio_tlmm_config(39, 1, 0, GPIO_PULL_UP, GPIO_10MA, GPIO_DISABLE);
 
 	/* EBI2 D7 - D0 */
-	gpio_tlmm_config(40, 1, 0, GPIO_KEEPER, GPIO_10MA, GPIO_OE_ENABLE);
-	gpio_tlmm_config(41, 1, 0, GPIO_KEEPER, GPIO_10MA, GPIO_OE_ENABLE);
-	gpio_tlmm_config(42, 1, 0, GPIO_KEEPER, GPIO_10MA, GPIO_OE_ENABLE);
-	gpio_tlmm_config(43, 1, 0, GPIO_KEEPER, GPIO_10MA, GPIO_OE_ENABLE);
-	gpio_tlmm_config(44, 1, 0, GPIO_KEEPER, GPIO_10MA, GPIO_OE_ENABLE);
-	gpio_tlmm_config(45, 1, 0, GPIO_KEEPER, GPIO_10MA, GPIO_OE_ENABLE);
-	gpio_tlmm_config(46, 1, 0, GPIO_KEEPER, GPIO_10MA, GPIO_OE_ENABLE);
-	gpio_tlmm_config(47, 1, 0, GPIO_KEEPER, GPIO_10MA, GPIO_OE_ENABLE);
+	gpio_tlmm_config(40, 1, 0, GPIO_KEEPER, GPIO_10MA, GPIO_DISABLE);
+	gpio_tlmm_config(41, 1, 0, GPIO_KEEPER, GPIO_10MA, GPIO_DISABLE);
+	gpio_tlmm_config(42, 1, 0, GPIO_KEEPER, GPIO_10MA, GPIO_DISABLE);
+	gpio_tlmm_config(43, 1, 0, GPIO_KEEPER, GPIO_10MA, GPIO_DISABLE);
+	gpio_tlmm_config(44, 1, 0, GPIO_KEEPER, GPIO_10MA, GPIO_DISABLE);
+	gpio_tlmm_config(45, 1, 0, GPIO_KEEPER, GPIO_10MA, GPIO_DISABLE);
+	gpio_tlmm_config(46, 1, 0, GPIO_KEEPER, GPIO_10MA, GPIO_DISABLE);
+	gpio_tlmm_config(47, 1, 0, GPIO_KEEPER, GPIO_10MA, GPIO_DISABLE);
 }
 
 void board_nand_init(void)
@@ -434,7 +370,7 @@ void board_nand_init(void)
 	if ((gboard_param->flashdesc == ONLY_NAND) ||
 	    (gboard_param->flashdesc == NAND_NOR)) {
 
-		ebi2_regs = (struct ebi2cr_regs *) IPQ806x_EBI2CR_BASE;
+		ebi2_regs = (struct ebi2cr_regs *) EBI2CR_BASE;
 
 		nand_clock_config();
 		configure_nand_gpio();
@@ -443,7 +379,7 @@ void board_nand_init(void)
 		clrsetbits_le32(&ebi2_regs->chip_select_cfg0, CS0_CFG_MASK,
 				CS0_CFG_SERIAL_FLASH_DEVICE);
 
-		ipq_nand_init(IPQ_NAND_LAYOUT_LINUX, QCOM_NAND_IPQ);
+		ipq_nand_init(IPQ_NAND_LAYOUT_LINUX);
 	}
 
 	ipq_spi_init();
@@ -571,11 +507,10 @@ int get_eth_mac_address(uchar *enetaddr, uint no_of_macs)
 		 * 4 MAC Address. First 0-5 bytes for GMAC0, Second 6-11 bytes
 		 * for GMAC1, 12-17 bytes for GMAC2 and 18-23 bytes for GMAC3
 		 */
-		if (ret > 0) {
-			mmc = mmc_host.mmc;
-			ret = mmc->block_dev.block_read(mmc_host.dev_num, disk_info.start, disk_info.size,
-										enetaddr);
-		}
+		art_offset = ((loff_t) blk_dev->blksz * start_blocks);
+		mmc = mmc_host.mmc;
+		ret = mmc->block_dev.block_read(mmc_host.dev_num, art_offset, length,
+									enetaddr);
 
 		if (ret < 0)
 			printf("ART partition read failed..\n");
@@ -589,8 +524,8 @@ void ipq_configure_gpio(gpio_func_data_t *gpio, uint count)
 	int i;
 
 	for (i = 0; i < count; i++) {
-		gpio_tlmm_config(gpio->gpio, gpio->func, gpio->out,
-				gpio->pull, gpio->drvstr, gpio->oe);
+		gpio_tlmm_config(gpio->gpio, gpio->func, gpio->dir,
+				gpio->pull, gpio->drvstr, gpio->enable);
 		gpio++;
 	}
 }
@@ -598,29 +533,16 @@ void ipq_configure_gpio(gpio_func_data_t *gpio, uint count)
 int board_eth_init(bd_t *bis)
 {
 	int status;
-	gpio_func_data_t *gpio = gboard_param->switch_gpio;
 
-	if (gpio) {
-		gpio_tlmm_config(gpio->gpio, gpio->func, gpio->out,
-				gpio->pull, gpio->drvstr, gpio->oe);
-	};
+	if (gboard_param->machid == MACH_TYPE_IPQ806X_STORM) {
+		printf("Skipping %s for storm\n", __func__);
+		return -ENODEV;
+	}
 
 	ipq_gmac_common_init(gboard_param->gmac_cfg);
 
 	ipq_configure_gpio(gboard_param->gmac_gpio,
 			gboard_param->gmac_gpio_count);
-	/*
-	 * Register the swith driver routines before
-	 * initing the GMAC
-	 */
-	switch (gboard_param->machid) {
-	case MACH_TYPE_IPQ806X_AP160_2XX:
-		ipq_register_switch(ipq_qca8511_init);
-		break;
-	default:
-		ipq_register_switch(ipq_athrs17_init);
-		break;
-	}
 
 	status = ipq_gmac_init(gboard_param->gmac_cfg);
 	return status;
@@ -635,21 +557,14 @@ int board_mmc_env_init(void)
 	loff_t board_env_size;
 	int ret;
 
-	if (mmc_init(mmc_host.mmc)) {
-		/* The HS mode command(cmd6) is getting timed out. So mmc card is
-		 * not getting initialized properly. Since the env partition is not
-		 * visible, the env default values are writing into the default
-		 * partition (start of the mmc device). So do a reset again.
-		 */
-		if (mmc_init(mmc_host.mmc)) {
-			printf("MMC init failed \n");
-			return -1;
-		}
+	if(mmc_init(mmc_host.mmc)) {
+		printf("MMC init failed \n");
+		return -1;
 	}
 	blk_dev = mmc_get_dev(mmc_host.dev_num);
 	ret = find_part_efi(blk_dev, "0:APPSBLENV", &disk_info);
 
-	if (ret > 0) {
+	if (ret) {
 		board_env_offset = disk_info.start * disk_info.blksz;
 		board_env_size = disk_info.size * disk_info.blksz;
 		board_env_range = board_env_size;
@@ -660,7 +575,6 @@ int board_mmc_env_init(void)
 
 int board_mmc_init(bd_t *bis)
 {
-	int ret = 0;
 	gpio_func_data_t *gpio = gboard_param->emmc_gpio;
 
 	if (gpio) {
@@ -670,13 +584,10 @@ int board_mmc_init(bd_t *bis)
 		mmc_host.clk_mode = MMC_IDENTIFY_MODE;
 		emmc_clock_config(mmc_host.clk_mode);
 
-		ret = qca_mmc_init(bis, &mmc_host);
-		if (ret) {
-			return ret;
-                }
-		ret = board_mmc_env_init();
+		ipq_mmc_init(bis, &mmc_host);
+		board_mmc_env_init();
 	}
-	return ret;
+	return 0;
 }
 
 void board_mmc_deinit(void)
@@ -814,8 +725,8 @@ void board_pci_init()
 					cfg->axi_bar_size - PCIE_AXI_CONF_SIZE;
 		if (gpio_data->gpio != -1)
 			gpio_tlmm_config(gpio_data->gpio, gpio_data->func,
-					gpio_data->out,	gpio_data->pull,
-					gpio_data->drvstr, gpio_data->oe);
+					gpio_data->dir,	gpio_data->pull,
+					gpio_data->drvstr, gpio_data->enable);
 
 		/* assert PCIe PARF reset while powering the core */
 		ipq_pcie_parf_reset(cfg->pcie_rst, BIT(6), 0);
@@ -893,7 +804,7 @@ void board_pci_deinit()
 
 		if (gpio_data->gpio != -1)
 			gpio_tlmm_config(gpio_data->gpio, 0, GPIO_INPUT,
-					GPIO_NO_PULL, GPIO_2MA, GPIO_OE_DISABLE);
+					GPIO_NO_PULL, GPIO_2MA, GPIO_ENABLE);
 		writel(0x7d, cfg->pcie_rst);
 		writel(1, cfg->parf + PCIE20_PARF_PHY_CTRL);
 		pcie_clock_shutdown(cfg->pci_clks);

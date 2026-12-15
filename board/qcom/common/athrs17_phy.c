@@ -161,27 +161,15 @@ void athrs17_vlan_config(void)
 * INPUT: NONE
 * OUTPUT: NONE
 *******************************************************************/
-int athrs17_init_switch(void)
+void athrs17_reset_switch(void)
 {
 	uint32_t data;
-	uint32_t i = 0;
-
 	/* Reset the switch before initialization */
 	athrs17_reg_write(S17_MASK_CTRL_REG, S17_MASK_CTRL_SOFT_RET);
 	do {
 		udelay(10);
 		data = athrs17_reg_read(S17_MASK_CTRL_REG);
 	} while (data & S17_MASK_CTRL_SOFT_RET);
-
-	do {
-		udelay(10);
-		data = athrs17_reg_read(S17_GLOBAL_INT0_REG);
-		i++;
-		if (i == 10)
-			return -1;
-	} while ((data & S17_GLOBAL_INITIALIZED_STATUS) != S17_GLOBAL_INITIALIZED_STATUS);
-
-	return 0;
 }
 
 /*********************************************************************
@@ -254,42 +242,6 @@ void athrs17_reg_init_lan(ipq_gmac_board_cfg_t *gmac_cfg)
 					S17c_SGMII_FULL_DUPLEX_25M));
 }
 
-struct athrs17_regmap {
-	uint32_t start;
-	uint32_t end;
-};
-
-struct athrs17_regmap regmap[] = {
-	{ 0x000, 0x0e0 },
-	{ 0x100, 0x168 },
-	{ 0x200, 0x270 },
-	{ 0x400, 0x454 },
-	{ 0x600, 0x718 },
-	{ 0x800, 0xb70 },
-	{ 0xC00, 0xC80 },
-};
-
-int do_ar8xxx_dump(cmd_tbl_t *cmdtp, int flag, int argc, char * const argv[]) {
-	int i;
-
-	for (i = 0; i < ARRAY_SIZE(regmap); i++) {
-		uint32_t reg;
-		struct athrs17_regmap *section = &regmap[i];
-
-		for (reg = section->start; reg <= section->end; reg += sizeof(uint32_t)) {
-			uint32_t val = athrs17_reg_read(reg);
-			printf("%03lx: %08lx\n", reg, val);
-		}
-	}
-
-	return 0;
-};
-U_BOOT_CMD(
-	ar8xxx_dump,    1,    1,    do_ar8xxx_dump,
-	"Dump ar8xxx registers",
-	"\n    - print all ar8xxx registers\n"
-);
-
 /*********************************************************************
  *
  * FUNCTION DESCRIPTION: This function invokes RGMII,
@@ -298,20 +250,13 @@ U_BOOT_CMD(
  * OUTPUT: NONE
  *
 **********************************************************************/
-int ipq_athrs17_init(ipq_gmac_board_cfg_t *gmac_cfg)
+void ipq_switch_init(ipq_gmac_board_cfg_t *gmac_cfg)
 {
-	int ret;
+	if (gmac_cfg != NULL) {
 
-	if (gmac_cfg == NULL)
-		return -1;
-
-	ret = athrs17_init_switch();
-	if (ret != -1) {
+		athrs17_reset_switch();
 		athrs17_reg_init(gmac_cfg);
 		athrs17_reg_init_lan(gmac_cfg);
 		athrs17_vlan_config();
-		printf ("S17c init  done\n");
 	}
-
-	return ret;
 }
