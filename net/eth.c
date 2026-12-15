@@ -2,7 +2,23 @@
  * (C) Copyright 2001-2010
  * Wolfgang Denk, DENX Software Engineering, wd@denx.de.
  *
- * SPDX-License-Identifier:	GPL-2.0+
+ * See file CREDITS for list of people who contributed to this
+ * project.
+ *
+ * This program is free software; you can redistribute it and/or
+ * modify it under the terms of the GNU General Public License as
+ * published by the Free Software Foundation; either version 2 of
+ * the License, or (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU General Public License for more details.
+ *
+ * You should have received a copy of the GNU General Public License
+ * along with this program; if not, write to the Free Software
+ * Foundation, Inc., 59 Temple Place, Suite 330, Boston,
+ * MA 02111-1307 USA
  */
 
 #include <common.h>
@@ -45,15 +61,6 @@ int eth_getenv_enetaddr_by_index(const char *base_name, int index,
 	sprintf(enetvar, index ? "%s%daddr" : "%saddr", base_name, index);
 	return eth_getenv_enetaddr(enetvar, enetaddr);
 }
-
-static inline int eth_setenv_enetaddr_by_index(const char *base_name, int index,
-				 uchar *enetaddr)
-{
-	char enetvar[32];
-	sprintf(enetvar, index ? "%s%daddr" : "%saddr", base_name, index);
-	return eth_setenv_enetaddr(enetvar, enetaddr);
-}
-
 
 static int eth_mac_skip(int index)
 {
@@ -105,8 +112,12 @@ static struct {
 static unsigned int eth_rcv_current, eth_rcv_last;
 #endif
 
-static struct eth_device *eth_devices;
-struct eth_device *eth_current;
+static struct eth_device *eth_devices, *eth_current;
+
+struct eth_device *eth_get_dev(void)
+{
+	return eth_current;
+}
 
 struct eth_device *eth_get_dev_by_name(const char *devname)
 {
@@ -194,20 +205,12 @@ int eth_write_hwaddr(struct eth_device *dev, const char *base_name,
 		}
 
 		memcpy(dev->enetaddr, env_enetaddr, 6);
-	} else if (is_valid_ether_addr(dev->enetaddr)) {
-		eth_setenv_enetaddr_by_index(base_name, eth_number,
-					     dev->enetaddr);
-		printf("\nWarning: %s using MAC address from net device\n",
-			dev->name);
 	}
 
 	if (dev->write_hwaddr &&
-			!eth_mac_skip(eth_number)) {
-		if (!is_valid_ether_addr(dev->enetaddr))
-			return -1;
-
+			!eth_mac_skip(eth_number) &&
+			is_valid_ether_addr(dev->enetaddr))
 		ret = dev->write_hwaddr(dev);
-	}
 
 	return ret;
 }
@@ -388,6 +391,13 @@ u32 ether_crc(size_t len, unsigned char const *p)
 int eth_init(bd_t *bis)
 {
 	struct eth_device *old_current, *dev;
+#if defined(ASUS_PRODUCT)
+	char *preferred_nic = getenv("preferred_nic");
+
+	if (!preferred_nic)
+		preferred_nic = "eth1";
+	printf("preferred nic: %s\n", preferred_nic);
+#endif
 
 	if (!eth_current) {
 		puts("No ethernet found.\n");
@@ -409,12 +419,20 @@ int eth_init(bd_t *bis)
 	old_current = eth_current;
 	do {
 		debug("Trying %s\n", eth_current->name);
+#if defined(ASUS_PRODUCT)
+		    if (!strcmp(preferred_nic, eth_current->name)) {
+			eth_current->init(eth_current, bis);
+			eth_current->state = ETH_STATE_ACTIVE;
 
+			return 0;
+		}
+#else
 		if (eth_current->init(eth_current, bis) >= 0) {
 			eth_current->state = ETH_STATE_ACTIVE;
 
 			return 0;
 		}
+#endif
 		debug("FAIL\n");
 
 		eth_try_another(0);
@@ -483,7 +501,10 @@ int eth_receive(void *packet, int length)
 			return -1;
 	}
 
-	length = min(eth_rcv_bufs[eth_rcv_current].length, length);
+	if (length < eth_rcv_bufs[eth_rcv_current].length)
+		return -1;
+
+	length = eth_rcv_bufs[eth_rcv_current].length;
 
 	for (i = 0; i < length; i++)
 		p[i] = eth_rcv_bufs[eth_rcv_current].data[i];
@@ -526,11 +547,17 @@ void eth_set_current(void)
 	static int  env_changed_id;
 	struct eth_device *old_current;
 	int	env_id;
+#if defined(ASUS_PRODUCT)
+	char *preferred_nic = getenv("preferred_nic");
+#endif
 
 	if (!eth_current)	/* XXX no current */
 		return;
 
 	env_id = get_env_id();
+#if defined(ASUS_PRODUCT)
+	act = preferred_nic? preferred_nic:"eth1";
+#endif
 	if ((act == NULL) || (env_changed_id != env_id)) {
 		act = getenv("ethact");
 		env_changed_id = env_id;

@@ -2,27 +2,36 @@
 # (C) Copyright 2000-2002
 # Wolfgang Denk, DENX Software Engineering, wd@denx.de.
 #
-# SPDX-License-Identifier:	GPL-2.0+
+# See file CREDITS for list of people who contributed to this
+# project.
+#
+# This program is free software; you can redistribute it and/or
+# modify it under the terms of the GNU General Public License as
+# published by the Free Software Foundation; either version 2 of
+# the License, or (at your option) any later version.
+#
+# This program is distributed in the hope that it will be useful,
+# but WITHOUT ANY WARRANTY; without even the implied warranty of
+# MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+# GNU General Public License for more details.
+#
+# You should have received a copy of the GNU General Public License
+# along with this program; if not, write to the Free Software
+# Foundation, Inc., 59 Temple Place, Suite 330, Boston,
+# MA 02111-1307 USA
 #
 
 CROSS_COMPILE ?= arm-linux-
 
 ifndef CONFIG_STANDALONE_LOAD_ADDR
-ifneq ($(CONFIG_OMAP_COMMON),)
+ifeq ($(SOC),omap3)
 CONFIG_STANDALONE_LOAD_ADDR = 0x80300000
 else
 CONFIG_STANDALONE_LOAD_ADDR = 0xc100000
 endif
 endif
 
-LDFLAGS_FINAL += --gc-sections
-PLATFORM_RELFLAGS += -ffunction-sections -fdata-sections \
-		     -fno-common -ffixed-r9 -msoft-float
-
-# Support generic board on ARM
-__HAVE_ARCH_GENERIC_BOARD := y
-
-PLATFORM_CPPFLAGS += -DCONFIG_ARM -D__ARM__
+PLATFORM_CPPFLAGS += -DCONFIG_ARM -D__ARM__ -fPIC
 
 # Choose between ARM/Thumb instruction sets
 ifeq ($(CONFIG_SYS_THUMB_BUILD),y)
@@ -75,31 +84,6 @@ endif
 endif
 
 # needed for relocation
+ifndef CONFIG_NAND_SPL
 LDFLAGS_u-boot += -pie
-
-#
-# FIXME: binutils versions < 2.22 have a bug in the assembler where
-# branches to weak symbols can be incorrectly optimized in thumb mode
-# to a short branch (b.n instruction) that won't reach when the symbol
-# gets preempted
-#
-# http://sourceware.org/bugzilla/show_bug.cgi?id=12532
-#
-ifeq ($(CONFIG_SYS_THUMB_BUILD),y)
-ifeq ($(GAS_BUG_12532),)
-export GAS_BUG_12532:=$(shell if [ $(call binutils-version) -lt 0222 ] ; \
-	then echo y; else echo n; fi)
-endif
-ifeq ($(GAS_BUG_12532),y)
-PLATFORM_RELFLAGS += -fno-optimize-sibling-calls
-endif
-endif
-
-ifneq ($(CONFIG_SPL_BUILD),y)
-# Check that only R_ARM_RELATIVE relocations are generated.
-ALL-y += checkarmreloc
-# The movt / movw can hardcode 16 bit parts of the addresses in the
-# instruction. Relocation is not supported for that case, so disable
-# such usage by requiring word relocations.
-PLATFORM_CPPFLAGS += $(call cc-option, -mword-relocations)
 endif

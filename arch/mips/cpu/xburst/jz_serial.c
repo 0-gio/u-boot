@@ -3,15 +3,26 @@
  * Copyright (c) 2011
  * Qi Hardware, Xiangfu Liu <xiangfu@sharism.cc>
  *
- * SPDX-License-Identifier:	GPL-2.0+
+ * This program is free software; you can redistribute it and/or
+ * modify it under the terms of the GNU General Public License as
+ * published by the Free Software Foundation; either version 2 of
+ * the License, or (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU General Public License for more details.
+ *
+ * You should have received a copy of the GNU General Public License
+ * along with this program; if not, write to the Free Software
+ * Foundation, Inc., 59 Temple Place, Suite 330, Boston,
+ * MA 02111-1307 USA
  */
 
 #include <config.h>
 #include <common.h>
 #include <asm/io.h>
 #include <asm/jz4740.h>
-#include <serial.h>
-#include <linux/compiler.h>
 
 /*
  * serial_init - initialize a channel
@@ -24,7 +35,7 @@
  */
 struct jz4740_uart *uart = (struct jz4740_uart *)CONFIG_SYS_UART_BASE;
 
-static int jz_serial_init(void)
+int serial_init(void)
 {
 	/* Disable port interrupts while changing hardware */
 	writeb(0, &uart->dlhr_ier);
@@ -51,7 +62,7 @@ static int jz_serial_init(void)
 	return 0;
 }
 
-static void jz_serial_setbrg(void)
+void serial_setbrg(void)
 {
 	u32 baud_div, tmp;
 
@@ -68,7 +79,7 @@ static void jz_serial_setbrg(void)
 	writeb(tmp, &uart->lcr);
 }
 
-static int jz_serial_tstc(void)
+int serial_tstc(void)
 {
 	if (readb(&uart->lsr) & UART_LSR_DR)
 		return 1;
@@ -76,7 +87,7 @@ static int jz_serial_tstc(void)
 	return 0;
 }
 
-static void jz_serial_putc(const char c)
+void serial_putc(const char c)
 {
 	if (c == '\n')
 		serial_putc('\r');
@@ -88,7 +99,7 @@ static void jz_serial_putc(const char c)
 	writeb((u8)c, &uart->rbr_thr_dllr);
 }
 
-static int jz_serial_getc(void)
+int serial_getc(void)
 {
 	while (!serial_tstc())
 		;
@@ -96,23 +107,8 @@ static int jz_serial_getc(void)
 	return readb(&uart->rbr_thr_dllr);
 }
 
-static struct serial_device jz_serial_drv = {
-	.name	= "jz_serial",
-	.start	= jz_serial_init,
-	.stop	= NULL,
-	.setbrg	= jz_serial_setbrg,
-	.putc	= jz_serial_putc,
-	.puts	= default_serial_puts,
-	.getc	= jz_serial_getc,
-	.tstc	= jz_serial_tstc,
-};
-
-void jz_serial_initialize(void)
+void serial_puts(const char *s)
 {
-	serial_register(&jz_serial_drv);
-}
-
-__weak struct serial_device *default_serial_console(void)
-{
-	return &jz_serial_drv;
+	while (*s)
+		serial_putc(*s++);
 }
