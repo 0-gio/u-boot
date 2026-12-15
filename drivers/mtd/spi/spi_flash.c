@@ -12,6 +12,9 @@
 
 #include "spi_flash_internal.h"
 
+#define CONFIG_SPI_FLASH_WINBOND	/* added by yangxv, 2011.03 */
+
+#ifndef CONFIG_DRIVER_VBG400
 int spi_flash_cmd(struct spi_slave *spi, u8 cmd, void *response, size_t len)
 {
 	unsigned long flags = SPI_XFER_BEGIN;
@@ -35,6 +38,7 @@ int spi_flash_cmd(struct spi_slave *spi, u8 cmd, void *response, size_t len)
 
 	return ret;
 }
+#endif
 
 int spi_flash_cmd_read(struct spi_slave *spi, const u8 *cmd,
 		size_t cmd_len, void *data, size_t data_len)
@@ -127,6 +131,9 @@ struct spi_flash *spi_flash_probe(unsigned int bus, unsigned int cs,
 	switch (idcode[0]) {
 #ifdef CONFIG_SPI_FLASH_SPANSION
 	case 0x01:
+#ifdef CONFIG_DRIVER_VBG400
+	case 0xc2:
+#endif
 		flash = spi_flash_probe_spansion(spi, idcode);
 		break;
 #endif
@@ -155,6 +162,17 @@ struct spi_flash *spi_flash_probe(unsigned int bus, unsigned int cs,
 		flash = spi_flash_probe_sst(spi, idcode);
 		break;
 #endif
+#ifdef CONFIG_SPI_FLASH_MXIC
+    case 0xc2:
+	     flash = spi_flash_probe_mxic(spi,idcode);
+	     break;
+#endif
+	/* added by yangxv for EON flash, 2012.4 */
+	case 0x1c:
+	     flash = spi_flash_probe_eon(spi, idcode);
+	     break;		
+	/* end added */			
+
 	default:
 		debug("SF: Unsupported manufacturer %02X\n", idcode[0]);
 		flash = NULL;

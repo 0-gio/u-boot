@@ -41,6 +41,52 @@ void eth_parse_enetaddr(const char *addr, uchar *enetaddr)
 int eth_getenv_enetaddr(char *name, uchar *enetaddr)
 {
 	eth_parse_enetaddr(getenv(name), enetaddr);
+
+	/* added by yangxv for get mac form flash, 2012.4 */
+	if (!strcmp("ethaddr", name))
+	{
+		unsigned char zero[6]={0xFF,0xFF,0xFF,0xFF,0xFF,0xFF};
+		unsigned char def_mac[6] = {0x00, 0x00, 0xa0, 0xbb, 0xcc, 0xff};
+		unsigned char *pmac = 0x80800000;
+		
+#if 0	/* wzy: burn a random mac, 05Aug13 */
+		unsigned char tmp_mac[6] = {0x00, 0x19, 0x66, 0x01, 0x1a, 0x28};
+		unsigned long random_mac = (unsigned long)get_ticks();
+		tmp_mac[2] = (unsigned char)(random_mac >> 24);
+		tmp_mac[3] = (unsigned char)((0x00ffffff & random_mac) >> 16);
+		tmp_mac[4] = (unsigned char)((0x0000ffff & random_mac) >> 8);
+		tmp_mac[5] = (unsigned char)(0x000000ff & random_mac);
+		memcpy(pmac, tmp_mac, 6);		/* write to flash */
+		run_command("sf probe 3", 0);
+		run_command("sf erase 0xFD0000 0x10000", 0);
+		run_command("sf write 0x80800000 0xFDF100 0x6", 0); 	
+#endif /* #if 0 */
+
+#ifdef CONFIG_LANTIQ_UBOOT_ar10
+		run_command("sf probe 0", 0);
+#else
+		run_command("sf probe 3", 0);
+#endif /* CONFIG_LANTIQ_UBOOT_ar10 */
+
+#ifdef CONFIG_SPI_FLASH_8M
+		run_command("sf read 0x80800000 0x7DF100 0x6", 0);
+#else
+		run_command("sf read 0x80800000 0xFDF100 0x6", 0);
+#endif /* CONFIG_SPI_FLASH_8M */
+
+		if (0 == memcmp(pmac, zero, 6))
+		{
+			memcpy(pmac, def_mac, 6);
+		}
+	
+		memcpy(enetaddr, pmac, 6);
+
+		printf("MAC: %02x-%02x-%02x-%02x-%02x-%02x  \n", 
+			enetaddr[0], enetaddr[1], enetaddr[2], enetaddr[3], enetaddr[4], enetaddr[5]);
+
+	}
+	/* end added */
+
 	return is_valid_ether_addr(enetaddr);
 }
 

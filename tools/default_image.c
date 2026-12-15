@@ -35,7 +35,7 @@ static image_header_t header;
 
 static int image_check_image_types (uint8_t type)
 {
-	if ((type > IH_TYPE_INVALID) && (type < IH_TYPE_FLATDT))
+	if ((type > IH_TYPE_INVALID) && (type <= IH_TYPE_UBOOT))
 		return EXIT_SUCCESS;
 	else
 		return EXIT_FAILURE;
@@ -122,7 +122,14 @@ static void image_set_header (void *ptr, struct stat *sbuf, int ifd,
 	image_set_comp (hdr, params->comp);
 
 	image_set_name (hdr, params->imagename);
-
+#ifdef CONFIG_LTQ_IMAGE_EXTRA_CHECKS
+    if(params->vendor_name)   strncpy ((char*)hdr->ih_vendor,   params->vendor_name, IH_NMLEN);
+    if(params->board_name)    strncpy ((char*)hdr->ih_board,    params->board_name, IH_NMLEN);
+	if(params->board_version) strncpy ((char*)hdr->ih_boardVer, params->board_version, VERSIONLEN);
+	if(params->chip_name)     strncpy ((char*)hdr->ih_chip,     params->chip_name, IH_NMLEN);
+	if(params->chip_version)  strncpy ((char*)hdr->ih_chipVer,  params->chip_version, VERSIONLEN);
+	if(params->sw_version)    strncpy ((char*)hdr->ih_swVer,    params->sw_version, VERSIONLEN);
+#endif   
 	checksum = crc32 (0, (const unsigned char *)hdr,
 				sizeof(image_header_t));
 

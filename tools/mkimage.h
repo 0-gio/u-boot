@@ -22,6 +22,7 @@
 #ifndef _MKIIMAGE_H_
 #define _MKIIMAGE_H_
 
+#include <configs/autoconf.h>
 #include "os_support.h"
 #include <errno.h>
 #include <fcntl.h>
@@ -71,6 +72,14 @@ struct mkimage_params {
 	char *datafile;
 	char *imagefile;
 	char *cmdname;
+#ifdef CONFIG_LTQ_IMAGE_EXTRA_CHECKS
+    char *vendor_name; 
+    char *board_name; 
+    char *board_version;
+	char *chip_name; 
+    char *chip_version; 
+	char *sw_version; 
+#endif // IFX_IMAGE_EXTRA_CHECKS
 };
 
 /*

@@ -52,6 +52,7 @@
 #define SPSN_ID_S25FL128P	0x2018
 #define SPSN_EXT_ID_S25FL128P_256KB	0x0300
 #define SPSN_EXT_ID_S25FL128P_64KB	0x0301
+#define SPSN_EXT_ID_S25FL128P_UNI_64KB	0x4d01
 
 #define SPANSION_SR_WIP		(1 << 0)	/* Write-in-Progress */
 
@@ -124,6 +125,14 @@ static const struct spansion_spi_flash_params spansion_spi_flash_table[] = {
 		.nr_sectors = 64,
 		.name = "S25FL128P_256K",
 	},
+	{
+		.idcode1 = SPSN_ID_S25FL128P,
+		.idcode2 = SPSN_EXT_ID_S25FL128P_UNI_64KB,
+		.page_size = 256,
+		.pages_per_sector = 256,
+		.nr_sectors = 256,
+		.name = "S25FL128P_UNI_64K",
+	},	
 };
 
 static int spansion_wait_ready(struct spi_flash *flash, unsigned long timeout)
@@ -255,8 +264,12 @@ int spansion_erase(struct spi_flash *flash, u32 offset, size_t len)
 	 * when possible.
 	 */
 
+	
+	
 	sector_size = spsn->params->page_size * spsn->params->pages_per_sector;
 
+	debug("in spansion_erase:offset=0x%x,len=0x%x,sector_size=0x%x\n",offset,len,sector_size);
+	
 	if (offset % sector_size || len % sector_size) {
 		debug("SF: Erase offset/length not multiple of sector size\n");
 		return -1;
@@ -304,6 +317,75 @@ int spansion_erase(struct spi_flash *flash, u32 offset, size_t len)
 	return ret;
 }
 
+static int spansion_write_partial(struct spi_flash *flash,
+                         u32 offset, size_t len, const void *buf)
+{
+        struct spansion_spi_flash *spsn = to_spansion_spi_flash(flash);
+        unsigned long page_addr;
+        unsigned long byte_addr;
+        unsigned long page_size;
+        unsigned long sect_addr;
+        unsigned long sector_size;
+        size_t chunk_len;
+        size_t actual;
+        int ret;
+        unsigned char *sect_buf = NULL;
+        int f_start_partial=0;
+        int f_end_partial=0;
+        int f_malloc=0;
+        int total_sect_num=0;    
+            
+        int i;
+
+	 page_size = spsn->params->page_size;	
+        sector_size = page_size * spsn->params->pages_per_sector;
+			
+        page_addr = offset / page_size;
+        byte_addr = offset % page_size;
+        
+        if( (offset % sector_size)!=0 ) f_start_partial = 1;
+        if( ( (offset + len ) % sector_size)!=0 ) f_end_partial = 1;
+        debug("f_start_partial=%d,f_end_partial=%d\n",f_start_partial,f_end_partial);
+        total_sect_num = (offset + len -1) / sector_size - offset / sector_size + 1; 
+           
+        sect_addr = offset / sector_size;         
+        sect_buf = buf;
+        for(i=0; i<total_sect_num; i++){
+             if((f_start_partial && i==0) || (f_end_partial && total_sect_num ==1)) {
+                 //sect_buf = malloc(sizeof(sector_size));
+                 sect_buf=(uchar *)calloc(sector_size, sizeof(char));
+                 if(!sect_buf) {
+                    debug("cannot allocate memory!\n");
+                  }
+                 spsn->flash.read(flash, (sect_addr + i) * sector_size, sector_size, sect_buf);
+                 memcpy(sect_buf + (offset % sector_size), buf, \
+                        min((sector_size-(offset % sector_size)),len));
+                 f_malloc = 1;
+                 
+              }else if(f_end_partial && i == total_sect_num -1 && i!=0){
+                 //sect_buf = malloc(sizeof(sector_size));
+                 sect_buf=(uchar *)calloc(sector_size, sizeof(char));
+                 if(!sect_buf) {
+                    debug("cannot allocate memory!\n");
+                  }
+                 spsn->flash.read(flash, (sect_addr + i) * sector_size, sector_size, sect_buf);
+                 memcpy(sect_buf,buf+i*sector_size-(offset % sector_size), (offset+len) % sector_size);
+                 f_malloc=1;   
+              } 
+             spsn->flash.erase(flash, (sect_addr + i) * sector_size, sector_size);  
+             ret=spansion_write(flash, (sect_addr + i) * sector_size, sector_size, sect_buf);
+	      printf(".");
+             if(f_malloc) {
+                 free(sect_buf);
+                 f_malloc=0;
+               }
+             sect_buf = buf + (i+1)*sector_size - (offset % sector_size);
+        }
+        return ret;
+ 
+}
+
+
 struct spi_flash *spi_flash_probe_spansion(struct spi_slave *spi, u8 *idcode)
 {
 	const struct spansion_spi_flash_params *params;
@@ -337,7 +419,8 @@ struct spi_flash *spi_flash_probe_spansion(struct spi_slave *spi, u8 *idcode)
 	spsn->flash.spi = spi;
 	spsn->flash.name = params->name;
 
-	spsn->flash.write = spansion_write;
+	//spsn->flash.write = spansion_write;
+	spsn->flash.write = spansion_write_partial;
 	spsn->flash.erase = spansion_erase;
 	spsn->flash.read = spansion_read_fast;
 	spsn->flash.size = params->page_size * params->pages_per_sector

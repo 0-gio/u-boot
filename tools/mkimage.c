@@ -249,6 +249,38 @@ main (int argc, char **argv)
 			case 'x':
 				params.xflag++;
 				break;
+#ifdef CONFIG_LTQ_IMAGE_EXTRA_CHECKS
+           case 'B':
+		        if (--argc <= 0)
+		             usage ();
+		        params.vendor_name = *++argv;
+		        goto  NXTARG;
+		   case 'V':
+		        if (--argc <= 0)
+			         usage ();
+			    params.board_name = *++argv;
+			    goto  NXTARG;
+		   case 'b':
+		        if (--argc <= 0)
+		             usage ();
+		        params.board_version = *++argv;
+		        goto NXTARG;
+           case 'c':
+                if (--argc <= 0)
+                     usage ();
+                params.chip_name = *++argv;
+	            goto NXTARG;
+           case 'p':
+		        if (--argc <= 0)
+			         usage ();
+			    params.chip_version = *++argv;
+			    goto NXTARG;
+		   case 's':
+		        if (--argc <= 0)
+			         usage ();
+			    params.sw_version = *++argv;
+			    goto NXTARG;
+#endif		
 			default:
 				usage ();
 			}

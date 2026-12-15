@@ -33,6 +33,7 @@
 #ifndef __IMAGE_H__
 #define __IMAGE_H__
 
+#include <configs/autoconf.h>
 #include "compiler.h"
 
 #ifdef USE_HOSTCC
@@ -156,6 +157,9 @@
 #define IH_TYPE_FLATDT		8	/* Binary Flat Device Tree Blob	*/
 #define IH_TYPE_KWBIMAGE	9	/* Kirkwood Boot Image		*/
 #define IH_TYPE_IMXIMAGE	10	/* Freescale IMXBoot Image	*/
+#define IH_TYPE_UBOOT       11  /* Lantiq uboot image*/
+#define IH_TYPE_UBOOTENV    12  /* Lantiq uboot environment image*/ 
+#define IH_TYPE_SYSTEMSW    13  /* Lantiq ubinized image*/
 
 /*
  * Compression Types
@@ -168,6 +172,7 @@
 
 #define IH_MAGIC	0x27051956	/* Image Magic Number		*/
 #define IH_NMLEN		32	/* Image Name Length		*/
+#define VERSIONLEN      16
 
 /*
  * Legacy format image header,
@@ -186,6 +191,14 @@ typedef struct image_header {
 	uint8_t		ih_type;	/* Image Type			*/
 	uint8_t		ih_comp;	/* Compression Type		*/
 	uint8_t		ih_name[IH_NMLEN];	/* Image Name		*/
+#ifdef CONFIG_LTQ_IMAGE_EXTRA_CHECKS
+    uint8_t     ih_vendor[IH_NMLEN]; /* 32 char Vendor Name String */
+    uint8_t     ih_board[IH_NMLEN]; /* 32 char Board Name String */
+    uint8_t     ih_boardVer[VERSIONLEN]; /* Board Version 16 char str */
+    uint8_t     ih_chip[IH_NMLEN]; /* 32 char Chip Name String */
+    uint8_t     ih_chipVer[VERSIONLEN]; /* Chip Version16 char string */
+    uint8_t     ih_swVer[VERSIONLEN]; /* Software Version-16 char string*/
+#endif // IFX_IMAGE_EXTRA_CHECKS
 } image_header_t;
 
 typedef struct image_info {
@@ -279,6 +292,11 @@ typedef struct bootm_headers {
 
 #ifndef CHUNKSZ_SHA1
 #define CHUNKSZ_SHA1 (64 * 1024)
+#endif
+
+#ifdef BUILD_FROM_LTQ_APPS
+  #define be32_to_cpu(x)		(x)
+  #define cpu_to_be32(x)		(x)
 #endif
 
 #define uimage_to_cpu(x)		be32_to_cpu(x)
