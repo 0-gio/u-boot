@@ -143,8 +143,7 @@ static int dumpimage_extract_datafile(void *ptr, struct stat *sbuf)
 			 * if verify is successful
 			 */
 			if (curr->extract_datafile) {
-				retval = curr->extract_datafile(ptr, &params);
-				break;
+				curr->extract_datafile(ptr, &params);
 			} else {
 				fprintf(stderr,
 					"%s: extract_datafile undefined for %s\n",
