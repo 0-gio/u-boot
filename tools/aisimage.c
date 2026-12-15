@@ -24,7 +24,7 @@
 /* Required to obtain the getline prototype from stdio.h */
 #define _GNU_SOURCE
 
-#include "imagetool.h"
+#include "mkimage.h"
 #include "aisimage.h"
 #include <image.h>
 
@@ -32,7 +32,6 @@
 #define WORD_ALIGN0	4
 #define WORD_ALIGN(len) (((len)+WORD_ALIGN0-1) & ~(WORD_ALIGN0-1))
 #define MAX_CMD_BUFFER	4096
-#define ARRAY_SIZE(a) (sizeof(a) / sizeof((a)[0]))
 
 static uint32_t ais_img_size;
 
@@ -196,7 +195,7 @@ static uint32_t *ais_insert_cmd_header(uint32_t cmd, uint32_t nargs,
 
 }
 
-static uint32_t *ais_alloc_buffer(struct image_tool_params *params)
+static uint32_t *ais_alloc_buffer(struct mkimage_params *params)
 {
 	int dfd;
 	struct stat sbuf;
@@ -236,7 +235,7 @@ static uint32_t *ais_alloc_buffer(struct image_tool_params *params)
 	return ptr;
 }
 
-static uint32_t *ais_copy_image(struct image_tool_params *params,
+static uint32_t *ais_copy_image(struct mkimage_params *params,
 	uint32_t *aisptr)
 
 {
@@ -272,7 +271,7 @@ static uint32_t *ais_copy_image(struct image_tool_params *params,
 
 }
 
-static int aisimage_generate(struct image_tool_params *params,
+static int aisimage_generate(struct mkimage_params *params,
 	struct image_type_params *tparams)
 {
 	FILE *fd = NULL;
@@ -390,7 +389,7 @@ static int aisimage_check_image_types(uint8_t type)
 }
 
 static int aisimage_verify_header(unsigned char *ptr, int image_size,
-			struct image_tool_params *params)
+			struct mkimage_params *params)
 {
 	struct ais_header *ais_hdr = (struct ais_header *)ptr;
 
@@ -404,11 +403,11 @@ static int aisimage_verify_header(unsigned char *ptr, int image_size,
 }
 
 static void aisimage_set_header(void *ptr, struct stat *sbuf, int ifd,
-				struct image_tool_params *params)
+				struct mkimage_params *params)
 {
 }
 
-int aisimage_check_params(struct image_tool_params *params)
+int aisimage_check_params(struct mkimage_params *params)
 {
 	if (!params)
 		return CFG_INVALID;
@@ -447,5 +446,5 @@ static struct image_type_params aisimage_params = {
 
 void init_ais_image_type(void)
 {
-	register_image_type(&aisimage_params);
+	mkimage_register(&aisimage_params);
 }
