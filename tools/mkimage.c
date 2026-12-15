@@ -32,13 +32,17 @@ static void usage(void);
 struct image_type_params *mkimage_tparams = NULL;
 
 /* parameters initialized by core will be used by the image type code */
-struct image_tool_params params = {
+struct mkimage_params params = {
 	.os = IH_OS_LINUX,
 	.arch = IH_ARCH_PPC,
 	.type = IH_TYPE_KERNEL,
 	.comp = IH_COMP_GZIP,
+	.magic = IH_MAGIC,
 	.dtc = MKIMAGE_DEFAULT_DTC_OPTIONS,
 	.imagename = "",
+	.imagename2 = "",
+	.vargv = 0,
+	.rfs_offset = 0,
 };
 
 /*
@@ -149,9 +153,28 @@ main (int argc, char **argv)
 	char *ptr;
 	int retval = 0;
 	struct image_type_params *tparams = NULL;
+#ifdef TRX_NEW
+        char *sn = NULL, *en = NULL;
+        char tmp[10];
+#endif
 
-	/* Init all image generation/list support */
-	register_image_tool(mkimage_register);
+
+	/* Init Freescale PBL Boot image generation/list support */
+	init_pbl_image_type();
+	/* Init Kirkwood Boot image generation/list support */
+	init_kwb_image_type ();
+	/* Init Freescale imx Boot image generation/list support */
+	init_imx_image_type ();
+	/* Init FIT image generation/list support */
+	init_fit_image_type ();
+	/* Init TI OMAP Boot image generation/list support */
+	init_omap_image_type();
+	/* Init Default image generation/list support */
+	init_default_image_type ();
+	/* Init Davinci UBL support */
+	init_ubl_image_type();
+	/* Init Davinci AIS support */
+	init_ais_image_type();
 
 	params.cmdname = *argv;
 	params.addr = params.ep = 0;
@@ -173,6 +196,16 @@ main (int argc, char **argv)
 					(params.comp =
 					genimg_get_comp_id (*++argv)) < 0)
 					usage ();
+				goto NXTARG;
+			case 'M':
+				if (--argc <=0)
+					usage ();
+				params.magic = strtoul (*++argv, &ptr, 16);
+				if (*ptr) {
+					fprintf (stderr,
+						"%s: invalid magic %s\n",
+						params.cmdname, *argv);
+				}
 				goto NXTARG;
 			case 'D':
 				if (--argc <= 0)
@@ -233,10 +266,24 @@ main (int argc, char **argv)
 				params.datafile = *++argv;
 				params.fflag = 1;
 				goto NXTARG;
+			case 'r':
+				if (--argc <= 0)
+					usage ();
+				params.rfs_offset = (uint32_t)strtoul(*++argv, NULL, 0);
+				goto NXTARG;
 			case 'n':
 				if (--argc <= 0)
 					usage ();
 				params.imagename = *++argv;
+				goto NXTARG;
+			case 'R':
+				if (--argc <= 0)
+					usage();
+				/*
+				 * This entry is for the second configuration
+				 * file, if only one is not enough.
+				 */
+				params.imagename2 = *++argv;
 				goto NXTARG;
 			case 's':
 				params.skipcpy = 1;
@@ -245,8 +292,36 @@ main (int argc, char **argv)
 				params.vflag++;
 				break;
 			case 'V':
+#if 0
 				printf("mkimage version %s\n", PLAIN_VERSION);
 				exit(EXIT_SUCCESS);
+#else
+				{
+				int i;
+				if ((argc-=10) < 0)
+					usage ();
+				sscanf(argv[1], "%d.%d", &params.tail_pre.kernel.major, &params.tail_pre.kernel.minor);
+
+                                sscanf(argv[2], "%d.%d", &params.tail_pre.fs.major, &params.tail_pre.fs.minor);
+#ifdef TRX_NEW
+                                sscanf(argv[3], "%d", &sn);
+                                sscanf(argv[4], "%d-%s", &en, tmp);
+                                params.tail_pre.sn = (uint16_t)sn;
+                                params.tail_pre.en = (uint16_t)en;
+ 				//printf("### sn=0x%x ,en=0x%x\n",sn,en);
+                                for(i=0; i<3; i++) {
+                                        sscanf(argv[i+5], "%d.%d", &params.tail_pre.hw[i].major, &params.tail_pre.hw[i].minor);
+                                }
+#else
+                                for(i=0; i<(MAX_VER*2); i++)
+                                        sscanf(argv[i+3], "%d.%d", &params.tail_pre.hw[i].major, &params.tail_pre.hw[i].minor);
+#endif
+
+				argv+=10;
+				params.vargv=1;
+				}
+				goto NXTARG;
+#endif
 			case 'x':
 				params.xflag++;
 				break;
@@ -428,6 +503,9 @@ NXTARG:		;
 					break;
 				}
 			}
+		} else if (params.type == IH_TYPE_PBLIMAGE) {
+			/* PBL has special Image format, implements its' own */
+			pbl_load_uboot(ifd, &params);
 		} else {
 			copy_file (ifd, params.datafile, 0);
 		}
@@ -437,6 +515,7 @@ NXTARG:		;
 #if defined(_POSIX_SYNCHRONIZED_IO) && \
    !defined(__sun__) && \
    !defined(__FreeBSD__) && \
+   !defined(__OpenBSD__) && \
    !defined(__APPLE__)
 	(void) fdatasync (ifd);
 #else
@@ -480,6 +559,7 @@ NXTARG:		;
 #if defined(_POSIX_SYNCHRONIZED_IO) && \
    !defined(__sun__) && \
    !defined(__FreeBSD__) && \
+   !defined(__OpenBSD__) && \
    !defined(__APPLE__)
 	(void) fdatasync (ifd);
 #else
@@ -584,12 +664,13 @@ usage ()
 	fprintf (stderr, "Usage: %s -l image\n"
 			 "          -l ==> list image header information\n",
 		params.cmdname);
-	fprintf (stderr, "       %s [-x] -A arch -O os -T type -C comp "
+	fprintf (stderr, "       %s [-x] -A arch -O os -T type -C comp -M magic "
 			 "-a addr -e ep -n name -d data_file[:data_file...] image\n"
 			 "          -A ==> set architecture to 'arch'\n"
 			 "          -O ==> set operating system to 'os'\n"
 			 "          -T ==> set image type to 'type'\n"
 			 "          -C ==> set compression type 'comp'\n"
+			 "          -M ==> set image magic to 'magic'\n"
 			 "          -a ==> set load address to 'addr' (hex)\n"
 			 "          -e ==> set entry point to 'ep' (hex)\n"
 			 "          -n ==> set image name to 'name'\n"

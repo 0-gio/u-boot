@@ -22,7 +22,6 @@
  * You should have received a copy of the GNU General Public License
  * along with this program; if not, write to the Free Software
  * Foundation, Inc., 59 Temple Place, Suite 330, Boston, MA  02111-1307	 USA
- *
  */
 
 #include <common.h>
@@ -30,33 +29,14 @@
 #include <image.h>
 #include <u-boot/zlib.h>
 #include <asm/byteorder.h>
-#include <fdt.h>
 #include <libfdt.h>
 #include <fdt_support.h>
 #include <asm/bootm.h>
-#include <jffs2/load_kernel.h>
-#include <nand.h>
-#include <asm/arch-ipq806x/smem.h>
-
-#if defined(ASUS_PRODUCT)
-#include <flash_wrapper.h>
-
-#define ROOT_MTD_DEV	"root=/dev/mtdblock4"
-#endif	/* ASUS_PRODUCT */
+#include <linux/compiler.h>
 
 DECLARE_GLOBAL_DATA_PTR;
 
-#ifdef crc32
-#undef crc32
-#endif
-
-#if defined(CONFIG_SETUP_MEMORY_TAGS) || \
-	defined(CONFIG_CMDLINE_TAG) || \
-	defined(CONFIG_INITRD_TAG) || \
-	defined(CONFIG_SERIAL_TAG) || \
-	defined(CONFIG_REVISION_TAG)
 static struct tag *params;
-#endif
 
 static ulong get_sp(void)
 {
@@ -82,33 +62,19 @@ void arch_lmb_reserve(struct lmb *lmb)
 	sp = get_sp();
 	debug("## Current stack ends at 0x%08lx ", sp);
 
-	/* adjust sp by 1K to be safe */
-	sp -= 1024;
+	/* adjust sp by 4K to be safe */
+	sp -= 4096;
 	lmb_reserve(lmb, sp,
 		    gd->bd->bi_dram[0].start + gd->bd->bi_dram[0].size - sp);
 }
-
-#ifdef CONFIG_OF_LIBFDT
-static int fixup_memory_node(void *blob)
-{
-	bd_t	*bd = gd->bd;
-	int bank;
-	u64 start[CONFIG_NR_DRAM_BANKS];
-	u64 size[CONFIG_NR_DRAM_BANKS];
-
-	for (bank = 0; bank < CONFIG_NR_DRAM_BANKS; bank++) {
-		start[bank] = bd->bi_dram[bank].start;
-		size[bank] = bd->bi_dram[bank].size;
-	}
-
-	return fdt_fixup_memory_banks(blob, start, size, CONFIG_NR_DRAM_BANKS);
-}
-#endif
 
 static void announce_and_cleanup(void)
 {
 	printf("\nStarting kernel ...\n\n");
 	bootstage_mark_name(BOOTSTAGE_ID_BOOTM_HANDOFF, "start_kernel");
+#ifdef CONFIG_BOOTSTAGE_FDT
+	bootstage_fdt_add_report();
+#endif
 #ifdef CONFIG_BOOTSTAGE_REPORT
 	bootstage_report();
 #endif
@@ -119,11 +85,6 @@ static void announce_and_cleanup(void)
 	cleanup_before_linux();
 }
 
-#if defined(CONFIG_SETUP_MEMORY_TAGS) || \
-	defined(CONFIG_CMDLINE_TAG) || \
-	defined(CONFIG_INITRD_TAG) || \
-	defined(CONFIG_SERIAL_TAG) || \
-	defined(CONFIG_REVISION_TAG)
 static void setup_start_tag (bd_t *bd)
 {
 	params = (struct tag *)bd->bi_boot_params;
@@ -137,9 +98,7 @@ static void setup_start_tag (bd_t *bd)
 
 	params = tag_next (params);
 }
-#endif
 
-#ifdef CONFIG_SETUP_MEMORY_TAGS
 static void setup_memory_tags(bd_t *bd)
 {
 	int i;
@@ -154,114 +113,11 @@ static void setup_memory_tags(bd_t *bd)
 		params = tag_next (params);
 	}
 }
-#endif
 
-#if defined(ASUS_PRODUCT)
-static void asus_boot_args(int offset)
-{
-	char *p;
-	char commandline_buf[256];
-	char *commandline = getenv("bootargs");
-
-	sprintf(commandline_buf, "root_rfs=0x%08x ", offset);
-
-	if (commandline) {
-		/* eat leading white space */
-		for (p = commandline; *p == ' '; p++);
-
-		strcat(commandline_buf, p);
-		strcat(commandline_buf, " ");
-	}
-
-	p = commandline_buf;
-
-	strcat(p, "flash_type="CONFIG_FLASH_TYPE" ");
-#if 0
-	if (!strstr(p, "console="))
-		strcat(p, "console=ttyHSL1,115200n8 ");
-	if (!strstr(p, "rootfstype="))
-		strcat(p, "rootfstype=squashfs ");
-#endif
-
-#if defined(ASUS_PRODUCT)
-	if (offset) { // ASUS firmware
-		if (strcmp(CONFIG_FLASH_TYPE,"nor")==0) {
-			strcat(p, ROOT_MTD_DEV);
-			strcat(p, " ");
-		} else {
-			//strcat(p, "ubi.mtd=UBI_DEV root=mtd:ubi_rootfs ");
-			strcat(p, "ubi.mtd=UBI_DEV ");
-		}
-	}
-#endif
-#if defined(VZWAC1300)
-	strcat(p, "mid=Hydra ");
-#endif
-
-	setenv("bootargs", p);
-}
-#endif
-
-#ifdef CONFIG_CMDLINE_TAG
 static void setup_commandline_tag(bd_t *bd, char *commandline)
 {
 	char *p;
 
-#if defined(ASUS_PRODUCT) // 40xx doesn't use CMDLINE_TAG
-#if defined(CONFIG_DUAL_TRX)
-	int seq = 4, shift = 0;
-	char mtdblock[] = "root=/dev/mtdblockXXYYYYYY";
-	const char *name = "linux";
-#endif
-
-	char commandline_buf[256];
-
-	p = commandline_buf;
-	commandline_buf[0] = '\0';
-	if (commandline) {
-		strcpy(p, commandline);
-		strcat(p, " ");
-	}
-
-	if (!strstr(p, "console="))
-		strcat(p, "console=ttyHSL1,115200n8 ");
-	if (!strstr(p, "rootfstype="))
-		strcat(p, "rootfstype=squashfs ");
-
-	if (images.root_id < 0 || images.root_id > 2)
-		images.root_id = 0;
-
-	switch (images.root_id) {
-	case 2:	/* RAM disk */
-		strcat(p, "root=/dev/ram ");
-		break;
-	case 1:	/* linux2 */
-		/* fall throuth */
-	default:
-#if defined(CONFIG_DUAL_TRX)
-		if (images.root_id == 1) {
-			name = "linux2";
-			shift = 1;
-		}
-
-		seq = get_ubi_volume_idseq_by_addr(name);
-		if (seq <= 0) {
-			seq = 4;
-			if (images.root_id == 1)
-				seq++;
-		}
-
-		printf("volume %s seq: %d\n", name, seq);
-		sprintf(mtdblock, "root=/dev/mtdblock%d", seq + shift + 2);
-		strcat(p, mtdblock);
-		strcat(p, " ");
-#else
-		strcat(p, ROOT_MTD_DEV);
-		strcat(p, " ");
-#endif
-	}
-
-#else
 	if (!commandline)
 		return;
 
@@ -273,20 +129,16 @@ static void setup_commandline_tag(bd_t *bd, char *commandline)
 	 */
 	if (*p == '\0')
 		return;
-#endif	/* ASUS_PRODUCT */
 
 	params->hdr.tag = ATAG_CMDLINE;
 	params->hdr.size =
 		(sizeof (struct tag_header) + strlen (p) + 1 + 4) >> 2;
 
-	strlcpy (params->u.cmdline.cmdline, p,
-				sizeof(params->u.cmdline.cmdline);
+	strcpy (params->u.cmdline.cmdline, p);
 
 	params = tag_next (params);
 }
-#endif
 
-#ifdef CONFIG_INITRD_TAG
 static void setup_initrd_tag(bd_t *bd, ulong initrd_start, ulong initrd_end)
 {
 	/* an ATAG_INITRD node tells the kernel where the compressed
@@ -300,14 +152,11 @@ static void setup_initrd_tag(bd_t *bd, ulong initrd_start, ulong initrd_end)
 
 	params = tag_next (params);
 }
-#endif
 
-#ifdef CONFIG_SERIAL_TAG
-void setup_serial_tag(struct tag **tmp)
+static void setup_serial_tag(struct tag **tmp)
 {
 	struct tag *params = *tmp;
 	struct tag_serialnr serialnr;
-	void get_board_serial(struct tag_serialnr *serialnr);
 
 	get_board_serial(&serialnr);
 	params->hdr.tag = ATAG_SERIAL;
@@ -317,13 +166,10 @@ void setup_serial_tag(struct tag **tmp)
 	params = tag_next (params);
 	*tmp = params;
 }
-#endif
 
-#ifdef CONFIG_REVISION_TAG
-void setup_revision_tag(struct tag **in_params)
+static void setup_revision_tag(struct tag **in_params)
 {
 	u32 rev = 0;
-	u32 get_board_rev(void);
 
 	rev = get_board_rev();
 	params->hdr.tag = ATAG_REVISION;
@@ -331,202 +177,50 @@ void setup_revision_tag(struct tag **in_params)
 	params->u.revision.rev = rev;
 	params = tag_next (params);
 }
-#endif
 
-#if defined(CONFIG_SETUP_MEMORY_TAGS) || \
-	defined(CONFIG_CMDLINE_TAG) || \
-	defined(CONFIG_INITRD_TAG) || \
-	defined(CONFIG_SERIAL_TAG) || \
-	defined(CONFIG_REVISION_TAG)
 static void setup_end_tag(bd_t *bd)
 {
 	params->hdr.tag = ATAG_NONE;
 	params->hdr.size = 0;
 }
-#endif
 
-#ifdef CONFIG_OF_LIBFDT
-static int create_fdt(bootm_headers_t *images)
-{
-	ulong of_size = images->ft_len;
-	char **of_flat_tree = &images->ft_addr;
-	ulong *initrd_start = &images->initrd_start;
-	ulong *initrd_end = &images->initrd_end;
-	struct lmb *lmb = &images->lmb;
-	ulong rd_len;
-	int ret;
-
-	debug("using: FDT\n");
-
-	boot_fdt_add_mem_rsv_regions(lmb, *of_flat_tree);
-
-#if defined(ASUS_PRODUCT)
-	if (images->fit_rfs_offset == 0) { // if there is no squash rootfs image offset, take it as original ramdisk
-#endif
-	rd_len = images->rd_end - images->rd_start;
-	ret = boot_ramdisk_high(lmb, images->rd_start, rd_len,
-			initrd_start, initrd_end);
-	if (ret)
-		return ret;
-#if defined(ASUS_PRODUCT)
-	}
-#endif
-
-	ret = boot_relocate_fdt(lmb, of_flat_tree, &of_size);
-	if (ret)
-		return ret;
-
-	fdt_chosen(*of_flat_tree, 1);
-	fixup_memory_node(*of_flat_tree);
-	fdt_fixup_ethernet(*of_flat_tree);
-	fdt_initrd(*of_flat_tree, *initrd_start, *initrd_end, 1);
-#ifdef CONFIG_OF_BOARD_SETUP
-	ft_board_setup(*of_flat_tree, gd->bd);
-#endif
-
-
-	return 0;
-}
-#endif
-
-#ifdef CONFIG_IPQ_ATAG_PART_LIST
-void setup_ipq_partition_tag(struct tag **in_params)
-{
-	extern int ipq_fs_on_nand, rootfs_part_avail;
-	extern uint32_t ipq_smem_get_flash_block_size(void);
-	extern struct mtd_device *current_mtd_dev;
-
-	uint32_t bs = ipq_smem_get_flash_block_size();
-	u32 tag = ipq_fs_on_nand ? ATAG_MSM_PARTITION : ATAG_IPQ_NOR_PARTITION;
-	uint32_t nr_parts = 0;
-	struct tag_msm_ptn *ptn = &params->u.ptn;
-
-	if (!rootfs_part_avail) {
-		printf("Setting up atags for msm partition: "
-				IPQ_ROOT_FS_PART_NAME "\n");
-		strlcpy(ptn->name, IPQ_ROOT_FS_PART_NAME, sizeof(ptn->name));
-		if (ipq_smem_bootconfig_info.magic == _SMEM_DUAL_BOOTINFO_MAGIC) {
-			/* When active 0 rootfs is at @0 offset */
-			if (get_rootfs_active_partition() == 0)
-				ptn->offset = 0;
-			else
-			/* When active 1 rootfs is at @0x4000000 offset */
-				ptn->offset = IPQ_NAND_ROOTFS_SIZE /
-						nand_info[CONFIG_IPQ_NAND_NAND_INFO_IDX].erasesize;
-		} else {
-			ptn->offset = 0;
-		}
-		ptn->size = IPQ_NAND_ROOTFS_SIZE /
-			nand_info[CONFIG_IPQ_NAND_NAND_INFO_IDX].erasesize;
-		ptn->flags = 0;
-		ptn ++;
-		nr_parts ++;
-
-		if (ipq_smem_bootconfig_info.magic == _SMEM_DUAL_BOOTINFO_MAGIC) {
-			strlcpy(ptn->name, IPQ_ROOT_FS_ALT_PART_NAME, sizeof(ptn->name));
-
-			/* When active is 0 rootfs_1 will be @0x4000000 offset */
-			if (get_rootfs_active_partition() == 0)
-				ptn->offset = IPQ_NAND_ROOTFS_SIZE /
-						nand_info[CONFIG_IPQ_NAND_NAND_INFO_IDX].erasesize;
-			else
-			/* When active is 1 rootfs_1 will be @0 offset */
-				ptn->offset = 0;
-			ptn->size = IPQ_NAND_ROOTFS_SIZE /
-					nand_info[CONFIG_IPQ_NAND_NAND_INFO_IDX].erasesize;
-			ptn->flags = 0;
-			ptn ++;
-			nr_parts ++;
-		}
-	}
-
-	run_command("mtd", 0);
-
-	if (current_mtd_dev) {
-		struct list_head *entry;
-		struct part_info *part;
-
-		list_for_each(entry, &current_mtd_dev->parts) {
-			part = list_entry(entry, struct part_info, link);
-
-			if (strcmp(part->name, "fs") == 0)
-				continue;
-
-			printf("Setting up atags for msm partition: %s\n", part->name);
-			strlcpy(ptn->name, part->name, sizeof(ptn->name));
-			ptn->offset = part->offset / bs;
-			ptn->size = part->size / bs;
-			ptn->flags = part->mask_flags;
-			ptn ++;
-			nr_parts ++;
-		}
-	} else {
-		printf("info: \"mtdparts\" not set\n");
-	}
-
-	if (nr_parts) {
-		params->hdr.tag = tag;
-		params->hdr.size = ((sizeof(struct tag_header) +
-							(sizeof(struct tag_msm_ptn) * nr_parts)) >> 2);
-		params = tag_next (params);
-	}
-
-}
-#endif /* CONFIG_IPQ_ATAG_PART_LIST */
+__weak void setup_board_tags(struct tag **in_params) {}
 
 /* Subcommand: PREP */
 static void boot_prep_linux(bootm_headers_t *images)
 {
-#ifdef CONFIG_CMDLINE_TAG
 	char *commandline = getenv("bootargs");
-#endif
 
+	if (IMAGE_ENABLE_OF_LIBFDT && images->ft_len) {
 #ifdef CONFIG_OF_LIBFDT
-	if (images->ft_len) {
-#if defined(ASUS_PRODUCT)
-		asus_boot_args(images->fit_rfs_offset);
-#endif
 		debug("using: FDT\n");
-		if (create_fdt(images)) {
+		if (image_setup_linux(images)) {
 			printf("FDT creation failed! hanging...");
 			hang();
 		}
-	} else
 #endif
-	{
-#if defined(CONFIG_SETUP_MEMORY_TAGS) || \
-	defined(CONFIG_CMDLINE_TAG) || \
-	defined(CONFIG_INITRD_TAG) || \
-	defined(CONFIG_SERIAL_TAG) || \
-	defined(CONFIG_REVISION_TAG) || \
-	defined(CONFIG_IPQ_ATAG_PART_LIST)
+	} else if (BOOTM_ENABLE_TAGS) {
 		debug("using: ATAGS\n");
 		setup_start_tag(gd->bd);
-#ifdef CONFIG_SERIAL_TAG
-		setup_serial_tag(&params);
-#endif
-#ifdef CONFIG_CMDLINE_TAG
-		setup_commandline_tag(gd->bd, commandline);
-#endif
-#ifdef CONFIG_REVISION_TAG
-		setup_revision_tag(&params);
-#endif
-#ifdef CONFIG_IPQ_ATAG_PART_LIST
-		setup_ipq_partition_tag(&params);
-#endif
-#ifdef CONFIG_SETUP_MEMORY_TAGS
-		setup_memory_tags(gd->bd);
-#endif
-#ifdef CONFIG_INITRD_TAG
-		if (images->rd_start && images->rd_end)
-			setup_initrd_tag(gd->bd, images->rd_start,
-			images->rd_end);
-#endif
+		if (BOOTM_ENABLE_SERIAL_TAG)
+			setup_serial_tag(&params);
+		if (BOOTM_ENABLE_CMDLINE_TAG)
+			setup_commandline_tag(gd->bd, commandline);
+		if (BOOTM_ENABLE_REVISION_TAG)
+			setup_revision_tag(&params);
+		if (BOOTM_ENABLE_MEMORY_TAGS)
+			setup_memory_tags(gd->bd);
+		if (BOOTM_ENABLE_INITRD_TAG) {
+			if (images->rd_start && images->rd_end) {
+				setup_initrd_tag(gd->bd, images->rd_start,
+						 images->rd_end);
+			}
+		}
+		setup_board_tags(&params);
 		setup_end_tag(gd->bd);
-#else /* all tags */
+	} else {
 		printf("FDT and ATAGS support not compiled in - hanging\n");
 		hang();
-#endif /* all tags */
 	}
 }
 
@@ -551,11 +245,9 @@ static void boot_jump_linux(bootm_headers_t *images)
 	bootstage_mark(BOOTSTAGE_ID_RUN_OS);
 	announce_and_cleanup();
 
-#ifdef CONFIG_OF_LIBFDT
-	if (images->ft_len)
+	if (IMAGE_ENABLE_OF_LIBFDT && images->ft_len)
 		r2 = (unsigned long)images->ft_addr;
 	else
-#endif
 		r2 = gd->bd->bi_boot_params;
 
 	kernel_entry(0, machid, r2);
