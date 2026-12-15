@@ -273,8 +273,8 @@ static int compare_lebs(struct ubi_device *ubi, const struct ubi_scan_leb *seb,
 		dbg_bld("using old crappy leb_ver stuff");
 
 		if (v1 == v2) {
-			ubi_err("PEB %d and PEB %d have the same version %lld",
-				seb->pnum, pnum, v1);
+			ubi_err("PEB %d and PEB %d have the same version %ld",
+				seb->pnum, pnum, (long)v1);
 			return -EINVAL;
 		}
 
@@ -349,7 +349,7 @@ static int compare_lebs(struct ubi_device *ubi, const struct ubi_scan_leb *seb,
 	}
 
 	err = ubi_io_read_data(ubi, buf, pnum, 0, len);
-	if (err && err != UBI_IO_BITFLIPS)
+	if (err && err != UBI_IO_BITFLIPS && err != -EBADMSG)
 		goto out_free_buf;
 
 	data_crc = be32_to_cpu(vid_hdr->data_crc);
@@ -415,8 +415,8 @@ int ubi_scan_add_used(struct ubi_device *ubi, struct ubi_scan_info *si,
 	sqnum = be64_to_cpu(vid_hdr->sqnum);
 	leb_ver = be32_to_cpu(vid_hdr->leb_ver);
 
-	dbg_bld("PEB %d, LEB %d:%d, EC %d, sqnum %llu, ver %u, bitflips %d",
-		pnum, vol_id, lnum, ec, sqnum, leb_ver, bitflips);
+	dbg_bld("PEB %d, LEB %d:%d, EC %d, sqnum %lu, ver %u, bitflips %d",
+		pnum, vol_id, lnum, ec, (unsigned long)sqnum, leb_ver, bitflips);
 
 	sv = add_volume(si, vol_id, pnum, vid_hdr);
 	if (IS_ERR(sv) < 0)
@@ -448,8 +448,8 @@ int ubi_scan_add_used(struct ubi_device *ubi, struct ubi_scan_info *si,
 		 * logical eraseblock present.
 		 */
 
-		dbg_bld("this LEB already exists: PEB %d, sqnum %llu, "
-			"LEB ver %u, EC %d", seb->pnum, seb->sqnum,
+		dbg_bld("this LEB already exists: PEB %d, sqnum %lu, "
+			"LEB ver %u, EC %d", seb->pnum, (unsigned long)seb->sqnum,
 			seb->leb_ver, seb->ec);
 
 		/*
@@ -470,8 +470,8 @@ int ubi_scan_add_used(struct ubi_device *ubi, struct ubi_scan_info *si,
 		 * FIXME: remove 'sqnum != 0' check when leb_ver is removed.
 		 */
 		if (seb->sqnum == sqnum && sqnum != 0) {
-			ubi_err("two LEBs with same sequence number %llu",
-				sqnum);
+			ubi_err("two LEBs with same sequence number %lu",
+				(unsigned long)sqnum);
 			ubi_dbg_dump_seb(seb, 0);
 			ubi_dbg_dump_vid_hdr(vid_hdr);
 			return -EINVAL;
@@ -1241,7 +1241,7 @@ static int paranoid_check_si(struct ubi_device *ubi, struct ubi_scan_info *si)
 			}
 
 			if (seb->sqnum != be64_to_cpu(vidh->sqnum)) {
-				ubi_err("bad sqnum %llu", seb->sqnum);
+				ubi_err("bad sqnum %lu", (unsigned long)seb->sqnum);
 				goto bad_vid_hdr;
 			}
 

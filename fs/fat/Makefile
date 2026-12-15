@@ -19,32 +19,28 @@
 # MA 02111-1307 USA
 #
 
+TOPDIR=../../
+
 include $(TOPDIR)/config.mk
 
-LIB	= $(obj)libfat.o
+LIB	= libfat.a
 
 AOBJS	=
-COBJS-$(CONFIG_CMD_FAT)	:= fat.o
-COBJS-$(CONFIG_FAT_WRITE):= fat_write.o
+COBJS	= fat.o file.o
 
-ifndef CONFIG_SPL_BUILD
-COBJS-$(CONFIG_CMD_FAT)	+= file.o
-endif
-
-SRCS	:= $(AOBJS:.o=.S) $(COBJS-y:.o=.c)
-OBJS	:= $(addprefix $(obj),$(AOBJS) $(COBJS-y))
+OBJS	= $(AOBJS) $(COBJS)
 
 all:	$(LIB) $(AOBJS)
 
-$(LIB):	$(obj).depend $(OBJS)
-	$(call cmd_link_o_target, $(OBJS))
+$(LIB):	.depend $(OBJS)
+	$(AR) crv $@ $(OBJS)
 
 
 #########################################################################
 
-# defines $(obj).depend target
-include $(SRCTREE)/rules.mk
+.depend:	Makefile $(AOBJS:.o=.S) $(COBJS:.o=.c)
+		$(CC) -M $(CFLAGS) $(AOBJS:.o=.S) $(COBJS:.o=.c) > $@
 
-sinclude $(obj).depend
+sinclude .depend
 
 #########################################################################
