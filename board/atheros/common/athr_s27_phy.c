@@ -125,6 +125,27 @@ static athrPhyInfo_t athrPhyInfo[] = {
 
 };
 
+#ifdef ATH_S27_WAN_PORT1
+typedef enum __pvid
+{
+	PVID0 = 0x1,		/* PORT0 */
+	PVID1 = 0x2,		/* WAN port */
+    PVID2 = 0x3,		/* PORT2 LAN1 */
+    PVID3 = 0x5,		/* PORT3 LAN2 */    
+    PVID4 = 0x7,		/* PORT4 LAN3 */
+    PVID5 = 0x9,		/* PORT5 LAN4 */
+} PORT_PVID;
+#else
+typedef enum __pvid
+{
+	PVID0 = 0x1,		/* PORT0 */
+    PVID1 = 0x3,		/* PORT1 LAN1 */
+    PVID2 = 0x5,		/* PORT2 LAN2 */    
+    PVID3 = 0x7,		/* PORT3 LAN3 */
+    PVID4 = 0x9,		/* PORT4 LAN4 */
+    PVID5 = 0x2,		/* WAN port */
+} PORT_PVID;
+#endif
 
 #define ATHR_GLOBALREGBASE    0
 
@@ -250,7 +271,7 @@ int athrs27_reg_init_lan(void)
             break;
     }
     printf(MODULE_NAME ": s27 reset done\n");
-    athrs27_reg_write(PORT_STATUS_REGISTER0,0x4e);
+    athrs27_reg_write(PORT_STATUS_REGISTER0,0x4d);/* Set speed mode 100Mbps by zh */
 
     athrs27_reg_rmw(OPERATIONAL_MODE_REG0,0x400);  /* Set GMII mode */
 
@@ -304,6 +325,55 @@ int athrs27_reg_init_lan(void)
         athrs27_reg_write(PORT_STATUS_REGISTER3, 0x4c);  /* LAN - 3 */
         athrs27_reg_write(PORT_STATUS_REGISTER4, 0x4c);  /* LAN - 4 */
     }
+
+	/* Configure VLAN to implement WAN/LAN application. by zh, 11Dec12 */
+	/* flush all the entry in the vlan table */
+	athrs27_reg_write(0x0040,0x00000001);
+#ifdef ATH_S27_WAN_PORT1
+	/* vlan1 P0/P2/P3/P4/P5 */
+	/* vlan2 P0/P1 			*/
+	athrs27_reg_write(0x10c, 0xc03e0000);
+	athrs27_reg_write(0x20c, 0x40010000);
+	athrs27_reg_write(0x30c, 0x40390000);
+	athrs27_reg_write(0x40c, 0x40350000);
+	athrs27_reg_write(0x50c, 0x402d0000);
+	athrs27_reg_write(0x60c, 0x401d0000);
+	
+	athrs27_reg_write(0x108, PVID0<<16);
+	athrs27_reg_write(0x208, PVID1<<16);
+	athrs27_reg_write(0x308, PVID2<<16);
+	athrs27_reg_write(0x408, PVID3<<16);
+	athrs27_reg_write(0x508, PVID4<<16);
+	athrs27_reg_write(0x608, PVID5<<16);	
+#else
+	/* vlan1 P0/P1/P2/P3/P4 */
+	/* vlan2 P0/P5			*/
+	athrs27_reg_write(0x10c, 0xc03e0000);
+	athrs27_reg_write(0x20c, 0x401d0000);
+	athrs27_reg_write(0x30c, 0x401b0000);
+	athrs27_reg_write(0x40c, 0x40170000);
+	athrs27_reg_write(0x50c, 0x400f0000);
+	athrs27_reg_write(0x60c, 0x40010000);
+	
+	athrs27_reg_write(0x108, PVID0<<16);
+	athrs27_reg_write(0x208, PVID1<<16);
+	athrs27_reg_write(0x308, PVID2<<16);
+	athrs27_reg_write(0x408, PVID3<<16);
+	athrs27_reg_write(0x508, PVID4<<16);
+	athrs27_reg_write(0x608, PVID5<<16);
+#endif
+	athrs27_reg_write(0x0044,0x83f);
+	athrs27_reg_write(0x0040,0x0001000a);
+	athrs27_reg_write(0x0040,0x00000000);
+	
+	/* Set P0 tagged mode, set P1/P2/P3/P4/P5 untagged mode */
+	athrs27_reg_write(PORT_CONTROL_REGISTER0, athrs27_reg_read(PORT_CONTROL_REGISTER0) | 0x4204);
+	athrs27_reg_write(PORT_CONTROL_REGISTER1, athrs27_reg_read(PORT_CONTROL_REGISTER1) | 0x4104);
+	athrs27_reg_write(PORT_CONTROL_REGISTER2, athrs27_reg_read(PORT_CONTROL_REGISTER2) | 0x4104);
+	athrs27_reg_write(PORT_CONTROL_REGISTER3, athrs27_reg_read(PORT_CONTROL_REGISTER3) | 0x4104);
+	athrs27_reg_write(PORT_CONTROL_REGISTER4, athrs27_reg_read(PORT_CONTROL_REGISTER4) | 0x4104);
+	athrs27_reg_write(PORT_CONTROL_REGISTER5, athrs27_reg_read(PORT_CONTROL_REGISTER5) | 0x4104);
+	/* End configure VLAN to implement WAN/LAN application. by zh, 11Dec12 */
 
     /* QM Control */
     athrs27_reg_write(0x38, 0xc000050e);

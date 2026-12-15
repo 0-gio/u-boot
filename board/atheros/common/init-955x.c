@@ -351,9 +351,9 @@ ath_ddr_initial_config(uint32_t refresh)
 	}
 	else {
 		/* Newly added to be reviewed*/
-		ath_reg_wr(PMU1_ADDRESS, 0x233c8176);
-		// Set DDR2 Voltage to 1.8 volts
-		ath_reg_wr(PMU2_ADDRESS, PMU2_LDO_TUNE_SET(3) | PMU2_PGM_SET(0x1));
+		ath_reg_wr(PMU1_ADDRESS, 0x633c8178);
+		// Set DDR1 Voltage to 1.8 volts
+		ath_reg_wr(PMU2_ADDRESS, ath_reg_rd(PMU2_ADDRESS) | PMU2_PGM_SET(0x1) | (0x1 << 28));
 	} 
 
 	/*

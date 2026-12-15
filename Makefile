@@ -3146,6 +3146,13 @@ endif
 ifdef FLASH_SIZE
 	@echo '#define FLASH_SIZE	$(FLASH_SIZE)'	>>include/config.h
 endif
+ifeq ($(FW_RECOVERY), y)
+	@echo '#define FW_RECOVERY 1' >>include/config.h
+	@echo '#define FW_RECOVERY_DEV "$(FW_RECOVERY_DEV)"' >>include/config.h
+	@echo "#define FW_RECOVERY_INPUT_BUTTON_GPIO $(FW_INPUT_BUTTON_GPIO)" >>include/config.h
+	@echo "#define FW_RECOVERY_OUTPUT_LED_GPIO $(FW_OUTPUT_LED_GPIO)" >>include/config.h
+	@echo "#define FW_RECOVERY_OUTPUT_LED_ON $(FW_OUTPUT_LED_ON)" >>include/config.h
+endif
 	@./mkconfig -a board955x mips mips board955x atheros
 
 ap136_routing_config: 	unconfig
@@ -3383,6 +3390,10 @@ endif
 
 ifeq ($(ATH_S17_WAN_PORT1),1)
 	@echo "#define ATH_S17_WAN_PORT1 1" >> include/config.h
+endif
+
+ifeq ($(ATH_S27_WAN_PORT1),1)
+	@echo "#define ATH_S27_WAN_PORT1 1" >> include/config.h
 endif
 
 #ifeq ($(ETH_CONFIG2), _s17_hwaccel)
@@ -3627,6 +3638,13 @@ endif
 ifdef FLASH_SIZE
 	@echo '#define FLASH_SIZE	$(FLASH_SIZE)'	>>include/config.h
 endif
+ifeq ($(FW_RECOVERY), y)
+	@echo '#define FW_RECOVERY 1' >>include/config.h
+	@echo '#define FW_RECOVERY_DEV "$(FW_RECOVERY_DEV)"' >>include/config.h
+	@echo "#define FW_RECOVERY_INPUT_BUTTON_GPIO $(FW_INPUT_BUTTON_GPIO)" >>include/config.h
+	@echo "#define FW_RECOVERY_OUTPUT_LED_GPIO $(FW_OUTPUT_LED_GPIO)" >>include/config.h
+	@echo "#define FW_RECOVERY_OUTPUT_LED_ON $(FW_OUTPUT_LED_ON)" >>include/config.h
+endif
 	@./mkconfig -a board955x mips mips board955x atheros
 
 # WIFI HNAT(TWO GMAC)
@@ -3720,6 +3738,13 @@ ifeq ($(ATH_DUAL_FLASH),1)
 endif
 ifdef FLASH_SIZE
 	@echo '#define FLASH_SIZE	$(FLASH_SIZE)'	>>include/config.h
+endif
+ifeq ($(FW_RECOVERY), y)
+	@echo '#define FW_RECOVERY 1' >>include/config.h
+	@echo '#define FW_RECOVERY_DEV "$(FW_RECOVERY_DEV)"' >>include/config.h
+	@echo "#define FW_RECOVERY_INPUT_BUTTON_GPIO $(FW_INPUT_BUTTON_GPIO)" >>include/config.h
+	@echo "#define FW_RECOVERY_OUTPUT_LED_GPIO $(FW_OUTPUT_LED_GPIO)" >>include/config.h
+	@echo "#define FW_RECOVERY_OUTPUT_LED_ON $(FW_OUTPUT_LED_ON)" >>include/config.h
 endif
 	@./mkconfig -a board955x mips mips board955x atheros
 

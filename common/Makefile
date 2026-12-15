@@ -84,6 +84,10 @@ CFLAGS += -DCONFIG_DUALIMAGE_SUPPORT
 OBJS += cmd_bdr.o
 endif
 
+ifeq ($(strip ${FW_RECOVERY}),1)
+CFLAGS += -DFW_RECOVERY=$(FW_RECOVERY)
+endif
+
 all:	$(LIB) $(AOBJS)
 
 $(LIB): .depend $(OBJS)
