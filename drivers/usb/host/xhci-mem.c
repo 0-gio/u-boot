@@ -14,15 +14,28 @@
  * SPDX-License-Identifier:	GPL-2.0+
  */
 
-#include <common.h>
-#include <dm.h>
+#include <asm/addrspace.h>
 #include <asm/byteorder.h>
-#include <usb.h>
-#include <malloc.h>
 #include <asm/cache.h>
-#include <asm-generic/errno.h>
+#include <asm/errno.h>
+
+#include <compiler.h>
+#include <common.h>
+#include <malloc.h>
+
+#include <usb.h>
+
+#include <rt_mmap.h>
 
 #include "xhci.h"
+
+//#define XHCI_MEM_DEBUG
+
+#ifdef	XHCI_MEM_DEBUG
+#define	XHCI_MEM_PRINTF(fmt,args...)	printf (fmt ,##args)
+#else
+#define XHCI_MEM_PRINTF(fmt,args...)
+#endif
 
 #define CACHELINE_SIZE		CONFIG_SYS_CACHELINE_SIZE
 /**
@@ -32,7 +45,7 @@
  * @param len	the length of the cache line to be flushed
  * @return none
  */
-void xhci_flush_cache(uintptr_t addr, u32 len)
+void xhci_flush_cache(uint32_t addr, u32 len)
 {
 	BUG_ON((void *)addr == NULL || len == 0);
 
@@ -47,7 +60,7 @@ void xhci_flush_cache(uintptr_t addr, u32 len)
  * @param len	the length of the cache line to be invalidated
  * @return none
  */
-void xhci_inval_cache(uintptr_t addr, u32 len)
+void xhci_inval_cache(uint32_t addr, u32 len)
 {
 	BUG_ON((void *)addr == NULL || len == 0);
 
@@ -64,10 +77,13 @@ void xhci_inval_cache(uintptr_t addr, u32 len)
  */
 static void xhci_segment_free(struct xhci_segment *seg)
 {
-	free(seg->trbs);
-	seg->trbs = NULL;
-
-	free(seg);
+	if (seg) {
+		if (seg->trbs) {
+			free(seg->trbs);
+			seg->trbs = NULL;
+		}
+		free(seg);
+	}
 }
 
 /**
@@ -103,8 +119,13 @@ static void xhci_ring_free(struct xhci_ring *ring)
  */
 static void xhci_free_container_ctx(struct xhci_container_ctx *ctx)
 {
-	free(ctx->bytes);
-	free(ctx);
+	if (ctx) {
+		if (ctx->bytes) {
+
+			free(ctx->bytes);
+		}
+		free(KSEG0ADDR(ctx));
+	}
 }
 
 /**
@@ -153,11 +174,16 @@ static void xhci_free_virt_devices(struct xhci_ctrl *ctrl)
  */
 void xhci_cleanup(struct xhci_ctrl *ctrl)
 {
-	xhci_ring_free(ctrl->event_ring);
-	xhci_ring_free(ctrl->cmd_ring);
-	xhci_free_virt_devices(ctrl);
-	free(ctrl->erst.entries);
-	free(ctrl->dcbaa);
+	if (ctrl->event_ring)
+		xhci_ring_free(ctrl->event_ring);
+	if (ctrl->cmd_ring)
+		xhci_ring_free(ctrl->cmd_ring);
+	if (ctrl)
+		xhci_free_virt_devices(ctrl);
+	if (ctrl->erst.entries)
+		free(ctrl->erst.entries);
+	if (ctrl->dcbaa)
+		free(ctrl->dcbaa);
 	memset(ctrl, '\0', sizeof(struct xhci_ctrl));
 }
 
@@ -176,7 +202,7 @@ static void *xhci_malloc(unsigned int size)
 	BUG_ON(!ptr);
 	memset(ptr, '\0', size);
 
-	xhci_flush_cache((uintptr_t)ptr, size);
+	xhci_flush_cache((uint32_t)ptr, size);
 
 	return ptr;
 }
@@ -193,7 +219,7 @@ static void *xhci_malloc(unsigned int size)
  * @return none
  */
 static void xhci_link_segments(struct xhci_segment *prev,
-				struct xhci_segment *next, bool link_trbs)
+				struct xhci_segment *next, int link_trbs)
 {
 	u32 val;
 	u64 val_64 = 0;
@@ -255,10 +281,10 @@ static struct xhci_segment *xhci_segment_alloc(void)
 {
 	struct xhci_segment *seg;
 
-	seg = (struct xhci_segment *)malloc(sizeof(struct xhci_segment));
+	seg = (struct xhci_segment *)KSEG1ADDR(xhci_malloc(sizeof(struct xhci_segment)));
 	BUG_ON(!seg);
 
-	seg->trbs = (union xhci_trb *)xhci_malloc(SEGMENT_SIZE);
+	seg->trbs = (union xhci_trb *)KSEG1ADDR(xhci_malloc(SEGMENT_SIZE));
 
 	seg->next = NULL;
 
@@ -280,12 +306,12 @@ static struct xhci_segment *xhci_segment_alloc(void)
  * @param link_trbs	flag to indicate whether to link the trbs or NOT
  * @return pointer to the newly created RING
  */
-struct xhci_ring *xhci_ring_alloc(unsigned int num_segs, bool link_trbs)
+struct xhci_ring *xhci_ring_alloc(unsigned int num_segs, int link_trbs)
 {
 	struct xhci_ring *ring;
 	struct xhci_segment *prev;
 
-	ring = (struct xhci_ring *)malloc(sizeof(struct xhci_ring));
+	ring = (struct xhci_ring *)KSEG1ADDR(xhci_malloc(sizeof(struct xhci_ring)));
 	BUG_ON(!ring);
 
 	if (num_segs == 0)
@@ -331,8 +357,9 @@ static struct xhci_container_ctx
 {
 	struct xhci_container_ctx *ctx;
 
-	ctx = (struct xhci_container_ctx *)
-		malloc(sizeof(struct xhci_container_ctx));
+	ctx = (struct xhci_container_ctx *)KSEG1ADDR(
+		//xhci_malloc(sizeof(struct xhci_container_ctx)));
+		malloc(sizeof(struct xhci_container_ctx)));
 	BUG_ON(!ctx);
 
 	BUG_ON((type != XHCI_CTX_TYPE_DEVICE) && (type != XHCI_CTX_TYPE_INPUT));
@@ -342,7 +369,7 @@ static struct xhci_container_ctx
 	if (type == XHCI_CTX_TYPE_INPUT)
 		ctx->size += CTX_SIZE(readl(&ctrl->hccr->cr_hccparams));
 
-	ctx->bytes = (u8 *)xhci_malloc(ctx->size);
+	ctx->bytes = (u8 *)KSEG1ADDR(xhci_malloc(ctx->size));
 
 	return ctx;
 }
@@ -353,10 +380,12 @@ static struct xhci_container_ctx
  * @param udev	pointer to USB deivce structure
  * @return 0 on success else -1 on failure
  */
-int xhci_alloc_virt_device(struct xhci_ctrl *ctrl, unsigned int slot_id)
+int xhci_alloc_virt_device(struct usb_device *udev)
 {
 	u64 byte_64 = 0;
+	unsigned int slot_id = udev->slot_id;
 	struct xhci_virt_device *virt_dev;
+	struct xhci_ctrl *ctrl = udev->controller;
 
 	/* Slot ID 0 is reserved */
 	if (ctrl->devs[slot_id]) {
@@ -364,8 +393,8 @@ int xhci_alloc_virt_device(struct xhci_ctrl *ctrl, unsigned int slot_id)
 		return -EEXIST;
 	}
 
-	ctrl->devs[slot_id] = (struct xhci_virt_device *)
-					malloc(sizeof(struct xhci_virt_device));
+	ctrl->devs[slot_id] = (struct xhci_virt_device *)KSEG1ADDR(
+					xhci_malloc(sizeof(struct xhci_virt_device)));
 
 	if (!ctrl->devs[slot_id]) {
 		puts("Failed to allocate virtual device\n");
@@ -399,8 +428,8 @@ int xhci_alloc_virt_device(struct xhci_ctrl *ctrl, unsigned int slot_id)
 	/* Point to output device context in dcbaa. */
 	ctrl->dcbaa->dev_context_ptrs[slot_id] = byte_64;
 
-	xhci_flush_cache((uintptr_t)&ctrl->dcbaa->dev_context_ptrs[slot_id],
-			 sizeof(__le64));
+	xhci_flush_cache((uint32_t)&ctrl->dcbaa->dev_context_ptrs[slot_id],
+							sizeof(__le64));
 	return 0;
 }
 
@@ -424,8 +453,8 @@ int xhci_mem_init(struct xhci_ctrl *ctrl, struct xhci_hccr *hccr,
 	struct xhci_segment *seg;
 
 	/* DCBAA initialization */
-	ctrl->dcbaa = (struct xhci_device_context_array *)
-			xhci_malloc(sizeof(struct xhci_device_context_array));
+	ctrl->dcbaa = (struct xhci_device_context_array *)KSEG1ADDR(
+			xhci_malloc(sizeof(struct xhci_device_context_array)));
 	if (ctrl->dcbaa == NULL) {
 		puts("unable to allocate DCBA\n");
 		return -ENOMEM;
@@ -461,8 +490,8 @@ int xhci_mem_init(struct xhci_ctrl *ctrl, struct xhci_hccr *hccr,
 
 	/* Event ring does not maintain link TRB */
 	ctrl->event_ring = xhci_ring_alloc(ERST_NUM_SEGS, false);
-	ctrl->erst.entries = (struct xhci_erst_entry *)
-		xhci_malloc(sizeof(struct xhci_erst_entry) * ERST_NUM_SEGS);
+	ctrl->erst.entries = (struct xhci_erst_entry *)KSEG1ADDR(
+		xhci_malloc(sizeof(struct xhci_erst_entry) * ERST_NUM_SEGS));
 
 	ctrl->erst.num_entries = ERST_NUM_SEGS;
 
@@ -477,14 +506,14 @@ int xhci_mem_init(struct xhci_ctrl *ctrl, struct xhci_hccr *hccr,
 		entry->rsvd = 0;
 		seg = seg->next;
 	}
-	xhci_flush_cache((uintptr_t)ctrl->erst.entries,
-			 ERST_NUM_SEGS * sizeof(struct xhci_erst_entry));
+	xhci_flush_cache((uint32_t)ctrl->erst.entries,
+			ERST_NUM_SEGS * sizeof(struct xhci_erst_entry));
 
 	deq = (unsigned long)ctrl->event_ring->dequeue;
 
 	/* Update HC event ring dequeue pointer */
 	xhci_writeq(&ctrl->ir_set->erst_dequeue,
-				(u64)deq & (u64)~ERST_PTR_MASK);
+				((u64)deq & (u64)~ERST_PTR_MASK));
 
 	/* set ERST count with the number of entries in the segment table */
 	val = xhci_readl(&ctrl->ir_set->erst_size);
@@ -495,7 +524,7 @@ int xhci_mem_init(struct xhci_ctrl *ctrl, struct xhci_hccr *hccr,
 	/* this is the event ring segment table pointer */
 	val_64 = xhci_readq(&ctrl->ir_set->erst_base);
 	val_64 &= ERST_PTR_MASK;
-	val_64 |= ((uintptr_t)(ctrl->erst.entries) & ~ERST_PTR_MASK);
+	val_64 |= ((u32)(ctrl->erst.entries) & ~ERST_PTR_MASK);
 
 	xhci_writeq(&ctrl->ir_set->erst_base, val_64);
 
@@ -626,23 +655,17 @@ void xhci_slot_copy(struct xhci_ctrl *ctrl, struct xhci_container_ctx *in_ctx,
  * @param udev pointer to the Device Data Structure
  * @return returns negative value on failure else 0 on success
  */
-void xhci_setup_addressable_virt_dev(struct xhci_ctrl *ctrl,
-				     struct usb_device *udev, int hop_portnr)
+void xhci_setup_addressable_virt_dev(struct usb_device *udev)
 {
+	struct usb_device *hop = udev;
 	struct xhci_virt_device *virt_dev;
 	struct xhci_ep_ctx *ep0_ctx;
 	struct xhci_slot_ctx *slot_ctx;
 	u32 port_num = 0;
 	u64 trb_64 = 0;
-	int slot_id = udev->slot_id;
-	int speed = udev->speed;
-	int route = 0;
-#ifdef CONFIG_DM_USB
-	struct usb_device *dev = udev;
-	struct usb_hub_device *hub;
-#endif
+	struct xhci_ctrl *ctrl = udev->controller;
 
-	virt_dev = ctrl->devs[slot_id];
+	virt_dev = ctrl->devs[udev->slot_id];
 
 	BUG_ON(!virt_dev);
 
@@ -651,34 +674,9 @@ void xhci_setup_addressable_virt_dev(struct xhci_ctrl *ctrl,
 	slot_ctx = xhci_get_slot_ctx(ctrl, virt_dev->in_ctx);
 
 	/* Only the control endpoint is valid - one endpoint context */
-	slot_ctx->dev_info |= cpu_to_le32(LAST_CTX(1));
+	slot_ctx->dev_info |= cpu_to_le32(LAST_CTX(1) | 0);
 
-#ifdef CONFIG_DM_USB
-	/* Calculate the route string for this device */
-	port_num = dev->portnr;
-	while (!usb_hub_is_root_hub(dev->dev)) {
-		hub = dev_get_uclass_priv(dev->dev);
-		/*
-		 * Each hub in the topology is expected to have no more than
-		 * 15 ports in order for the route string of a device to be
-		 * unique. SuperSpeed hubs are restricted to only having 15
-		 * ports, but FS/LS/HS hubs are not. The xHCI specification
-		 * says that if the port number the device is greater than 15,
-		 * that portion of the route string shall be set to 15.
-		 */
-		if (port_num > 15)
-			port_num = 15;
-		route |= port_num << (hub->hub_depth * 4);
-		dev = dev_get_parent_priv(dev->dev);
-		port_num = dev->portnr;
-		dev = dev_get_parent_priv(dev->dev->parent);
-	}
-
-	debug("route string %x\n", route);
-#endif
-	slot_ctx->dev_info |= route;
-
-	switch (speed) {
+	switch (udev->speed) {
 	case USB_SPEED_SUPER:
 		slot_ctx->dev_info |= cpu_to_le32(SLOT_SPEED_SS);
 		break;
@@ -696,8 +694,12 @@ void xhci_setup_addressable_virt_dev(struct xhci_ctrl *ctrl,
 		BUG();
 	}
 
-	port_num = hop_portnr;
-	debug("port_num = %d\n", port_num);
+	/* Extract the root hub port number */
+	if (hop->parent)
+		while (hop->parent->parent)
+			hop = hop->parent;
+	port_num = hop->portnr;
+	XHCI_MEM_PRINTF("port_num = %d\n", port_num);
 
 	slot_ctx->dev_info2 |=
 			cpu_to_le32(((port_num & ROOT_HUB_PORT_MASK) <<
@@ -706,25 +708,25 @@ void xhci_setup_addressable_virt_dev(struct xhci_ctrl *ctrl,
 	/* Step 4 - ring already allocated */
 	/* Step 5 */
 	ep0_ctx->ep_info2 = cpu_to_le32(CTRL_EP << EP_TYPE_SHIFT);
-	debug("SPEED = %d\n", speed);
+	XHCI_MEM_PRINTF("SPEED = %d\n", udev->speed);
 
-	switch (speed) {
+	switch (udev->speed) {
 	case USB_SPEED_SUPER:
 		ep0_ctx->ep_info2 |= cpu_to_le32(((512 & MAX_PACKET_MASK) <<
 					MAX_PACKET_SHIFT));
-		debug("Setting Packet size = 512bytes\n");
+		XHCI_MEM_PRINTF("Setting Packet size = 512bytes\n");
 		break;
 	case USB_SPEED_HIGH:
 	/* USB core guesses at a 64-byte max packet first for FS devices */
 	case USB_SPEED_FULL:
 		ep0_ctx->ep_info2 |= cpu_to_le32(((64 & MAX_PACKET_MASK) <<
 					MAX_PACKET_SHIFT));
-		debug("Setting Packet size = 64bytes\n");
+		XHCI_MEM_PRINTF("Setting Packet size = 64bytes\n");
 		break;
 	case USB_SPEED_LOW:
 		ep0_ctx->ep_info2 |= cpu_to_le32(((8 & MAX_PACKET_MASK) <<
 					MAX_PACKET_SHIFT));
-		debug("Setting Packet size = 8bytes\n");
+		XHCI_MEM_PRINTF("Setting Packet size = 8bytes\n");
 		break;
 	default:
 		/* New speed? */
@@ -741,6 +743,6 @@ void xhci_setup_addressable_virt_dev(struct xhci_ctrl *ctrl,
 
 	/* Steps 7 and 8 were done in xhci_alloc_virt_device() */
 
-	xhci_flush_cache((uintptr_t)ep0_ctx, sizeof(struct xhci_ep_ctx));
-	xhci_flush_cache((uintptr_t)slot_ctx, sizeof(struct xhci_slot_ctx));
+	xhci_flush_cache((uint32_t)ep0_ctx, sizeof(struct xhci_ep_ctx));
+	xhci_flush_cache((uint32_t)slot_ctx, sizeof(struct xhci_slot_ctx));
 }

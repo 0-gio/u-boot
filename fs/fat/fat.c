@@ -6,7 +6,23 @@
  * 2002-07-28 - rjones@nexus-tech.net - ported to ppcboot v1.1.6
  * 2003-03-10 - kharris@nexus-tech.net - ported to uboot
  *
- * SPDX-License-Identifier:	GPL-2.0+
+ * See file CREDITS for list of people who contributed to this
+ * project.
+ *
+ * This program is free software; you can redistribute it and/or
+ * modify it under the terms of the GNU General Public License as
+ * published by the Free Software Foundation; either version 2 of
+ * the License, or (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU General Public License for more details.
+ *
+ * You should have received a copy of the GNU General Public License
+ * along with this program; if not, write to the Free Software
+ * Foundation, Inc., 59 Temple Place, Suite 330, Boston,
+ * MA 02111-1307 USA
  */
 
 #include <common.h>
@@ -14,30 +30,33 @@
 #include <exports.h>
 #include <fat.h>
 #include <asm/byteorder.h>
-#include <part.h>
-#include <malloc.h>
-#include <memalign.h>
+#include <asm/addrspace.h>
 #include <linux/compiler.h>
-#include <linux/ctype.h>
+#include <part.h>
 
-#ifdef CONFIG_SUPPORT_VFAT
-static const int vfat_enabled = 1;
+//#define FAT_DEBUG
+
+#ifdef	FAT_DEBUG
+#define	FAT_PRINTF(fmt,args...)	printf (fmt ,##args)
 #else
-static const int vfat_enabled = 0;
+#define FAT_PRINTF(fmt,args...)
 #endif
+ 
+ /*
 
 /*
  * Convert a string to lowercase.
  */
-static void downcase(char *str)
+static void downcase (char *str)
 {
 	while (*str != '\0') {
-		*str = tolower(*str);
+		TOLOWER(*str);
 		str++;
 	}
 }
 
 static block_dev_desc_t *cur_dev;
+static unsigned int cur_part_nr;
 static disk_partition_t cur_part_info;
 
 #define DOS_BOOT_MAGIC_OFFSET	0x1fe
@@ -46,26 +65,49 @@ static disk_partition_t cur_part_info;
 
 static int disk_read(__u32 block, __u32 nr_blocks, void *buf)
 {
-	ulong ret;
-
 	if (!cur_dev || !cur_dev->block_read)
 		return -1;
 
-	ret = cur_dev->block_read(cur_dev->dev,
-				  cur_part_info.start + block, nr_blocks, buf);
-
-	if (nr_blocks && ret == 0)
-		return -1;
-
-	return ret;
+	return cur_dev->block_read(cur_dev->dev,
+			cur_part_info.start + block, nr_blocks, buf);
 }
 
-int fat_set_blk_dev(block_dev_desc_t *dev_desc, disk_partition_t *info)
+int fat_register_device (block_dev_desc_t * dev_desc, int part_no)
 {
-	ALLOC_CACHE_ALIGN_BUFFER(unsigned char, buffer, dev_desc->blksz);
+	unsigned char tmp_buf[dev_desc->blksz];
+	unsigned char *buffer = KSEG1ADDR(&tmp_buf[0]);
 
-	cur_dev = dev_desc;
-	cur_part_info = *info;
+	/* First close any currently found FAT filesystem */
+	cur_dev = NULL;
+
+#if (CONFIG_COMMANDS & CFG_CMD_IDE) || \
+    (CONFIG_COMMANDS & CFG_CMD_SCSI)|| \
+    (CONFIG_COMMANDS & CFG_CMD_USB) || \
+    defined(CONFIG_SYSTEMACE)
+
+	/* Read the partition table, if present */
+	if (!get_partition_info(dev_desc, part_no, &cur_part_info)) {
+		cur_dev = dev_desc;
+		cur_part_nr = part_no;
+	}
+#endif
+
+	/* Otherwise it might be a superfloppy (whole-disk FAT filesystem) */
+	if (!cur_dev) {
+		if (part_no != 1) {
+			printf("** Partition %d not valid on device %d **\n",
+					part_no, dev_desc->dev);
+			return -1;
+		}
+
+		cur_dev = dev_desc;
+		cur_part_nr = 1;
+		cur_part_info.start = 0;
+		cur_part_info.size = dev_desc->lba;
+		cur_part_info.blksz = dev_desc->blksz;
+		memset(cur_part_info.name, 0, sizeof(cur_part_info.name));
+		memset(cur_part_info.type, 0, sizeof(cur_part_info.type));
+	}
 
 	/* Make sure it has a valid FAT header */
 	if (disk_read(0, 1, buffer) != 1) {
@@ -89,40 +131,12 @@ int fat_set_blk_dev(block_dev_desc_t *dev_desc, disk_partition_t *info)
 	return -1;
 }
 
-int fat_register_device(block_dev_desc_t *dev_desc, int part_no)
-{
-	disk_partition_t info;
-
-	/* First close any currently found FAT filesystem */
-	cur_dev = NULL;
-
-	/* Read the partition table, if present */
-	if (get_partition_info(dev_desc, part_no, &info)) {
-		if (part_no != 0) {
-			printf("** Partition %d not valid on device %d **\n",
-					part_no, dev_desc->dev);
-			return -1;
-		}
-
-		info.start = 0;
-		info.size = dev_desc->lba;
-		info.blksz = dev_desc->blksz;
-		info.name[0] = 0;
-		info.type[0] = 0;
-		info.bootable = 0;
-#ifdef CONFIG_PARTITION_UUIDS
-		info.uuid[0] = 0;
-#endif
-	}
-
-	return fat_set_blk_dev(dev_desc, &info);
-}
 
 /*
  * Get the first occurence of a directory delimiter ('/' or '\') in a string.
  * Return index into string if found, -1 otherwise.
  */
-static int dirdelim(char *str)
+static int dirdelim (char *str)
 {
 	char *start = str;
 
@@ -137,7 +151,7 @@ static int dirdelim(char *str)
 /*
  * Extract zero terminated short name from a directory entry.
  */
-static void get_name(dir_entry *dirent, char *s_name)
+static void get_name (dir_entry *dirent, char *s_name)
 {
 	char *ptr;
 
@@ -166,7 +180,7 @@ static void get_name(dir_entry *dirent, char *s_name)
  * Get the entry at index 'entry' in a FAT (12/16/32) table.
  * On failure 0x00 is returned.
  */
-static __u32 get_fatent(fsdata *mydata, __u32 entry)
+static __u32 get_fatent (fsdata *mydata, __u32 entry)
 {
 	__u32 bufnum;
 	__u32 off16, offset;
@@ -192,7 +206,7 @@ static __u32 get_fatent(fsdata *mydata, __u32 entry)
 		return ret;
 	}
 
-	debug("FAT%d: entry: 0x%04x = %d, offset: 0x%04x = %d\n",
+	FAT_PRINTF("FAT%d: entry: 0x%04x = %d, offset: 0x%04x = %d\n",
 	       mydata->fatsize, entry, entry, offset, offset);
 
 	/* Read a new block of FAT entries into the cache. */
@@ -202,13 +216,14 @@ static __u32 get_fatent(fsdata *mydata, __u32 entry)
 		__u32 fatlength = mydata->fatlength;
 		__u32 startblock = bufnum * FATBUFBLOCKS;
 
-		if (startblock + getsize > fatlength)
-			getsize = fatlength - startblock;
+		if (getsize > fatlength)
+			getsize = fatlength;
 
+		fatlength *= mydata->sect_size;	/* We want it in bytes now */
 		startblock += mydata->fat_sect;	/* Offset from start of disk */
 
 		if (disk_read(startblock, getsize, bufptr) < 0) {
-			debug("Error reading FAT blocks\n");
+			FAT_PRINTF("Error reading FAT blocks\n");
 			return ret;
 		}
 		mydata->fatbufnum = bufnum;
@@ -253,7 +268,7 @@ static __u32 get_fatent(fsdata *mydata, __u32 entry)
 		}
 		break;
 	}
-	debug("FAT%d: ret: %08x, offset: %04x\n",
+	FAT_PRINTF("FAT%d: ret: %08x, offset: %04x\n",
 	       mydata->fatsize, ret, offset);
 
 	return ret;
@@ -264,10 +279,12 @@ static __u32 get_fatent(fsdata *mydata, __u32 entry)
  * Return 0 on success, -1 otherwise.
  */
 static int
-get_cluster(fsdata *mydata, __u32 clustnum, __u8 *buffer, unsigned long size)
+get_cluster (fsdata *mydata, __u32 clustnum, __u8 *buffer,
+	     unsigned long size)
 {
 	__u32 idx = 0;
 	__u32 startsect;
+	__u32 nr_sect;
 	int ret;
 
 	if (clustnum > 0) {
@@ -277,122 +294,53 @@ get_cluster(fsdata *mydata, __u32 clustnum, __u8 *buffer, unsigned long size)
 		startsect = mydata->rootdir_sect;
 	}
 
-	debug("gc - clustnum: %d, startsect: %d\n", clustnum, startsect);
+	FAT_PRINTF("gc - clustnum: %d, startsect: %d\n", clustnum, startsect);
 
-	if ((unsigned long)buffer & (ARCH_DMA_MINALIGN - 1)) {
-		ALLOC_CACHE_ALIGN_BUFFER(__u8, tmpbuf, mydata->sect_size);
-
-		printf("FAT: Misaligned buffer address (%p)\n", buffer);
-
-		while (size >= mydata->sect_size) {
-			ret = disk_read(startsect++, 1, tmpbuf);
-			if (ret != 1) {
-				debug("Error reading data (got %d)\n", ret);
-				return -1;
-			}
-
-			memcpy(buffer, tmpbuf, mydata->sect_size);
-			buffer += mydata->sect_size;
-			size -= mydata->sect_size;
-		}
-	} else {
-		idx = size / mydata->sect_size;
-		ret = disk_read(startsect, idx, buffer);
-		if (ret != idx) {
-			debug("Error reading data (got %d)\n", ret);
-			return -1;
-		}
-		startsect += idx;
-		idx *= mydata->sect_size;
-		buffer += idx;
-		size -= idx;
+	nr_sect = size / mydata->sect_size;
+	ret = disk_read(startsect, nr_sect, buffer);
+	if (ret != nr_sect) {
+		FAT_PRINTF("Error reading data (got %d)\n", ret);
+		return -1;
 	}
-	if (size) {
-		ALLOC_CACHE_ALIGN_BUFFER(__u8, tmpbuf, mydata->sect_size);
-
-		ret = disk_read(startsect, 1, tmpbuf);
+	if (size % mydata->sect_size) {
+		__u8 tmp_buf[mydata->sect_size];
+		__u8 *tmpbuf = (__u8 *)KSEG1ADDR(&tmp_buf[0]);
+		idx = size / mydata->sect_size;
+		ret = disk_read(startsect + idx, 1, tmpbuf);
 		if (ret != 1) {
-			debug("Error reading data (got %d)\n", ret);
+			FAT_PRINTF("Error reading data (got %d)\n", ret);
 			return -1;
 		}
+		buffer += idx * mydata->sect_size;
 
-		memcpy(buffer, tmpbuf, size);
+		memcpy(buffer, tmpbuf, size % mydata->sect_size);
+		return 0;
 	}
 
 	return 0;
 }
 
 /*
- * Read at most 'maxsize' bytes from 'pos' in the file associated with 'dentptr'
+ * Read at most 'maxsize' bytes from the file associated with 'dentptr'
  * into 'buffer'.
- * Update the number of bytes read in *gotsize or return -1 on fatal errors.
+ * Return the number of bytes read or -1 on fatal errors.
  */
-__u8 get_contents_vfatname_block[MAX_CLUSTSIZE]
-	__aligned(ARCH_DMA_MINALIGN);
-
-static int get_contents(fsdata *mydata, dir_entry *dentptr, loff_t pos,
-			__u8 *buffer, loff_t maxsize, loff_t *gotsize)
+static long
+get_contents (fsdata *mydata, dir_entry *dentptr, __u8 *tmp_buf,
+	      unsigned long maxsize)
 {
-	loff_t filesize = FAT2CPU32(dentptr->size);
+	unsigned long filesize = FAT2CPU32(dentptr->size), gotsize = 0;
 	unsigned int bytesperclust = mydata->clust_size * mydata->sect_size;
 	__u32 curclust = START(dentptr);
 	__u32 endclust, newclust;
-	loff_t actsize;
+	unsigned long actsize;
 
-	*gotsize = 0;
-	debug("Filesize: %llu bytes\n", filesize);
+	FAT_PRINTF("Filesize: %ld bytes\n", filesize);
+	__u8 *buffer = (__u8 *)KSEG1ADDR(tmp_buf);
+	if (maxsize > 0 && filesize > maxsize)
+		filesize = maxsize;
 
-	if (pos >= filesize) {
-		debug("Read position past EOF: %llu\n", pos);
-		return 0;
-	}
-
-	if (maxsize > 0 && filesize > pos + maxsize)
-		filesize = pos + maxsize;
-
-	debug("%llu bytes\n", filesize);
-
-	actsize = bytesperclust;
-
-	/* go to cluster at pos */
-	while (actsize <= pos) {
-		curclust = get_fatent(mydata, curclust);
-		if (CHECK_CLUST(curclust, mydata->fatsize)) {
-			debug("curclust: 0x%x\n", curclust);
-			debug("Invalid FAT entry\n");
-			return 0;
-		}
-		actsize += bytesperclust;
-	}
-
-	/* actsize > pos */
-	actsize -= bytesperclust;
-	filesize -= actsize;
-	pos -= actsize;
-
-	/* align to beginning of next cluster if any */
-	if (pos) {
-		actsize = min(filesize, (loff_t)bytesperclust);
-		if (get_cluster(mydata, curclust, get_contents_vfatname_block,
-				(int)actsize) != 0) {
-			printf("Error reading cluster\n");
-			return -1;
-		}
-		filesize -= actsize;
-		actsize -= pos;
-		memcpy(buffer, get_contents_vfatname_block + pos, actsize);
-		*gotsize += actsize;
-		if (!filesize)
-			return 0;
-		buffer += actsize;
-
-		curclust = get_fatent(mydata, curclust);
-		if (CHECK_CLUST(curclust, mydata->fatsize)) {
-			debug("curclust: 0x%x\n", curclust);
-			debug("Invalid FAT entry\n");
-			return 0;
-		}
-	}
+	FAT_PRINTF("%ld bytes\n", filesize);
 
 	actsize = bytesperclust;
 	endclust = curclust;
@@ -404,48 +352,61 @@ static int get_contents(fsdata *mydata, dir_entry *dentptr, loff_t pos,
 			if ((newclust - 1) != endclust)
 				goto getit;
 			if (CHECK_CLUST(newclust, mydata->fatsize)) {
-				debug("curclust: 0x%x\n", newclust);
-				debug("Invalid FAT entry\n");
-				return 0;
+				FAT_PRINTF("curclust: 0x%x\n", newclust);
+				FAT_PRINTF("Invalid FAT entry\n");
+				return gotsize;
 			}
 			endclust = newclust;
 			actsize += bytesperclust;
 		}
 
-		/* get remaining bytes */
-		actsize = filesize;
+		/* actsize >= file size */
+		actsize -= bytesperclust;
+
+		/* get remaining clusters */
 		if (get_cluster(mydata, curclust, buffer, (int)actsize) != 0) {
 			printf("Error reading cluster\n");
 			return -1;
 		}
-		*gotsize += actsize;
-		return 0;
+
+		/* get remaining bytes */
+		gotsize += (int)actsize;
+		filesize -= actsize;
+		buffer += actsize;
+		actsize = filesize;
+		if (get_cluster(mydata, endclust, buffer, (int)actsize) != 0) {
+			printf("Error reading cluster\n");
+			return -1;
+		}
+		gotsize += actsize;
+		return gotsize;
 getit:
 		if (get_cluster(mydata, curclust, buffer, (int)actsize) != 0) {
 			printf("Error reading cluster\n");
 			return -1;
 		}
-		*gotsize += (int)actsize;
+		gotsize += (int)actsize;
 		filesize -= actsize;
 		buffer += actsize;
 
 		curclust = get_fatent(mydata, endclust);
 		if (CHECK_CLUST(curclust, mydata->fatsize)) {
-			debug("curclust: 0x%x\n", curclust);
+			FAT_PRINTF("curclust: 0x%x\n", curclust);
 			printf("Invalid FAT entry\n");
-			return 0;
+			return gotsize;
 		}
 		actsize = bytesperclust;
 		endclust = curclust;
 	} while (1);
 }
 
+#ifdef CONFIG_SUPPORT_VFAT
 /*
  * Extract the file name information from 'slotptr' into 'l_name',
  * starting at l_name[*idx].
  * Return 1 if terminator (zero byte) is found, 0 otherwise.
  */
-static int slot2str(dir_slot *slotptr, char *l_name, int *idx)
+static int slot2str (dir_slot *slotptr, char *l_name, int *idx)
 {
 	int j;
 
@@ -477,9 +438,12 @@ static int slot2str(dir_slot *slotptr, char *l_name, int *idx)
  * into 'retdent'
  * Return 0 on success, -1 otherwise.
  */
+__attribute__ ((__aligned__ (__alignof__ (dir_entry))))
+__u8 get_vfatname_block[MAX_CLUSTSIZE];
+
 static int
-get_vfatname(fsdata *mydata, int curclust, __u8 *cluster,
-	     dir_entry *retdent, char *l_name)
+get_vfatname (fsdata *mydata, int curclust, __u8 *cluster,
+	      dir_entry *retdent, char *l_name)
 {
 	dir_entry *realdent;
 	dir_slot *slotptr = (dir_slot *)retdent;
@@ -490,7 +454,7 @@ get_vfatname(fsdata *mydata, int curclust, __u8 *cluster,
 	int idx = 0;
 
 	if (counter > VFAT_MAXSEQ) {
-		debug("Error: VFAT name is too long\n");
+		FAT_PRINTF("Error: VFAT name is too long\n");
 		return -1;
 	}
 
@@ -510,18 +474,18 @@ get_vfatname(fsdata *mydata, int curclust, __u8 *cluster,
 			return -1;
 		curclust = get_fatent(mydata, curclust);
 		if (CHECK_CLUST(curclust, mydata->fatsize)) {
-			debug("curclust: 0x%x\n", curclust);
+			FAT_PRINTF("curclust: 0x%x\n", curclust);
 			printf("Invalid FAT entry\n");
 			return -1;
 		}
 
-		if (get_cluster(mydata, curclust, get_contents_vfatname_block,
+		if (get_cluster(mydata, curclust, get_vfatname_block,
 				mydata->clust_size * mydata->sect_size) != 0) {
-			debug("Error: reading directory block\n");
+			FAT_PRINTF("Error: reading directory block\n");
 			return -1;
 		}
 
-		slotptr2 = (dir_slot *)get_contents_vfatname_block;
+		slotptr2 = (dir_slot *)get_vfatname_block;
 		while (counter > 0) {
 			if (((slotptr2->id & ~LAST_LONG_ENTRY_MASK)
 			    & 0xff) != counter)
@@ -532,7 +496,7 @@ get_vfatname(fsdata *mydata, int curclust, __u8 *cluster,
 
 		/* Save the real directory entry */
 		realdent = (dir_entry *)slotptr2;
-		while ((__u8 *)slotptr2 > get_contents_vfatname_block) {
+		while ((__u8 *)slotptr2 > get_vfatname_block) {
 			slotptr2--;
 			slot2str(slotptr2, l_name, &idx);
 		}
@@ -561,37 +525,36 @@ get_vfatname(fsdata *mydata, int curclust, __u8 *cluster,
 }
 
 /* Calculate short name checksum */
-static __u8 mkcksum(const char name[8], const char ext[3])
+static __u8 mkcksum (const char *str)
 {
 	int i;
 
 	__u8 ret = 0;
 
-	for (i = 0; i < 8; i++)
-		ret = (((ret & 1) << 7) | ((ret & 0xfe) >> 1)) + name[i];
-	for (i = 0; i < 3; i++)
-		ret = (((ret & 1) << 7) | ((ret & 0xfe) >> 1)) + ext[i];
+	for (i = 0; i < 11; i++) {
+		ret = (((ret & 1) << 7) | ((ret & 0xfe) >> 1)) + str[i];
+	}
 
 	return ret;
 }
+#endif	/* CONFIG_SUPPORT_VFAT */
 
 /*
  * Get the directory entry associated with 'filename' from the directory
  * starting at 'startsect'
  */
-__u8 get_dentfromdir_block[MAX_CLUSTSIZE]
-	__aligned(ARCH_DMA_MINALIGN);
-
-static dir_entry *get_dentfromdir(fsdata *mydata, int startsect,
-				  char *filename, dir_entry *retdent,
-				  int dols)
+__attribute__ ((__aligned__ (__alignof__ (dir_entry))))
+__u8 get_dentfromdir_block_buf[MAX_CLUSTSIZE];
+static dir_entry *get_dentfromdir (fsdata *mydata, int startsect,
+				   char *filename, dir_entry *retdent,
+				   int dols)
 {
 	__u16 prevcksum = 0xffff;
 	__u32 curclust = START(retdent);
 	int files = 0, dirs = 0;
+	__u8* get_dentfromdir_block = (__u8 *)KSEG1ADDR(&get_dentfromdir_block_buf[0]);
 
-	debug("get_dentfromdir: %s\n", filename);
-
+	FAT_PRINTF("get_dentfromdir: %s\n", filename);
 	while (1) {
 		dir_entry *dentptr;
 
@@ -599,7 +562,7 @@ static dir_entry *get_dentfromdir(fsdata *mydata, int startsect,
 
 		if (get_cluster(mydata, curclust, get_dentfromdir_block,
 				mydata->clust_size * mydata->sect_size) != 0) {
-			debug("Error: reading directory block\n");
+			FAT_PRINTF("Error: reading directory block\n");
 			return NULL;
 		}
 
@@ -614,8 +577,8 @@ static dir_entry *get_dentfromdir(fsdata *mydata, int startsect,
 				continue;
 			}
 			if ((dentptr->attr & ATTR_VOLUME)) {
-				if (vfat_enabled &&
-				    (dentptr->attr & ATTR_VFAT) == ATTR_VFAT &&
+#ifdef CONFIG_SUPPORT_VFAT
+				if ((dentptr->attr & ATTR_VFAT) == ATTR_VFAT &&
 				    (dentptr->name[0] & LAST_LONG_ENTRY_MASK)) {
 					prevcksum = ((dir_slot *)dentptr)->alias_checksum;
 					get_vfatname(mydata, curclust,
@@ -641,8 +604,8 @@ static dir_entry *get_dentfromdir(fsdata *mydata, int startsect,
 						}
 						if (doit) {
 							if (dirc == ' ') {
-								printf(" %8u   %s%c\n",
-								       FAT2CPU32(dentptr->size),
+								printf(" %8ld   %s%c\n",
+									(long)FAT2CPU32(dentptr->size),
 									l_name,
 									dirc);
 							} else {
@@ -654,8 +617,10 @@ static dir_entry *get_dentfromdir(fsdata *mydata, int startsect,
 						dentptr++;
 						continue;
 					}
-					debug("vfatname: |%s|\n", l_name);
-				} else {
+					FAT_PRINTF("vfatname: |%s|\n", l_name);
+				} else
+#endif
+				{
 					/* Volume label or VFAT entry */
 					dentptr++;
 					continue;
@@ -666,18 +631,16 @@ static dir_entry *get_dentfromdir(fsdata *mydata, int startsect,
 					printf("\n%d file(s), %d dir(s)\n\n",
 						files, dirs);
 				}
-				debug("Dentname == NULL - %d\n", i);
+				FAT_PRINTF("Dentname == NULL - %d\n", i);
 				return NULL;
 			}
-			if (vfat_enabled) {
-				__u8 csum = mkcksum(dentptr->name, dentptr->ext);
-				if (dols && csum == prevcksum) {
-					prevcksum = 0xffff;
-					dentptr++;
-					continue;
-				}
+#ifdef CONFIG_SUPPORT_VFAT
+			if (dols && mkcksum(dentptr->name) == prevcksum) {
+				prevcksum = 0xffff;
+				dentptr++;
+				continue;
 			}
-
+#endif
 			get_name(dentptr, s_name);
 			if (dols) {
 				int isdir = (dentptr->attr & ATTR_DIR);
@@ -698,8 +661,8 @@ static dir_entry *get_dentfromdir(fsdata *mydata, int startsect,
 
 				if (doit) {
 					if (dirc == ' ') {
-						printf(" %8u   %s%c\n",
-						       FAT2CPU32(dentptr->size),
+						printf(" %8ld   %s%c\n",
+							(long)FAT2CPU32(dentptr->size),
 							s_name, dirc);
 					} else {
 						printf("            %s%c\n",
@@ -713,16 +676,16 @@ static dir_entry *get_dentfromdir(fsdata *mydata, int startsect,
 
 			if (strcmp(filename, s_name)
 			    && strcmp(filename, l_name)) {
-				debug("Mismatch: |%s|%s|\n", s_name, l_name);
+				FAT_PRINTF("Mismatch: |%s|%s|\n", s_name, l_name);
 				dentptr++;
 				continue;
 			}
 
 			memcpy(retdent, dentptr, sizeof(dir_entry));
 
-			debug("DentName: %s", s_name);
-			debug(", start: 0x%x", START(dentptr));
-			debug(", size:  0x%x %s\n",
+			FAT_PRINTF("DentName: %s", s_name);
+			FAT_PRINTF(", start: 0x%x", START(dentptr));
+			FAT_PRINTF(", size:  0x%x %s\n",
 			      FAT2CPU32(dentptr->size),
 			      (dentptr->attr & ATTR_DIR) ? "(DIR)" : "");
 
@@ -731,7 +694,7 @@ static dir_entry *get_dentfromdir(fsdata *mydata, int startsect,
 
 		curclust = get_fatent(mydata, curclust);
 		if (CHECK_CLUST(curclust, mydata->fatsize)) {
-			debug("curclust: 0x%x\n", curclust);
+			FAT_PRINTF("curclust: 0x%x\n", curclust);
 			printf("Invalid FAT entry\n");
 			return NULL;
 		}
@@ -744,25 +707,25 @@ static dir_entry *get_dentfromdir(fsdata *mydata, int startsect,
  * Read boot sector and volume info from a FAT filesystem
  */
 static int
-read_bootsectandvi(boot_sector *bs, volume_info *volinfo, int *fatsize)
+read_bootsectandvi (boot_sector *bs, volume_info *volinfo, int *fatsize)
 {
 	__u8 *block;
 	volume_info *vistart;
 	int ret = 0;
 
 	if (cur_dev == NULL) {
-		debug("Error: no device selected\n");
+		FAT_PRINTF("Error: no device selected\n");
 		return -1;
 	}
 
-	block = memalign(ARCH_DMA_MINALIGN, cur_dev->blksz);
+	block = (__u8 *)KSEG1ADDR(malloc(cur_dev->blksz));
 	if (block == NULL) {
-		debug("Error: allocating block\n");
+		FAT_PRINTF("Error: allocating block\n");
 		return -1;
 	}
 
-	if (disk_read(0, 1, block) < 0) {
-		debug("Error: reading block\n");
+	if (disk_read (0, 1, block) < 0) {
+		FAT_PRINTF("Error: reading block\n");
 		goto fail;
 	}
 
@@ -803,42 +766,39 @@ read_bootsectandvi(boot_sector *bs, volume_info *volinfo, int *fatsize)
 		}
 	}
 
-	debug("Error: broken fs_type sign\n");
+	FAT_PRINTF("Error: broken fs_type sign\n");
 fail:
 	ret = -1;
 exit:
-	free(block);
+	free(KSEG0ADDR(block));
 	return ret;
 }
 
-__u8 do_fat_read_at_block[MAX_CLUSTSIZE]
-	__aligned(ARCH_DMA_MINALIGN);
-
-int do_fat_read_at(const char *filename, loff_t pos, void *buffer,
-		   loff_t maxsize, int dols, int dogetsize, loff_t *size)
+__attribute__ ((__aligned__ (__alignof__ (dir_entry))))
+__u8 do_fat_read_block_buf[MAX_CLUSTSIZE];
+long
+do_fat_read (const char *filename, void *buffer, unsigned long maxsize,
+	     int dols)
 {
 	char fnamecopy[2048];
 	boot_sector bs;
 	volume_info volinfo;
 	fsdata datablock;
 	fsdata *mydata = &datablock;
-	dir_entry *dentptr = NULL;
+	dir_entry *dentptr;
 	__u16 prevcksum = 0xffff;
 	char *subname = "";
 	__u32 cursect;
 	int idx, isdir = 0;
 	int files = 0, dirs = 0;
-	int ret = -1;
+	long ret = -1;
 	int firsttime;
 	__u32 root_cluster = 0;
-	__u32 read_blk;
 	int rootdir_size = 0;
-	int buffer_blk_cnt;
-	int do_read;
-	__u8 *dir_ptr;
-
+	int j;
+	__u8 *do_fat_read_block = KSEG1ADDR(&do_fat_read_block_buf[0]);
 	if (read_bootsectandvi(&bs, &volinfo, &mydata->fatsize)) {
-		debug("Error: reading boot sector\n");
+		FAT_PRINTF("Error: reading boot sector\n");
 		return -1;
 	}
 
@@ -876,23 +836,26 @@ int do_fat_read_at(const char *filename, loff_t pos, void *buffer,
 	}
 
 	mydata->fatbufnum = -1;
-	mydata->fatbuf = memalign(ARCH_DMA_MINALIGN, FATBUFSIZE);
+
+	mydata->fatbuf = (__u8 *)KSEG1ADDR(malloc(FATBUFSIZE));
 	if (mydata->fatbuf == NULL) {
-		debug("Error: allocating memory\n");
+		FAT_PRINTF("Error: allocating memory\n");
 		return -1;
 	}
 
-	if (vfat_enabled)
-		debug("VFAT Support enabled\n");
-
-	debug("FAT%d, fat_sect: %d, fatlength: %d\n",
+#ifdef CONFIG_SUPPORT_VFAT
+	FAT_PRINTF("VFAT Support enabled\n");
+#endif
+	FAT_PRINTF("FAT%d, fat_sect: %d, fatlength: %d\n",
 	       mydata->fatsize, mydata->fat_sect, mydata->fatlength);
-	debug("Rootdir begins at cluster: %d, sector: %d, offset: %x\n"
+
+	FAT_PRINTF("Rootdir begins at cluster: %d, sector: %d, offset: %x\n"
 	       "Data begins at: %d\n",
 	       root_cluster,
 	       mydata->rootdir_sect,
 	       mydata->rootdir_sect * mydata->sect_size, mydata->data_begin);
-	debug("Sector size: %d, cluster size: %d\n", mydata->sect_size,
+
+	FAT_PRINTF("Sector size: %d, cluster size: %d\n", mydata->sect_size,
 	      mydata->clust_size);
 
 	/* "cwd" is always the root... */
@@ -903,7 +866,6 @@ int do_fat_read_at(const char *filename, loff_t pos, void *buffer,
 	strcpy(fnamecopy, filename);
 	downcase(fnamecopy);
 
-root_reparse:
 	if (*fnamecopy == '\0') {
 		if (!dols)
 			goto exit;
@@ -921,79 +883,42 @@ root_reparse:
 		isdir = 1;
 	}
 
-	buffer_blk_cnt = 0;
-	firsttime = 1;
+	j = 0;
 	while (1) {
 		int i;
 
-		if (mydata->fatsize == 32 || firsttime) {
-			dir_ptr = do_fat_read_at_block;
-			firsttime = 0;
-		} else {
-			/**
-			 * FAT16 sector buffer modification:
-			 * Each loop, the second buffered block is moved to
-			 * the buffer begin, and two next sectors are read
-			 * next to the previously moved one. So the sector
-			 * buffer keeps always 3 sectors for fat16.
-			 * And the current sector is the buffer second sector
-			 * beside the "firsttime" read, when it is the first one.
-			 *
-			 * PREFETCH_BLOCKS is 2 for FAT16 == loop[0:1]
-			 * n = computed root dir sector
-			 * loop |  cursect-1  | cursect    | cursect+1  |
-			 *   0  |  sector n+0 | sector n+1 | none       |
-			 *   1  |  none       | sector n+0 | sector n+1 |
-			 *   0  |  sector n+1 | sector n+2 | sector n+3 |
-			 *   1  |  sector n+3 | ...
-			*/
-			dir_ptr = (do_fat_read_at_block + mydata->sect_size);
-			memcpy(do_fat_read_at_block, dir_ptr, mydata->sect_size);
+		FAT_PRINTF("FAT read sect=%d, clust_size=%d, DIRENTSPERBLOCK=%d\n",
+			cursect, mydata->clust_size, DIRENTSPERBLOCK);
+
+		if (disk_read(cursect,
+				(mydata->fatsize == 32) ?
+				(mydata->clust_size) :
+				PREFETCH_BLOCKS,
+				do_fat_read_block) < 0) {
+			FAT_PRINTF("Error: reading rootdir block\n");
+			goto exit;
 		}
 
-		do_read = 1;
-
-		if (mydata->fatsize == 32 && buffer_blk_cnt)
-			do_read = 0;
-
-		if (do_read) {
-			read_blk = (mydata->fatsize == 32) ?
-				    mydata->clust_size : PREFETCH_BLOCKS;
-
-			debug("FAT read(sect=%d, cnt:%d), clust_size=%d, DIRENTSPERBLOCK=%zd\n",
-				cursect, read_blk, mydata->clust_size, DIRENTSPERBLOCK);
-
-			if (disk_read(cursect, read_blk, dir_ptr) < 0) {
-				debug("Error: reading rootdir block\n");
-				goto exit;
-			}
-
-			dentptr = (dir_entry *)dir_ptr;
-		}
+		dentptr = (dir_entry *) do_fat_read_block;
 
 		for (i = 0; i < DIRENTSPERBLOCK; i++) {
 			char s_name[14], l_name[VFAT_MAXLEN_BYTES];
-			__u8 csum;
 
 			l_name[0] = '\0';
 			if (dentptr->name[0] == DELETED_FLAG) {
 				dentptr++;
 				continue;
 			}
-
-			if (vfat_enabled)
-				csum = mkcksum(dentptr->name, dentptr->ext);
-
-			if (dentptr->attr & ATTR_VOLUME) {
-				if (vfat_enabled &&
-				    (dentptr->attr & ATTR_VFAT) == ATTR_VFAT &&
+			if ((dentptr->attr & ATTR_VOLUME)) {
+#ifdef CONFIG_SUPPORT_VFAT
+				if ((dentptr->attr & ATTR_VFAT) == ATTR_VFAT &&
 				    (dentptr->name[0] & LAST_LONG_ENTRY_MASK)) {
 					prevcksum =
 						((dir_slot *)dentptr)->alias_checksum;
 
 					get_vfatname(mydata,
 						     root_cluster,
-						     dir_ptr,
+						     do_fat_read_block,
 						     dentptr, l_name);
 
 					if (dols == LS_ROOT) {
@@ -1015,8 +940,8 @@ root_reparse:
 						}
 						if (doit) {
 							if (dirc == ' ') {
-								printf(" %8u   %s%c\n",
-								       FAT2CPU32(dentptr->size),
+								printf(" %8ld   %s%c\n",
+									(long)FAT2CPU32(dentptr->size),
 									l_name,
 									dirc);
 							} else {
@@ -1028,15 +953,17 @@ root_reparse:
 						dentptr++;
 						continue;
 					}
-					debug("Rootvfatname: |%s|\n",
+					FAT_PRINTF("Rootvfatname: |%s|\n",
 					       l_name);
-				} else {
+				} else
+#endif
+				{
 					/* Volume label or VFAT entry */
 					dentptr++;
 					continue;
 				}
 			} else if (dentptr->name[0] == 0) {
-				debug("RootDentname == NULL - %d\n", i);
+				FAT_PRINTF("RootDentname == NULL - %d\n", i);
 				if (dols == LS_ROOT) {
 					printf("\n%d file(s), %d dir(s)\n\n",
 						files, dirs);
@@ -1044,13 +971,14 @@ root_reparse:
 				}
 				goto exit;
 			}
-			else if (vfat_enabled &&
-				 dols == LS_ROOT && csum == prevcksum) {
+#ifdef CONFIG_SUPPORT_VFAT
+			else if (dols == LS_ROOT &&
+				 mkcksum(dentptr->name) == prevcksum) {
 				prevcksum = 0xffff;
 				dentptr++;
 				continue;
 			}
-
+#endif
 			get_name(dentptr, s_name);
 
 			if (dols == LS_ROOT) {
@@ -1073,8 +1001,8 @@ root_reparse:
 				}
 				if (doit) {
 					if (dirc == ' ') {
-						printf(" %8u   %s%c\n",
-						       FAT2CPU32(dentptr->size),
+						printf(" %8ld   %s%c\n",
+							(long)FAT2CPU32(dentptr->size),
 							s_name, dirc);
 					} else {
 						printf("            %s%c\n",
@@ -1087,7 +1015,7 @@ root_reparse:
 
 			if (strcmp(fnamecopy, s_name)
 			    && strcmp(fnamecopy, l_name)) {
-				debug("RootMismatch: |%s|%s|\n", s_name,
+				FAT_PRINTF("RootMismatch: |%s|%s|\n", s_name,
 				       l_name);
 				dentptr++;
 				continue;
@@ -1096,15 +1024,16 @@ root_reparse:
 			if (isdir && !(dentptr->attr & ATTR_DIR))
 				goto exit;
 
-			debug("RootName: %s", s_name);
-			debug(", start: 0x%x", START(dentptr));
-			debug(", size:  0x%x %s\n",
+			FAT_PRINTF("RootName: %s", s_name);
+			FAT_PRINTF(", start: 0x%x", START(dentptr));
+			FAT_PRINTF(", size:  0x%x %s\n",
 			       FAT2CPU32(dentptr->size),
 			       isdir ? "(DIR)" : "");
 
 			goto rootdir_done;	/* We got a match */
 		}
-		debug("END LOOP: buffer_blk_cnt=%d   clust_size=%d\n", buffer_blk_cnt,
+
+		FAT_PRINTF("END LOOP: j=%d   clust_size=%d\n", j,
 		       mydata->clust_size);
 
 		/*
@@ -1112,38 +1041,33 @@ root_reparse:
 		 * root directory clusters when a cluster has been
 		 * completely processed.
 		 */
-		++buffer_blk_cnt;
-		int rootdir_end = 0;
-		if (mydata->fatsize == 32) {
-			if (buffer_blk_cnt == mydata->clust_size) {
-				int nxtsect = 0;
-				int nxt_clust = 0;
+		++j;
+		int fat32_end = 0;
+		if ((mydata->fatsize == 32) && (j == mydata->clust_size)) {
+			int nxtsect = 0;
+			int nxt_clust = 0;
 
-				nxt_clust = get_fatent(mydata, root_cluster);
-				rootdir_end = CHECK_CLUST(nxt_clust, 32);
+			nxt_clust = get_fatent(mydata, root_cluster);
+			fat32_end = CHECK_CLUST(nxt_clust, 32);
 
-				nxtsect = mydata->data_begin +
-					(nxt_clust * mydata->clust_size);
+			nxtsect = mydata->data_begin +
+				(nxt_clust * mydata->clust_size);
 
-				root_cluster = nxt_clust;
+			root_cluster = nxt_clust;
 
-				cursect = nxtsect;
-				buffer_blk_cnt = 0;
-			}
+			cursect = nxtsect;
+			j = 0;
 		} else {
-			if (buffer_blk_cnt == PREFETCH_BLOCKS)
-				buffer_blk_cnt = 0;
-
-			rootdir_end = (++cursect - mydata->rootdir_sect >=
-				       rootdir_size);
+			cursect++;
 		}
 
 		/* If end of rootdir reached */
-		if (rootdir_end) {
+		if ((mydata->fatsize == 32 && fat32_end) ||
+		    (mydata->fatsize != 32 && j == rootdir_size)) {
 			if (dols == LS_ROOT) {
 				printf("\n%d file(s), %d dir(s)\n\n",
 				       files, dirs);
-				*size = 0;
+				ret = 0;
 			}
 			goto exit;
 		}
@@ -1182,65 +1106,25 @@ rootdir_done:
 		if (get_dentfromdir(mydata, startsect, subname, dentptr,
 				     isdir ? 0 : dols) == NULL) {
 			if (dols && !isdir)
-				*size = 0;
+				ret = 0;
 			goto exit;
 		}
 
-		if (isdir && !(dentptr->attr & ATTR_DIR))
-			goto exit;
-
-		/*
-		 * If we are looking for a directory, and found a directory
-		 * type entry, and the entry is for the root directory (as
-		 * denoted by a cluster number of 0), jump back to the start
-		 * of the function, since at least on FAT12/16, the root dir
-		 * lives in a hard-coded location and needs special handling
-		 * to parse, rather than simply following the cluster linked
-		 * list in the FAT, like other directories.
-		 */
-		if (isdir && (dentptr->attr & ATTR_DIR) && !START(dentptr)) {
-			/*
-			 * Modify the filename to remove the prefix that gets
-			 * back to the root directory, so the initial root dir
-			 * parsing code can continue from where we are without
-			 * confusion.
-			 */
-			strcpy(fnamecopy, nextname ?: "");
-			/*
-			 * Set up state the same way as the function does when
-			 * first started. This is required for the root dir
-			 * parsing code operates in its expected environment.
-			 */
-			subname = "";
-			cursect = mydata->rootdir_sect;
-			isdir = 0;
-			goto root_reparse;
-		}
-
-		if (idx >= 0)
+		if (idx >= 0) {
+			if (!(dentptr->attr & ATTR_DIR))
+				goto exit;
 			subname = nextname;
+		}
 	}
 
-	if (dogetsize) {
-		*size = FAT2CPU32(dentptr->size);
-		ret = 0;
-	} else {
-		ret = get_contents(mydata, dentptr, pos, buffer, maxsize, size);
-	}
-	debug("Size: %u, got: %llu\n", FAT2CPU32(dentptr->size), *size);
-
+	ret = get_contents(mydata, dentptr, buffer, maxsize);
+	FAT_PRINTF("Size: %d, got: %ld\n", FAT2CPU32(dentptr->size), ret);
 exit:
-	free(mydata->fatbuf);
+	free(KSEG0ADDR(mydata->fatbuf));
 	return ret;
 }
 
-int do_fat_read(const char *filename, void *buffer, loff_t maxsize, int dols,
-		loff_t *actread)
-{
-	return do_fat_read_at(filename, 0, buffer, maxsize, dols, 0, actread);
-}
-
-int file_fat_detectfs(void)
+int file_fat_detectfs (void)
 {
 	boot_sector bs;
 	volume_info volinfo;
@@ -1252,34 +1136,39 @@ int file_fat_detectfs(void)
 		return 1;
 	}
 
-#if defined(CONFIG_CMD_IDE) || \
-    defined(CONFIG_CMD_SATA) || \
-    defined(CONFIG_CMD_SCSI) || \
-    defined(CONFIG_CMD_USB) || \
-    defined(CONFIG_MMC)
+#if (CONFIG_COMMANDS & CFG_CMD_IDE) || \
+    (CONFIG_COMMANDS & CFG_CMD_SCSI)|| \
+    (CONFIG_COMMANDS & CFG_CMD_USB)
+
 	printf("Interface:  ");
 	switch (cur_dev->if_type) {
 	case IF_TYPE_IDE:
 		printf("IDE");
 		break;
+/*
 	case IF_TYPE_SATA:
 		printf("SATA");
 		break;
+*/
 	case IF_TYPE_SCSI:
 		printf("SCSI");
 		break;
+/*
 	case IF_TYPE_ATAPI:
 		printf("ATAPI");
 		break;
+*/
 	case IF_TYPE_USB:
 		printf("USB");
 		break;
+/*
 	case IF_TYPE_DOC:
 		printf("DOC");
 		break;
 	case IF_TYPE_MMC:
 		printf("MMC");
 		break;
+*/
 	default:
 		printf("Unknown");
 	}
@@ -1297,64 +1186,19 @@ int file_fat_detectfs(void)
 	vol_label[11] = '\0';
 	volinfo.fs_type[5] = '\0';
 
-	printf("Filesystem: %s \"%s\"\n", volinfo.fs_type, vol_label);
+	printf("Partition %d: Filesystem: %s \"%s\"\n", cur_part_nr,
+		volinfo.fs_type, vol_label);
 
 	return 0;
 }
 
-int file_fat_ls(const char *dir)
+int file_fat_ls (const char *dir)
 {
-	loff_t size;
-
-	return do_fat_read(dir, NULL, 0, LS_YES, &size);
+	return do_fat_read(dir, NULL, 0, LS_YES);
 }
 
-int fat_exists(const char *filename)
-{
-	int ret;
-	loff_t size;
-
-	ret = do_fat_read_at(filename, 0, NULL, 0, LS_NO, 1, &size);
-	return ret == 0;
-}
-
-int fat_size(const char *filename, loff_t *size)
-{
-	return do_fat_read_at(filename, 0, NULL, 0, LS_NO, 1, size);
-}
-
-int file_fat_read_at(const char *filename, loff_t pos, void *buffer,
-		     loff_t maxsize, loff_t *actread)
+long file_fat_read (const char *filename, void *buffer, unsigned long maxsize)
 {
 	printf("reading %s\n", filename);
-	return do_fat_read_at(filename, pos, buffer, maxsize, LS_NO, 0,
-			      actread);
-}
-
-int file_fat_read(const char *filename, void *buffer, int maxsize)
-{
-	loff_t actread;
-	int ret;
-
-	ret =  file_fat_read_at(filename, 0, buffer, maxsize, &actread);
-	if (ret)
-		return ret;
-	else
-		return actread;
-}
-
-int fat_read_file(const char *filename, void *buf, loff_t offset, loff_t len,
-		  loff_t *actread)
-{
-	int ret;
-
-	ret = file_fat_read_at(filename, offset, buf, len, actread);
-	if (ret)
-		printf("** Unable to read file %s **\n", filename);
-
-	return ret;
-}
-
-void fat_close(void)
-{
+	return do_fat_read(filename, buffer, maxsize, LS_NO);
 }

@@ -1,4 +1,4 @@
-/* $Id$ */
+/* $Id: //WIFI_SOC/MP/SDK_5_0_0_0/Uboot/include/bedbug/bedbug.h#1 $ */
 
 #ifndef _BEDBUG_H
 #define _BEDBUG_H
@@ -20,6 +20,8 @@
 #define __P(protos)	()		/* traditional C preprocessor */
 #endif
 #endif
+
+#define assert( condition ) if( (condition) ) _exit(0)
 
 #endif /* _BEDBUG_H */
 
