@@ -9,8 +9,6 @@
 #include <gpio.h>
 #include <replace.h>
 
-// typedef ulong   IPaddr_t;
-
 #define PORT_TFTP	69		/* Well known TFTP port #		*/
 #define TFTPD_TIMEOUT	2		/* Seconds to timeout for a lost pkt	*/
 #define TIMEOUT_COUNT	10		/* # of timeouts before giving up  */
@@ -50,6 +48,9 @@
  */
 extern const unsigned char trx_magic[];
 extern int ubi_damaged;
+
+extern int g_rescue_mode;
+extern int g_led_intv;
 
 /* tftpd.c */
 extern int check_trx(int argc, char * const argv[]);

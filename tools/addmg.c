@@ -68,7 +68,7 @@ int main(int argc, char* argv[])
 			printf("current boot file is too large\n");
 			return -1;
 		} else
-			printf("current boot file size is %u\n", (unsigned int) cur_size);
+			printf("current boot file size is %lu\n", cur_size);
 
 		pad_n = (flash_size - 7) - cur_size;
 		printf("padding %d bytes\n", pad_n);

@@ -11,41 +11,44 @@
  * GNU General Public License for more details.
  */
 
-#include "dumpimage.h"
-#include "sysupgrade.h"
-#include <elf.h>
-#include <dirent.h>
-#include <../drivers/mtd/ubi/ubi-media.h>
-#include <sys/ioctl.h>
-#include <mtd/mtd-user.h>
-#include <limits.h>
+#include <sysupgrade.h>
 
 #define SBL_VERSION_FILE       "sbl_version"
 #define TZ_VERSION_FILE        "tz_version"
 #define HLOS_VERSION_FILE      "hlos_version"
 #define APPSBL_VERSION_FILE    "appsbl_version"
 #define RPM_VERSION_FILE       "rpm_version"
+#define DEVCFG_VERSION_FILE	"devcfg_version"
 #define VERSION_FILE_BASENAME  "/sys/devices/system/qfprom/qfprom0/"
 #define AUTHENTICATE_FILE	"/sys/devices/system/qfprom/qfprom0/authenticate"
+#define SEC_AUTHENTICATE_FILE  "/sys/sec_upgrade/sec_auth"
 #define TEMP_KERNEL_PATH	"/tmp/tmp_kernel.bin"
 #define MAX_SBL_VERSION	11
 #define MAX_HLOS_VERSION	32
 #define MAX_TZ_VERSION		14
 #define MAX_APPSBL_VERSION	14
 #define MAX_RPM_VERSION	8
+#define MAX_DEVCFG_VERSION	11
 #define HASH_P_FLAG		0x02200000
 #define TMP_FILE_DIR		"/tmp/"
 #define CERT_SIZE		2048
 #define PRESENT		1
 #define MBN_HDR_SIZE		40
+#define SBL_HDR_SIZE		80
 #define SIG_SIZE		256
 #define NOT_PRESENT		0
 #define SIG_CERT_2_SIZE	4352
 #define SIG_CERT_3_SIZE	6400
 #define SBL_NAND_PREAMBLE	10240
 #define SBL_HDR_RESERVED	12
+#define UBI_EC_HDR_MAGIC  0x55424923
+#define UBI_VID_HDR_MAGIC 0x55424921
 
+#ifndef ARRAY_SIZE
 #define ARRAY_SIZE(array)	sizeof(array)/sizeof(array[0])
+#endif
+
+int find_mtd_part_size(void);
 
 struct image_section sections[] = {
 	{
@@ -55,6 +58,7 @@ struct image_section sections[] = {
 		.file			= TMP_FILE_DIR,
 		.version_file		= APPSBL_VERSION_FILE,
 		.is_present		= NOT_PRESENT,
+		.img_code		= "0x9"
 	},
 	{
 		.section_type		= HLOS_TYPE,
@@ -63,6 +67,7 @@ struct image_section sections[] = {
 		.file			= TMP_FILE_DIR,
 		.version_file		= HLOS_VERSION_FILE,
 		.is_present		= NOT_PRESENT,
+		.img_code		= "0x17"
 	},
 	{
 		.section_type		= HLOS_TYPE,
@@ -73,6 +78,7 @@ struct image_section sections[] = {
 		.file			= TEMP_KERNEL_PATH,
 		.version_file		= HLOS_VERSION_FILE,
 		.is_present		= NOT_PRESENT,
+		.img_code		= "0x17"
 	},
 	{
 		.section_type		= TZ_TYPE,
@@ -81,6 +87,7 @@ struct image_section sections[] = {
 		.file			= TMP_FILE_DIR,
 		.version_file		= TZ_VERSION_FILE,
 		.is_present		= NOT_PRESENT,
+		.img_code		= "0x7"
 	},
 	{
 		.section_type		= SBL_TYPE,
@@ -89,6 +96,7 @@ struct image_section sections[] = {
 		.file			= TMP_FILE_DIR,
 		.version_file		= SBL_VERSION_FILE,
 		.is_present		= NOT_PRESENT,
+		.img_code		= "0x0"
 	},
 	{
 		.section_type		= SBL_TYPE,
@@ -97,6 +105,7 @@ struct image_section sections[] = {
 		.file			= TMP_FILE_DIR,
 		.version_file		= SBL_VERSION_FILE,
 		.is_present		= NOT_PRESENT,
+		.img_code		= "0x5"
 	},
 	{
 		.section_type		= SBL_TYPE,
@@ -105,6 +114,7 @@ struct image_section sections[] = {
 		.file			= TMP_FILE_DIR,
 		.version_file		= SBL_VERSION_FILE,
 		.is_present		= NOT_PRESENT,
+		.img_code		= "0x6"
 	},
 	{
 		.section_type		= RPM_TYPE,
@@ -113,13 +123,34 @@ struct image_section sections[] = {
 		.file			= TMP_FILE_DIR,
 		.version_file		= RPM_VERSION_FILE,
 		.is_present		= NOT_PRESENT,
+		.img_code		= "0xA"
+	},
+	{
+		.section_type		= DEVCFG_TYPE,
+		.type			= "devcfg",
+		.max_version		= MAX_DEVCFG_VERSION,
+		.file			= TMP_FILE_DIR,
+		.version_file		= DEVCFG_VERSION_FILE,
+		.is_present		= NOT_PRESENT,
+		.img_code		= "0x5"
 	},
 };
 
-#define NO_OF_SECTIONS		ARRAY_SIZE(sections)
+#define NO_OF_SECTIONS	ARRAY_SIZE(sections)
 int src_size;
 
-#ifndef HAVE_STRLCPY
+#ifndef __HAVE_ARCH_STRLCPY
+/**
+ * strlcpy - Copy a C-string into a sized buffer
+ * @dest: Where to copy the string to
+ * @src: Where to copy the string from
+ * @size: size of destination buffer
+ *
+ * Compatible with *BSD: the result is always a valid
+ * NUL-terminated string that fits in the buffer (unless,
+ * of course, the buffer size is zero). It does not pad
+ * out the result like strncpy() does.
+ */
 size_t strlcpy(char *dest, const char *src, size_t size)
 {
 	size_t ret = strlen(src);
@@ -133,26 +164,18 @@ size_t strlcpy(char *dest, const char *src, size_t size)
 }
 #endif
 
-#ifndef HAVE_STRLCAT
+#ifndef __HAVE_ARCH_STRLCAT
 size_t strlcat(char *dst, const char *src, size_t size)
 {
-	size_t srclen;
 	size_t dstlen;
+	char *null;
 
-	dstlen = strlen(dst);
-	size -= dstlen + 1;
+	null = memchr(dst, '\0', size);
+	if (null == NULL)
+		null = dst + size;
+	dstlen = null - dst;
 
-	if (!size)
-		return (dstlen);	/* No room, return immediately... */
-
-	srclen = strlen(src);
-	if (srclen > size)
-		srclen = size;
-
-	memcpy(dst + dstlen, src, srclen);
-	dst[dstlen + srclen] = '\0';
-
-	return (dstlen + srclen);
+	return dstlen + strlcpy(null, src, size - dstlen);
 }
 #endif
 
@@ -168,6 +191,7 @@ int check_mbn_elf(struct image_section **sec)
 		return 0;
 	}
 
+	memset(&sb, 0, sizeof(struct stat));
 	if (fstat(fd, &sb) == -1) {
 		perror("fstat");
 		close(fd);
@@ -183,11 +207,22 @@ int check_mbn_elf(struct image_section **sec)
 
 	elf = (Elf32_Ehdr *)fp;
 	if (!strncmp((char *)&(elf->e_ident[1]), "ELF", 3)) {
-		(*sec)->get_sw_id = get_sw_id_from_component_bin_elf;
-		(*sec)->split_components = split_code_signature_cert_from_component_bin_elf;
+		/* EI_CLASS Check for 32/64-bit */
+		if( ((int)(elf->e_ident[4])) == 2) {
+			(*sec)->get_sw_id = get_sw_id_from_component_bin_elf64;
+			(*sec)->split_components = split_code_signature_cert_from_component_bin_elf64;
+		} else {
+			(*sec)->get_sw_id = get_sw_id_from_component_bin_elf;
+			(*sec)->split_components = split_code_signature_cert_from_component_bin_elf;
+		}
 	} else if (!strncmp((char *)&(((Elf32_Ehdr *)(fp + SBL_NAND_PREAMBLE))->e_ident[1]), "ELF", 3)) {
-		(*sec)->get_sw_id = get_sw_id_from_component_bin_elf;
-		(*sec)->split_components = split_code_signature_cert_from_component_bin_elf;
+		if( ((int)(elf->e_ident[4])) == 2) {
+			(*sec)->get_sw_id = get_sw_id_from_component_bin_elf64;
+			(*sec)->split_components = split_code_signature_cert_from_component_bin_elf64;
+		} else {
+			(*sec)->get_sw_id = get_sw_id_from_component_bin_elf;
+			(*sec)->split_components = split_code_signature_cert_from_component_bin_elf;
+		}
 	} else {
 		(*sec)->get_sw_id = get_sw_id_from_component_bin;
 		(*sec)->split_components = split_code_signature_cert_from_component_bin;
@@ -200,7 +235,7 @@ int get_sections(void)
 {
 	DIR *dir = opendir(TMP_FILE_DIR);
 	struct dirent *file;
-	int i;
+	int i,data_size;
 	struct image_section *sec;
 
 	if (dir == NULL) {
@@ -208,9 +243,13 @@ int get_sections(void)
 		return 0;
 	}
 
+	data_size = find_mtd_part_size();
 	while ((file = readdir(dir)) != NULL) {
 		for (i = 0, sec = &sections[0]; i < NO_OF_SECTIONS; i++, sec++) {
-			if (strstr(file->d_name, sec->type)) {
+			/* Skip loading of ubi section if board is not from nand boot */
+			if (data_size == -1 && !strncmp(sec->type, "ubi", strlen("ubi")))
+				continue;
+			if (!strncmp(file->d_name, sec->type, strlen(sec->type))) {
 				if (sec->pre_op) {
 					strlcat(sec->tmp_file, file->d_name,
 							sizeof(sec->tmp_file));
@@ -231,6 +270,48 @@ int get_sections(void)
 					return 0;
 				}
 				get_local_image_version(sec);
+				sec->is_present = PRESENT;
+				break;
+			}
+		}
+	}
+	closedir(dir);
+	return 1;
+}
+
+int load_sections(void)
+{
+	DIR *dir;
+	int i,data_size;
+	struct dirent *file;
+	struct image_section *sec;
+
+	dir = opendir(TMP_FILE_DIR);
+	if (dir == NULL) {
+		printf("Error accessing the %s image directory\n", TMP_FILE_DIR);
+		return 0;
+	}
+
+	data_size = find_mtd_part_size();
+	while ((file = readdir(dir)) != NULL) {
+		for (i = 0, sec = &sections[0]; i < NO_OF_SECTIONS; i++, sec++) {
+			/* Skip loading of ubi section if board is not from nand boot */
+			if (data_size == -1 && !strncmp(sec->type, "ubi", strlen("ubi")))
+				continue;
+			if (!strncmp(file->d_name, sec->type, strlen(sec->type))) {
+				if (sec->pre_op) {
+					strlcat(sec->tmp_file, file->d_name,
+							sizeof(sec->tmp_file));
+					if (!sec->pre_op(sec)) {
+						printf("Error extracting %s from ubi\n",
+									   sec->tmp_file);
+						closedir(dir);
+						return 0;
+					}
+				} else {
+					strlcat(sec->file, file->d_name,
+							sizeof(sec->file));
+				}
 				sec->is_present = PRESENT;
 				break;
 			}
@@ -266,6 +347,17 @@ int is_authentication_check_enabled(void)
 	return 1;
 }
 
+int is_tz_authentication_enabled(void)
+{
+	struct stat sb;
+
+	if (stat(SEC_AUTHENTICATE_FILE, &sb) == -1) {
+		perror("stat");
+		return 0;
+	}
+	return 1;
+}
+
 /**
  * get_local_image_version() check the version file & if it exists, read the
  * value & save it into global variable local_version
@@ -284,11 +376,15 @@ int get_local_image_version(struct image_section *section)
 		return 0;
 	}
 
+	memset(&st, 0, sizeof(struct stat));
 	fstat(fd, &st);
 
 	len = st.st_size < sizeof(local_version_string) - 1 ? st.st_size :
 							sizeof(local_version_string) - 1;
-	read(fd, local_version_string, len);
+	if (read(fd, local_version_string, len) == -1) {
+		close(fd);
+		return 0;
+	}
 	local_version_string[len] = '\0';
 	close(fd);
 
@@ -317,6 +413,11 @@ int set_local_image_version(struct image_section *section)
 	}
 
 	len = snprintf(version_string, 8, "%d", section->img_version);
+	if (len < 0) {
+		printf("Error in formatting the version string");
+		return 0;
+	}
+
 	printf("Version to be updated:%s\n", version_string);
 	if (write(fd, version_string, len) == -1) {
 		printf("Error writing version to %s\n", version_file);
@@ -365,6 +466,18 @@ char *find_value(char *buffer, char *search, int size)
 }
 
 /**
+ * check_nand_preamble() compares first 12 bytes of section with
+ * pre defined PREAMBLE value and returns 0 if both value matches
+ */
+int check_nand_preamble(uint8_t *mfp)
+{
+	char magic[12] = { 0xd1, 0xdc, 0x4b, 0x84,
+			   0x34, 0x10, 0xd7, 0x73,
+			   0x5a, 0x43, 0x0b, 0x7d };
+	return memcmp(magic, mfp, sizeof(magic));
+}
+
+/**
  * get_sw_id_from_component_bin() parses the MBN header & checks image size v/s
  * code size. If both differ, it means signature & certificates are
  * appended at end.
@@ -387,6 +500,7 @@ int get_sw_id_from_component_bin(struct image_section *section)
 		return 0;
 	}
 
+	memset(&sb, 0, sizeof(struct stat));
 	if (fstat(fd, &sb) == -1) {
 		perror("fstat");
 		close(fd);
@@ -402,18 +516,21 @@ int get_sw_id_from_component_bin(struct image_section *section)
 
 	mbn_hdr = (Mbn_Hdr *)fp;
 	if (strstr(section->file, sections[4].type)) {
-		uint32_t preamble = sections[2].is_present ? SBL_NAND_PREAMBLE : 0;
+		uint32_t preamble = !check_nand_preamble(fp) ? SBL_NAND_PREAMBLE : 0;
+		Sbl_Hdr *sbl_hdr = (Sbl_Hdr *)(fp + preamble);
 
-		mbn_hdr = (Mbn_Hdr *)(fp + preamble + SBL_HDR_RESERVED);
+		sig_cert_size = sbl_hdr->image_size - sbl_hdr->code_size;
+		cert_offset = preamble + sbl_hdr->cert_ptr - sbl_hdr->image_dest_ptr +
+				SBL_HDR_SIZE;
+	} else {
+		sig_cert_size = mbn_hdr->image_size - mbn_hdr->code_size;
+		cert_offset = mbn_hdr->cert_ptr - mbn_hdr->image_dest_ptr + 40;
 	}
-	sig_cert_size = mbn_hdr->image_size - mbn_hdr->code_size;
 	if (sig_cert_size != SIG_CERT_2_SIZE && sig_cert_size != SIG_CERT_3_SIZE) {
-		printf("Error: Image without version information\n");
-		close(fd);
-		return 0;
+		printf("WARNING: signature certificate size is different\n");
+		// ipq807x has certificate size as dynamic, hence ignore this check
 	}
 
-	cert_offset = mbn_hdr->cert_ptr - mbn_hdr->image_dest_ptr + 40;
 	printf("Image with version information\n");
 	sw_version = find_value((char *)(fp + cert_offset), "SW_ID", 17);
 	if (sw_version != NULL) {
@@ -439,6 +556,7 @@ int process_elf(char *bin_file, uint8_t **fp, Elf32_Ehdr **elf, Elf32_Phdr **phd
 		return 0;
 	}
 
+	memset(&sb, 0, sizeof(struct stat));
 	if (fstat(fd, &sb) == -1) {
 		perror("fstat");
 		close(fd);
@@ -459,6 +577,61 @@ int process_elf(char *bin_file, uint8_t **fp, Elf32_Ehdr **elf, Elf32_Phdr **phd
 	}
 
 	*phdr = (Elf32_Phdr *)(*fp + (*elf)->e_phoff);
+	for (i = 0; i < (*elf)->e_phnum; i++, (*phdr)++) {
+		if ((*phdr)->p_flags == HASH_P_FLAG) {
+			*mbn_hdr = (Mbn_Hdr *)(*fp + (*phdr)->p_offset);
+			if ((*mbn_hdr)->image_size != (*mbn_hdr)->code_size) {
+				version = 1;
+				break;
+			} else {
+				printf("Error: Image without version information\n");
+				close(fd);
+				return 0;
+			}
+		}
+	}
+
+	if (version != 1) {
+		printf("Error: Image without version information\n");
+		return 0;
+	}
+
+	close(fd);
+	return 1;
+}
+
+int process_elf64(char *bin_file, uint8_t **fp, Elf64_Ehdr **elf, Elf64_Phdr **phdr, Mbn_Hdr **mbn_hdr)
+{
+	struct stat sb;
+	int i, fd, version = 0;
+
+	fd = open(bin_file, O_RDONLY);
+	if (fd < 0) {
+		perror(bin_file);
+		return 0;
+	}
+
+	memset(&sb, 0, sizeof(struct stat));
+	if (fstat(fd, &sb) == -1) {
+		perror("fstat");
+		close(fd);
+		return 0;
+	}
+
+	*fp = mmap(NULL, sb.st_size, PROT_READ, MAP_PRIVATE, fd, 0);
+	if (*fp == MAP_FAILED) {
+		perror("mmap");
+		close(fd);
+		return 0;
+	}
+
+	*elf = (Elf64_Ehdr *)*fp;
+	while (strncmp((char *)&((*elf)->e_ident[1]), "ELF", 3)) {
+		*fp = (uint8_t *)((char *)(*fp) + SBL_NAND_PREAMBLE);
+		*elf = (Elf64_Ehdr *)*fp;
+	}
+
+	*phdr = (Elf64_Phdr *)(*fp + (*elf)->e_phoff);
 	for (i = 0; i < (*elf)->e_phnum; i++, (*phdr)++) {
 		if ((*phdr)->p_flags == HASH_P_FLAG) {
 			*mbn_hdr = (Mbn_Hdr *)(*fp + (*phdr)->p_offset);
@@ -506,6 +679,41 @@ int get_sw_id_from_component_bin_elf(struct image_section *section)
 
 	cert_offset = mbn_hdr->cert_ptr - mbn_hdr->image_dest_ptr + 40;
 	printf("Image with version information\n");
+	sw_version = find_value((char *)(fp + phdr->p_offset + cert_offset), "SW_ID", 17);
+	if (sw_version) {
+		sw_version[8] = '\0';
+		sscanf(sw_version, "%x", &section->img_version);
+		printf("SW ID:%d\n", section->img_version);
+		free(sw_version);
+	}
+
+	return 1;
+}
+
+/**
+ * get_sw_id_from_component_bin_elf64() parses the ELF64 header to get the MBN header
+ * of the hash table segment. Parses the MBN header of hash table segment & checks
+ * total size v/s actual component size. If both differ, it means signature &
+ * certificates are appended at end.
+ * Extract the attestation certificate & read the Subject & retreive the SW_ID.
+ *
+ 32_Phdr *phdr;* @bin_file: struct image_section *
+ */
+int get_sw_id_from_component_bin_elf64(struct image_section *section)
+{
+	Elf64_Ehdr *elf;
+	Elf64_Phdr *phdr;
+	Mbn_Hdr *mbn_hdr;
+	uint8_t *fp;
+	int cert_offset;
+	char *sw_version;
+
+	if (!process_elf64(section->file, &fp, &elf, &phdr, &mbn_hdr)) {
+		return 0;
+	}
+
+	cert_offset = mbn_hdr->code_size + mbn_hdr->sig_sz + 40;
+	printf("Image with version information64\n");
 	sw_version = find_value((char *)(fp + phdr->p_offset + cert_offset), "SW_ID", 17);
 	if (sw_version) {
 		sw_version[8] = '\0';
@@ -594,6 +802,7 @@ int extract_kernel_binary(struct image_section *section)
 		return 0;
 	}
 
+	memset(&sb, 0, sizeof(struct stat));
 	if (fstat(fd, &sb) == -1) {
 		perror("fstat");
 		close(fd);
@@ -635,7 +844,12 @@ int extract_kernel_binary(struct image_section *section)
 		}
 
 		if (ubi_vol->vol_id == 0) {
-			write(ofd, (void *)((uint8_t *)ubi_ec + data_offset), data_size);
+			if (write(ofd, (void *)((uint8_t *)ubi_ec + data_offset), data_size) == -1) {
+				printf("Write error\n");
+				close(fd);
+				close(ofd);
+				return 0;
+			}
 		}
 		if ((int)ubi_vol->vol_id > 0) {
 			break;
@@ -742,9 +956,11 @@ int split_code_signature_cert_from_component_bin(struct image_section *section,
 		char **src, char **sig, char **cert)
 {
 	Mbn_Hdr *mbn_hdr;
+	Sbl_Hdr *sbl_hdr;
 	int fd = open(section->file, O_RDONLY);
 	uint8_t *fp;
 	int sig_offset = 0;
+	int src_offset = 0;
 	int cert_offset = 0;
 	struct stat sb;
 	int sig_cert_size;
@@ -754,6 +970,7 @@ int split_code_signature_cert_from_component_bin(struct image_section *section,
 		return 0;
 	}
 
+	memset(&sb, 0, sizeof(struct stat));
 	if (fstat(fd, &sb) == -1) {
 		perror("fstat");
 		close(fd);
@@ -769,28 +986,34 @@ int split_code_signature_cert_from_component_bin(struct image_section *section,
 
 	mbn_hdr = (Mbn_Hdr *)fp;
 	if (strstr(section->file, sections[4].type)) {
-		uint32_t preamble = sections[2].is_present ? SBL_NAND_PREAMBLE : 0;
+		uint32_t preamble = !check_nand_preamble(fp) ? SBL_NAND_PREAMBLE : 0;
 
-		mbn_hdr = (Mbn_Hdr *)(fp + preamble + SBL_HDR_RESERVED);
-		sig_offset = preamble + MBN_HDR_SIZE;
-		cert_offset = preamble + MBN_HDR_SIZE;
+		sbl_hdr = (Sbl_Hdr *)(fp + preamble);
+		src_offset = preamble;
+		sig_offset = preamble + sbl_hdr->sig_ptr - sbl_hdr->image_dest_ptr +
+				SBL_HDR_SIZE;
+		cert_offset = preamble + sbl_hdr->cert_ptr - sbl_hdr->image_dest_ptr +
+				SBL_HDR_SIZE;
+		sig_cert_size = sbl_hdr->image_size - sbl_hdr->code_size;
+		src_size = sbl_hdr->sig_ptr - sbl_hdr->image_dest_ptr + SBL_HDR_SIZE;
+	} else {
+		sig_cert_size = mbn_hdr->image_size - mbn_hdr->code_size;
+		src_size = mbn_hdr->sig_ptr - mbn_hdr->image_dest_ptr + MBN_HDR_SIZE;
+		sig_offset += mbn_hdr->sig_ptr - mbn_hdr->image_dest_ptr + MBN_HDR_SIZE;
+		cert_offset += mbn_hdr->cert_ptr - mbn_hdr->image_dest_ptr + MBN_HDR_SIZE;
 	}
-	sig_cert_size = mbn_hdr->image_size - mbn_hdr->code_size;
+
 	if (sig_cert_size != SIG_CERT_2_SIZE && sig_cert_size != SIG_CERT_3_SIZE) {
-		printf("Error: Image without version information\n");
-		close(fd);
-		return 0;
+		printf("WARNING: signature certificate size is different\n");
 	}
-	*src = malloc((mbn_hdr->code_size + 1) * sizeof(char));
+        *src = malloc(src_size + 1);
 	if (*src == NULL) {
 		close(fd);
 		return 0;
 	}
-	memcpy(*src, fp, mbn_hdr->code_size);
-	src_size = mbn_hdr->code_size;
-	(*src)[mbn_hdr->code_size] = '\0';
+	memcpy(*src, fp + src_offset, src_size);
+	(*src)[src_size] = '\0';
 
-	sig_offset += mbn_hdr->sig_ptr - mbn_hdr->image_dest_ptr + MBN_HDR_SIZE;
 	*sig = malloc((SIG_SIZE + 1) * sizeof(char));
 	if (*sig == NULL) {
 		free(*src);
@@ -799,7 +1022,6 @@ int split_code_signature_cert_from_component_bin(struct image_section *section,
 	memcpy(*sig, fp + sig_offset, SIG_SIZE);
 	(*sig)[SIG_SIZE] = '\0';
 
-	cert_offset += mbn_hdr->cert_ptr - mbn_hdr->image_dest_ptr + MBN_HDR_SIZE;
 	*cert = malloc((CERT_SIZE + 1) * sizeof(char));
 	if (*cert == NULL) {
 		free(*src);
@@ -839,7 +1061,7 @@ int split_code_signature_cert_from_component_bin_elf(struct image_section *secti
 	}
 
 	sig_offset = mbn_hdr->sig_ptr - mbn_hdr->image_dest_ptr + MBN_HDR_SIZE;
-	len = MBN_HDR_SIZE + sig_offset;
+	len = sig_offset;
 	*src = malloc((len + 1) * sizeof(char));
 	if (*src == NULL) {
 		return 0;
@@ -857,6 +1079,62 @@ int split_code_signature_cert_from_component_bin_elf(struct image_section *secti
 	(*sig)[SIG_SIZE] = '\0';
 
 	cert_offset = mbn_hdr->cert_ptr - mbn_hdr->image_dest_ptr + MBN_HDR_SIZE;
+	*cert = malloc((CERT_SIZE + 1) * sizeof(char));
+	if (*cert == NULL) {
+		free(*src);
+		free(*sig);
+		return 0;
+	}
+	memcpy(*cert, fp + phdr->p_offset + cert_offset, CERT_SIZE);
+	(*cert)[CERT_SIZE] = '\0';
+
+	return 1;
+}
+
+/**
+ * split_code_signature_cert_from_component_bin_elf64 splits the component
+ * binary by splitting into code(including ELF header), signature file &
+ * attenstation certificate.
+ *
+ * @bin_file: char *
+ * @src: char *
+ * @sig: char *
+ * @cert: char *
+ */
+int split_code_signature_cert_from_component_bin_elf64(struct image_section *section,
+                char **src, char **sig, char **cert)
+{
+	Elf64_Ehdr *elf;
+	Elf64_Phdr *phdr;
+	Mbn_Hdr *mbn_hdr;
+	uint8_t *fp;
+	int len, sig_offset, cert_offset;
+
+	if (!process_elf64(section->file, &fp, &elf, &phdr, &mbn_hdr)) {
+		return 0;
+	}
+
+	sig_offset = mbn_hdr->code_size + MBN_HDR_SIZE;
+	len = sig_offset;
+	*src = malloc((len + 1) * sizeof(char));
+	if (*src == NULL) {
+		return 0;
+	}
+
+	memcpy(*src, fp + phdr->p_offset, len);
+	src_size = len;
+	(*src)[len] = '\0';
+
+	*sig = malloc((SIG_SIZE + 1) * sizeof(char));
+	if (*sig == NULL) {
+		free(*src);
+		return 0;
+	}
+
+	memcpy(*sig, fp + phdr->p_offset + sig_offset, SIG_SIZE);
+	(*sig)[SIG_SIZE] = '\0';
+
+	cert_offset = mbn_hdr->code_size + mbn_hdr->sig_sz + MBN_HDR_SIZE;
 	*cert = malloc((CERT_SIZE + 1) * sizeof(char));
 	if (*cert == NULL) {
 		free(*src);
@@ -898,8 +1176,8 @@ void generate_hwid_opad(char *hw_id, char *oem_id, char *oem_model_id,
 {
 	unsigned long long val;
 
-	val = strtoul(hw_id, NULL, 16);
-	*hwid_xor_opad = ((val ^ HW_ID_MASK) << 32);
+	val = strtoull(hw_id, NULL, 16);
+	*hwid_xor_opad = (((val >> 32) ^ HW_ID_MASK) << 32);
 
 	val = strtoul(oem_id, NULL, 16);
 	*hwid_xor_opad |= ((val ^ OEM_ID_MASK) << 16);
@@ -933,6 +1211,7 @@ char *create_xor_ipad_opad(char *f_xor, unsigned long long *xor_buffer)
 {
 	int fd;
 	char *file;
+	unsigned long long sw_id, sw_id_be;
 
 	file = mktemp(f_xor);
 	fd = open(file, O_CREAT | O_WRONLY, S_IRUSR | S_IWUSR);
@@ -940,12 +1219,15 @@ char *create_xor_ipad_opad(char *f_xor, unsigned long long *xor_buffer)
 		perror(file);
 		return NULL;
 	}
-	write(fd, xor_buffer, sizeof(*xor_buffer));
+
+	sw_id = *xor_buffer;
+	sw_id_be = htobe64(sw_id);
+	write(fd, &sw_id_be, sizeof(sw_id_be));
 	close(fd);
 	return file;
 }
 
-char *read_file(char *file_name)
+char *read_file(char *file_name, size_t *file_size)
 {
 	int fd;
 	struct stat st;
@@ -957,13 +1239,20 @@ char *read_file(char *file_name)
 		return NULL;
 	}
 
+	memset(&st, 0, sizeof(struct stat));
 	fstat(fd, &st);
 	buffer = malloc(st.st_size * sizeof(buffer));
 	if (buffer == NULL) {
 		close(fd);
 		return NULL;
 	}
-	read(fd, buffer, st.st_size);
+
+	if (read(fd, buffer, st.st_size) == -1) {
+		close(fd);
+		return NULL;
+	}
+
+	*file_size = (size_t) st.st_size;
 	close(fd);
 	return buffer;
 }
@@ -973,7 +1262,7 @@ int generate_hash(char *cert, char *sw_file, char *hw_file)
 	unsigned long long swid_xor_ipad, hwid_xor_opad;
 	char *tmp;
 	char *sw_id_str = find_value(cert, "SW_ID", 17);
-	char *hw_id_str = find_value(cert, "HW_ID", 9);
+	char *hw_id_str = find_value(cert, "HW_ID", 17);
 	char *oem_id_str = find_value(cert, "OEM_ID", 5);
 	char *oem_model_id_str = find_value(cert, "MODEL_ID", 5);
 	char f_sw_xor[] = "/tmp/swid_xor_XXXXXX";
@@ -1007,7 +1296,6 @@ int generate_hash(char *cert, char *sw_file, char *hw_file)
 		return 0;
 	}
 	strlcpy(sw_file, tmp, 32);
-	free(tmp);
 
 	generate_hwid_opad(hw_id_str, oem_id_str, oem_model_id_str, &hwid_xor_opad);
 	tmp = create_xor_ipad_opad(f_hw_xor, &hwid_xor_opad);
@@ -1019,7 +1307,6 @@ int generate_hash(char *cert, char *sw_file, char *hw_file)
 		return 0;
 	}
 	strlcpy(hw_file, tmp, 32);
-	free(tmp);
 
 	free(sw_id_str);
 	free(hw_id_str);
@@ -1060,6 +1347,7 @@ int is_component_authenticated(char *src, char *sig, char *cert)
 	char f_reference_hash[] = "/tmp/reference_hash_XXXXXX", *reference_file;
 	char sw_file[32],hw_file[32];
 	int retval;
+	size_t comp_hash_size, ref_hash_size;
 
 	if (!create_file("src", src, src_size) || !create_file("sig", sig, SIG_SIZE) ||
 			!create_file("cert", cert, CERT_SIZE)) {
@@ -1132,8 +1420,8 @@ int is_component_authenticated(char *src, char *sig, char *cert)
 		return 0;
 	}
 
-	computed_hash = read_file(computed_file);
-	reference_hash = read_file(reference_file);
+	computed_hash = read_file(computed_file, &comp_hash_size);
+	reference_hash = read_file(reference_file, &ref_hash_size);
 	if (computed_hash == NULL || reference_hash == NULL) {
 		remove_file(sw_file, hw_file, code_file, pub_file);
 		remove(tmp_file);
@@ -1147,14 +1435,16 @@ int is_component_authenticated(char *src, char *sig, char *cert)
 	remove(tmp_file);
 	remove(computed_file);
 	remove(reference_file);
-	if (strcmp(computed_hash, reference_hash)) {
+	if (memcmp(computed_hash, reference_hash, ref_hash_size) ||
+			(comp_hash_size != ref_hash_size)) {
 		free(computed_hash);
 		free(reference_hash);
-		return 1;
+		printf("Error: Hash or file_size not equal\n");
+		return 0;
 	}
 	free(computed_hash);
 	free(reference_hash);
-	return 0;
+	return 1;
 }
 
 /**
@@ -1186,9 +1476,57 @@ int is_image_authenticated(void)
 	return 1;
 }
 
+int sec_image_auth(void)
+{
+	int fd, i, len;
+	char *buf = NULL;
+
+	fd = open(SEC_AUTHENTICATE_FILE, O_RDWR);
+	if (-1 == fd) {
+		perror(SEC_AUTHENTICATE_FILE);
+		return 1;
+	}
+	buf = (char*)malloc(SIG_SIZE);
+	if (buf == NULL) {
+		perror("Memory allocation failed\n");
+		close(fd);
+		return 1;
+	}
+	for (i = 0; i < NO_OF_SECTIONS; i++) {
+		if (!sections[i].is_present) {
+			continue;
+		}
+
+		len = snprintf(buf, SIG_SIZE, "%s %s", sections[i].img_code, sections[i].file);
+		if (len < 0 || len > SIG_SIZE) {
+			perror("Array out of Index\n");
+			free(buf);
+			close(fd);
+			return 1;
+		}
+		if (write(fd, buf, len) != len) {
+			perror("write");
+			printf("%s Image authentication failed\n", buf);
+			free(buf);
+			close(fd);
+			return 1;
+		}
+	}
+	close(fd);
+	free(buf);
+	return 0;
+}
+
 int do_board_upgrade_check(char *img)
 {
-	if (is_authentication_check_enabled()) {
+	if (is_tz_authentication_enabled()) {
+		printf("TZ authentication enabled ...\n");
+		if (!load_sections()) {
+			printf("Error: Failed to load sections from image: %s\n", img);
+			return 1;
+		}
+		return sec_image_auth();
+	} else if (is_authentication_check_enabled()) {
 		if (!get_sections()) {
 			printf("Error: %s is not a signed image\n", img);
 			return 1;

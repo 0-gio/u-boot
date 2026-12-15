@@ -110,7 +110,7 @@ int chkVer(void)
 	uchar rfbuf[4];
 
 	memset(rfbuf, 0x0, sizeof(rfbuf));
-	ra_factory_read(rfbuf, 0xd18a, 4);
+	ra_factory_read(rfbuf, OFFSET_BOOT_VER, 4);
         printf("\n%s bootloader%s version: %c.%c.%c.%c\n", model, bl_stage, blver[0], blver[1], blver[2], blver[3]);
 
 	if (!memcmp(rfbuf, blver, sizeof(rfbuf)))

@@ -7,14 +7,9 @@
 #include <command.h>
 #include <gpio.h>
 #include <asm/io.h>
-#include <asm/arch-ipq806x/gpio.h>
-#include <asm/arch-ipq806x/iomap.h>
-#include "../board/qcom/ipq806x_cdp/ipq806x_cdp.h"
-
-#if defined(BRTAC828) || defined(RTAD7200)
-#include "../drivers/rtl8370mb/rtk_types.h"
-#include "../drivers/rtl8370mb/led.h"
-#endif
+#include <asm/arch-qca-common/qca_common.h>
+#include <asm/arch-qca-common/gpio.h>
+#include <../dts/include/dt-bindings/qcom/gpio-ipq807x.h>	/* GPIO_NO_PULL, GPIO_8MA, etc. */
 
 #define INVALID_GPIO_NR	0xFFFFFFFF
 #define GPIO_OE_ENABLE		1
@@ -33,251 +28,222 @@ static struct gpio_s {
 	unsigned int	is_led;		/* 0: NOT LED; 1: is LED */
 	unsigned int	def_onoff;	/* default value of LEDs */
 	unsigned int	active_low;	/* low active if non-zero */
-	gpio_func_data_t data;
+	struct qca_gpio_config data;
 } gpio_tbl[GPIO_IDX_MAX] = {
-#if defined(BRTAC828) || defined(RTAC88S) || defined(RTAD7200)
-#if defined(BRTAC828_SR1)
-	/* BRT-AC828 SR1 */
-	[RST_BTN] = {	/* GPIO54, Low  active, input  */
-		.name = "Reset button",
-		.gpio_nr = 54,
+#if defined(GTAXY16000) || defined(RTAX89U) || defined(GTAX6000S)
+	[WPS_BTN] =		{	/* GPIO34, Low  active, input  */
+		.name = "WPS button",
+		.gpio_nr = 34,
 		.dir = 1,
 		.is_led = 0,
 		.active_low = 1,
 	},
-	[PWR_LED] = {	/* GPIO53, High active, output */
+#ifdef CONFIG_RTAX89U_OLD_ER1
+	/* SR1 ~ ER1 */
+	[LED_ON_OFF_BTN] =	{	/* GPIO25, Low  active, input  */
+		.name = "LED ON/OFF button",
+		.gpio_nr = 25, .dir = 1, .is_led = 0, .active_low = 1,
+	},
+#else
+	/* ER2 or above. */
+	[TURBO_BTN] =	{	/* GPIO25, Low  active, input  */
+		.name = "Boost button",
+		.gpio_nr = 25,
+		.dir = 1,
+		.is_led = 0,
+		.active_low = 1,
+	},
+#endif
+#ifdef CONFIG_RTAX89U_OLD_SR1
+	/* Use Wi-Fi switch as RESET button temporarilly. */
+	[RST_BTN] =		{	/* GPIO26, Low  active, input  */
+		.name = "RESET button",
+		.gpio_nr = 26, .dir = 1, .is_led = 0, .active_low = 1,
+	},
+#else
+	[WIFI_SW_BTN] =		{	/* GPIO26, Low  active, input  */
+		.name = "Wi-Fi switch button",
+		.gpio_nr = 26,
+		.dir = 1,
+		.is_led = 0,
+		.active_low = 1,
+	},
+#if defined(CONFIG_RTAX89U_OLD_PR1) || defined(CONFIG_RTAX89U_OLD_ER1)
+	/* old PR1, PCB R3.50 */
+	[RST_BTN] =		{	/* GPIO58, Low  active, input  */
+		.name = "RESET button",
+		.gpio_nr = 58,
+		.dir = 1,
+		.is_led = 0,
+		.active_low = 1,
+	},
+#else
+	/* new SR1, PCB R4.00 */
+	[RST_BTN] =		{	/* GPIO61, Low  active, input  */
+		.name = "RESET button",
+		.gpio_nr = 61,
+		.dir = 1,
+		.is_led = 0,
+		.active_low = 1,
+	},
+#endif
+#endif
+#ifdef CONFIG_RTAX89U_OLD_ER1
+	/* old SR1 ~ old ER1 */
+	[SWITCH_RESET] =	{	/* GPIO#63, Low active, output */
+		.name = "SWITCH_RESET",	/* QCA8337 + AR8033 + AR8035 + AQR107 */
+		.gpio_nr = 63, .dir = 0, .is_led = 0, .active_low = 1,
+	},
+#else
+	/* old ER2 or above */
+	[SWITCH_RESET] =	{	/* GPIO#63, Low active, output */
+		.name = "SWITCH_RESET",
+		.gpio_nr = 63,		/* QCA8337 + AR8035 + AQR107 */
+		.dir = 0,
+		.is_led = 0,
+		.active_low = 1,
+	},
+	[PHY_RESET] = 		{	/* GPIO#55, Low active, output */
+		.name = "PHY_RESET",
+		.gpio_nr = 55,		/* AR8033 */
+		.dir = 0,
+		.is_led = 0,
+		.active_low = 1,
+	},
+#endif
+	[MALIBU_RESET] = 	{	/* GPIO#37, Low active, output */
+		.name = "MALIBU_RESET",	/* QCA8075 */
+		.gpio_nr = 37,
+		.dir = 0,
+		.is_led = 0,
+		.active_low = 1,
+	},
+	[PWR_LED] = 		{	/* GPIO#21, High active, output */
 		.name = "Power LED",
-		.gpio_nr = 53,
+		.gpio_nr = 21,
 		.dir = 0,
 		.is_led = 1,
-		.def_onoff = LED_ON,
 		.active_low = 0,
 	},
-	[WIFI_2G_LED] = {	/* GPIO68,  High active, output */
+	[WIFI_2G_LED] = 	{	/* GPIO#18, High active, output */
 		.name = "2G LED",
-		.gpio_nr = 68,
+		.gpio_nr = 18,
 		.dir = 0,
 		.is_led = 1,
-		.def_onoff = LED_OFF,
 		.active_low = 0,
 	},
-	[WIFI_5G_LED] = {	/* GPIO67, High active, output */
+	[WIFI_5G_LED] = 	{	/* GPIO#19, High active, output */
 		.name = "5G LED",
-		.gpio_nr = 67,
+		.gpio_nr = 19,
 		.dir = 0,
 		.is_led = 1,
-		.def_onoff = LED_OFF,
 		.active_low = 0,
 	},
-	[USB_LED] = {	/* GPIO7, High active, output */
-		.name = "USB LED",
-		.gpio_nr = 7,
+#ifdef CONFIG_RTAX89U_OLD_SR1
+	[WIFI_5GH_LED] =	{	/* GPIO#20, High active, output */
+		.name = "5G_H LED",
+		.gpio_nr = 20, .dir = 0, .is_led = 1, .active_low = 0,
+	},
+#else
+	[RJ45_10G_LED] = 	{	/* GPIO#20, High active, output */
+		.name = "10G RJ-45 LED",
+		.gpio_nr = 20,
 		.dir = 0,
 		.is_led = 1,
-		.def_onoff = LED_OFF,
 		.active_low = 0,
 	},
-	[USB3_LED] = {	/* GPIO8, High active, output */
-		.name = "USB3 LED",
-		.gpio_nr = 8,
+#ifdef CONFIG_RTAX89U_OLD_SR1
+	[ALL_LED] = 	{		/* GPIO#55, High active, output */
+		.name = "All LED",
+		.gpio_nr = 55, .dir = 0, .is_led = 1, .active_low = 0,
+	},
+#endif
+#if defined(CONFIG_RTAX89U_OLD_PR1) || defined(CONFIG_RTAX89U_OLD_ER1)
+	/* old PR1, PCB R3.50 */
+	[WAN_LED] = 	{		/* GPIO#33, High active, output */
+		.name = "WAN WHITE LED",
+		.gpio_nr = 33,
 		.dir = 0,
 		.is_led = 1,
-		.def_onoff = LED_OFF,
 		.active_low = 0,
 	},
 #else
-	/* BRT-AC828 SR2 or above */
-	[RST_BTN] = {	/* GPIO54, Low  active, input  */
-		.name = "Reset button",
-		.gpio_nr = 54,
-		.dir = 1,
-		.is_led = 0,
-		.active_low = 1,
-	},
-	[WPS_BTN] = {	/* GPIO16, Low  active, input  */
-		.name = "WPS button",
-		.gpio_nr = 16,
-		.dir = 1,
-		.is_led = 0,
-		.active_low = 1,
-	},
-	[USB_BTN] = {	/* GPIO17, Low  active, input  */
-		.name = "USB button",
-		.gpio_nr = 17,
-		.dir = 1,
-		.is_led = 0,
-		.active_low = 1,
-	},
-	[USB3_BTN] = {	/* GPIO24, Low  active, input  */
-		.name = "USB3 button",
-		.gpio_nr = 24,
-		.dir = 1,
-		.is_led = 0,
-		.active_low = 1,
-	},
-	[PWR_LED] = {	/* GPIO53, High active, output */
-		.name = "Power LED",
-		.gpio_nr = 53,
+	/* new SR1, PCB R4.00 */
+	[WAN_LED] = 	{		/* GPIO#47, High active, output */
+		.name = "WAN WHITE LED",
+		.gpio_nr = 47,
 		.dir = 0,
 		.is_led = 1,
-		.def_onoff = LED_ON,
-		.active_low = 0,
-	},
-	[PWR_RED_LED] = {/* GPIO57, High active, output */
-		.name = "Power Red LED",
-		.gpio_nr = 57,
-		.dir = 0,
-		.is_led = 1,
-		.def_onoff = LED_OFF,
-		.active_low = 0,
-	},
-	[WAN_LED] = {		/* GPIO9,  High active, output */
-		.name = "WAN White LED",
-		.gpio_nr = 9,
-		.dir = 0,
-		.is_led = 1,
-		.def_onoff = LED_OFF,
-		.active_low = 0,
-	},
-	[WAN2_LED] = {		/* GPIO6,  High active, output */
-		.name = "WAN2 White LED",
-		.gpio_nr = 6,
-		.dir = 0,
-		.is_led = 1,
-		.def_onoff = LED_OFF,
-		.active_low = 0,
-	},
-	[WAN_RED_LED] = {	/* GPIO56,  High active, output */
-		.name = "WAN Red LED",
-		.gpio_nr = 56,
-		.dir = 0,
-		.is_led = 1,
-		.def_onoff = LED_OFF,
-		.active_low = 0,
-	},
-	[WAN2_RED_LED] = {	/* GPIO55,  High active, output */
-		.name = "WAN2 Red LED",
-		.gpio_nr = 55,
-		.dir = 0,
-		.is_led = 1,
-		.def_onoff = LED_OFF,
-		.active_low = 0,
-	},
-	[WIFI_2G_LED] = {	/* GPIO68,  High active, output */
-		.name = "2G LED",
-		.gpio_nr = 68,
-		.dir = 0,
-		.is_led = 1,
-		.def_onoff = LED_OFF,
-		.active_low = 0,
-	},
-	[WIFI_5G_LED] = {	/* GPIO67, High active, output */
-		.name = "5G LED",
-		.gpio_nr = 67,
-		.dir = 0,
-		.is_led = 1,
-		.def_onoff = LED_OFF,
-		.active_low = 0,
-	},
-	[USB_LED] = {	/* GPIO7, High active, output */
-		.name = "USB LED",
-		.gpio_nr = 7,
-		.dir = 0,
-		.is_led = 1,
-		.def_onoff = LED_OFF,
-		.active_low = 0,
-	},
-	[USB3_LED] = {	/* GPIO15, High active, output */
-		.name = "USB3 LED",
-		.gpio_nr = 15,
-		.dir = 0,
-		.is_led = 1,
-		.def_onoff = LED_OFF,
-		.active_low = 0,
-	},
-#if !defined(BRTAC828_SR2)
-	[SATA_LED] = {	/* GPIO25, High active, output */
-		.name = "SATA LED",
-		.gpio_nr = 25,
-		.dir = 0,
-		.is_led = 1,
-		.def_onoff = LED_OFF,
 		.active_low = 0,
 	},
 #endif
-	[FAIL_OVER_LED] = {	/* GPIO26, High active, output */
-		.name = "Fail-over LED",
-		.gpio_nr = 26,
+#endif
+	[WAN_RED_LED] = 	{	/* GPIO#44, Low active, output */
+		.name = "WAN RED LED",
+		.gpio_nr = 44,
 		.dir = 0,
 		.is_led = 1,
-		.def_onoff = LED_OFF,
+#ifdef CONFIG_RTAX89U_OLD_SR1
+		.active_low = 1,
+#else
+		.active_low = 0,
+#endif
+	},
+	[LAN_LED] = 		{	/* GPIO#35, High active, output */
+		.name = "LAN LED",
+		.gpio_nr = 35,
+		.dir = 0,
+		.is_led = 1,
 		.active_low = 0,
 	},
-#endif	/* BRTAC828_SR1 */
-#elif defined(RTAC88N)
-#if defined(CONFIG_REF_AP148_030)
-	[WPS_BTN] = {	/* GPIO65, Low  active, input  */
-		.name = "WPS button",
+	[SFPP_10G_LED] = 	{	/* GPIO#36, High active, output */
+		.name = "10G SFP+ LED",
+		.gpio_nr = 36,
+		.dir = 0,
+		.is_led = 1,
+		.active_low = 0,
+	},
+#ifndef CONFIG_RTAX89U_OLD_ER1
+	/* old ER2 or above */
+	[TURBO_LED] = 	{		/* GPIO#22, High active, output */
+		.name = "Boost LED",
+		.gpio_nr = 22,
+		.dir = 0,
+		.is_led = 1,
+		.active_low = 0,
+	},
+#endif
+#if !defined(CONFIG_RTAX89U_OLD_SR1) && !defined(CONFIG_RTAX89U_OLD_ER1)
+	/* old PR1 or above */
+	[FAN_CTRL_H] = 	{		/* GPIO#66, High active, output */
+		.name = "FAN H.Ctrl",
+		.gpio_nr = 66,
+		.dir = 0,
+		.is_led = 0,
+		.active_low = 0,
+	},
+	[FAN_CTRL_L] = 	{		/* GPIO#64, High active, output */
+		.name = "FAN L.Ctrl",
+		.gpio_nr = 64,
+		.dir = 0,
+		.is_led = 0,
+		.active_low = 0,
+	},
+	[FAN_SPEED] = 	{		/* GPIO#65, input */
+		.name = "FAN RPM status",
 		.gpio_nr = 65,
 		.dir = 1,
 		.is_led = 0,
-		.active_low = 1,
-	},
-#elif defined(CONFIG_REF_AP161)
-	[WPS_BTN] = {	/* GPIO65, Low  active, input (WPS_SWITCH) */
-		.name = "WPS button",
-		.gpio_nr = 68,
-		.dir = 1,
-		.is_led = 0,
-		.active_low = 1,
+		.active_low = 0,
 	},
 #endif
-	[RST_BTN] = {	/* GPIO54, Low  active, input (SW_SWITCH) */
-		.name = "Reset button",
-		.gpio_nr = 54,
-		.dir = 1,
+#elif defined(GTAX6000N)
+	[PHY_RESET] = 		{	/* GPIO#44, Low active, output */
+		.name = "PHY_RESET",
+		.gpio_nr = 44,
+		.dir = 0,
 		.is_led = 0,
 		.active_low = 1,
-	},
-	[PWR_LED] = {	/* GPIO26, High active, output (SATA LED) */
-		.name = "Power LED",
-		.gpio_nr = 26,
-		.dir = 0,
-		.is_led = 1,
-		.def_onoff = LED_ON,
-		.active_low = 0,
-	},
-	[WIFI_2G_LED] = {	/* GPIO9,  High active, output (STATUS_LED_FAIL) */
-		.name = "2G LED",
-		.gpio_nr = 9,
-		.dir = 0,
-		.is_led = 1,
-		.def_onoff = LED_OFF,
-		.active_low = 0,
-	},
-	[WIFI_5G_LED] = {	/* GPIO53, High active, output (STATUS_LED_PASS) */
-		.name = "5G LED",
-		.gpio_nr = 53,
-		.dir = 0,
-		.is_led = 1,
-		.def_onoff = LED_OFF,
-		.active_low = 0,
-	},
-	[USB_LED] = {		/* GPIO7,  High active, output (LED_USB1) */
-		.name = "USB LED",
-		.gpio_nr = 7,
-		.dir = 0,
-		.is_led = 1,
-		.def_onoff = LED_OFF,
-		.active_low = 0,
-	},
-	[USB3_LED] = {	/* GPIO8,  High active, output (LED_USB3) */
-		.name = "USB3 LED",
-		.gpio_nr = 8,
-		.dir = 0,
-		.is_led = 1,
-		.def_onoff = LED_OFF,
-		.active_low = 0,
 	},
 #else
 #error Define GPIO table!!!
@@ -312,8 +278,10 @@ static unsigned int get_gpio_active_low(enum gpio_idx_e gpio_idx)
 {
 	struct gpio_s *g = get_gpio_def(gpio_idx);
 
-	if (!g)
+	if (!g) {
+		debug("%s: gpio_idx %d not found.\n", __func__, gpio_idx);
 		return INVALID_GPIO_NR;
+	}
 
 	return !!(g->active_low);
 }
@@ -324,17 +292,19 @@ static unsigned int get_gpio_active_low(enum gpio_idx_e gpio_idx)
  * 		0: output
  * 		1: input.
  */
-static void __ipq806x_set_gpio_dir(enum gpio_idx_e gpio_idx, int dir)
+static void __ipq807x_set_gpio_dir(enum gpio_idx_e gpio_idx, int dir)
 {
 	struct gpio_s *g = get_gpio_def(gpio_idx);
-	gpio_func_data_t data = {
+	struct qca_gpio_config data = {
 		.func = 0,		/* GPIO_IN_OUT */
 		.pull = GPIO_NO_PULL,
 		.drvstr = GPIO_8MA,
 	};
 
-	if (!g)
+	if (!g) {
+		debug("%s: gpio_idx %d not found.\n", __func__, gpio_idx);
 		return;
+	}
 
 	data.gpio = g->gpio_nr;
 	if (!dir) {
@@ -344,7 +314,7 @@ static void __ipq806x_set_gpio_dir(enum gpio_idx_e gpio_idx, int dir)
 		data.out = GPIO_INPUT;
 		data.oe = GPIO_OE_DISABLE;
 	}
-	ipq_configure_gpio(&data, 1);
+	gpio_tlmm_config(&data);
 }
 
 /* Set raw value to GPIO#
@@ -353,27 +323,16 @@ static void __ipq806x_set_gpio_dir(enum gpio_idx_e gpio_idx, int dir)
  * 		0: low-level voltage
  * 		1: high-level voltage
  */
-static void __ipq806x_set_gpio_pin(enum gpio_idx_e gpio_idx, int val)
+static void __ipq807x_set_gpio_pin(enum gpio_idx_e gpio_idx, int val)
 {
 	struct gpio_s *g = get_gpio_def(gpio_idx);
-	uint32_t addr, reg, mask;
 
-	if (!g)
+	if (!g) {
+		debug("%s: gpio_idx %d not found.\n", __func__, gpio_idx);
 		return;
-
-	addr = GPIO_IN_OUT_ADDR(g->gpio_nr);
-	reg = readl(addr);
-
-	mask = 1U << GPIO_OUT_BIT;
-	if (!val) {
-		/* output 0 */
-		reg &= ~mask;
-	} else {
-		/* output 1 */
-		reg |= mask;
 	}
 
-	writel(reg, addr);
+	gpio_set_value(g->gpio_nr, !!val);
 }
 
 /* Read raw value of GPIO#
@@ -382,18 +341,16 @@ static void __ipq806x_set_gpio_pin(enum gpio_idx_e gpio_idx, int val)
  * 		0: low-level voltage
  * 		1: high-level voltage
  */
-static int __ipq806x_get_gpio_pin(enum gpio_idx_e gpio_idx)
+static int __ipq807x_get_gpio_pin(enum gpio_idx_e gpio_idx)
 {
 	struct gpio_s *g = get_gpio_def(gpio_idx);
-	uint32_t addr, reg;
 
-	if (!g)
+	if (!g) {
+		debug("%s: gpio_idx %d not found.\n", __func__, gpio_idx);
 		return 0;
+	}
 
-	addr = GPIO_IN_OUT_ADDR(g->gpio_nr);
-	reg = readl(addr) && (1 << GPIO_IN_BIT);
-
-	return !!reg;
+	return !!gpio_get_value(g->gpio_nr);
 }
 
 /* Check button status. (high/low active is handled in this function)
@@ -404,10 +361,12 @@ static int check_button(enum gpio_idx_e gpio_idx)
 {
 	struct gpio_s *g = get_gpio_def(gpio_idx);
 
-	if (!g)
+	if (!g) {
+		debug("%s: gpio_idx %d not found.\n", __func__, gpio_idx);
 		return 0;
+	}
 
-	return !!(__ipq806x_get_gpio_pin(gpio_idx) ^ get_gpio_active_low(gpio_idx));
+	return !!(__ipq807x_get_gpio_pin(gpio_idx) ^ get_gpio_active_low(gpio_idx));
 }
 
 /* Check button status. (high/low active is handled in this function)
@@ -416,7 +375,7 @@ static int check_button(enum gpio_idx_e gpio_idx)
  */
 void led_onoff(enum gpio_idx_e gpio_idx, int onoff)
 {
-	__ipq806x_set_gpio_pin(gpio_idx, onoff ^ get_gpio_active_low(gpio_idx));
+	__ipq807x_set_gpio_pin(gpio_idx, onoff ^ get_gpio_active_low(gpio_idx));
 }
 
 void led_init(void)
@@ -426,7 +385,11 @@ void led_init(void)
 	for (i = 0; i < GPIO_IDX_MAX; i++) {
 		if (!gpio_tbl[i].name || gpio_tbl[i].dir)
 			continue;
-		__ipq806x_set_gpio_dir(i, 0);
+		__ipq807x_set_gpio_dir(i, 0);
+
+		if (!gpio_tbl[i].is_led)
+			continue;
+
 		on = 1;
 		if (i == WAN_RED_LED || i == WAN2_RED_LED)
 			on = 0;
@@ -436,16 +399,42 @@ void led_init(void)
 	for (i = 0; i < GPIO_IDX_MAX; i++) {
 		if (!gpio_tbl[i].name || gpio_tbl[i].dir)
 			continue;
-		__ipq806x_set_gpio_dir(i, 0);
+		__ipq807x_set_gpio_dir(i, 0);
 		led_onoff(i, gpio_tbl[i].def_onoff);
 	}
 }
 
 void gpio_init(void)
 {
-	printf("ASUS %s gpio init : wps / reset pin\n", model);
-	__ipq806x_set_gpio_dir(WPS_BTN, 1);
-	__ipq806x_set_gpio_dir(RST_BTN, 1);
+	int i;
+
+	printf("ASUS %s gpio init : buttons\n", model);
+
+	for (i = 0; i < GPIO_IDX_MAX; i++) {
+		if (!gpio_tbl[i].name || !gpio_tbl[i].dir)
+			continue;
+		__ipq807x_set_gpio_dir(i, 1);
+	}
+
+#if defined(GTAXY16000) || defined(RTAX89U) || defined(GTAX6000N) || defined(GTAX6000S)
+	/* Assert, de-assert RESET pin of PHY/switches. */
+#if !defined(CONFIG_RTAX89U_OLD_ER1)
+	__ipq807x_set_gpio_pin(PHY_RESET, 0);
+#endif
+	__ipq807x_set_gpio_pin(MALIBU_RESET, 0);
+	__ipq807x_set_gpio_pin(SWITCH_RESET, 0);
+	mdelay(100);
+	__ipq807x_set_gpio_pin(SWITCH_RESET, 1);
+	__ipq807x_set_gpio_pin(MALIBU_RESET, 1);
+#if !defined(CONFIG_RTAX89U_OLD_ER1)
+	__ipq807x_set_gpio_pin(PHY_RESET, 1);
+#endif
+	debug("Assert/de-assert PHY/Switch RESET pin.\n");
+
+	/* FAN full-speed at start-up. */
+	__ipq807x_set_gpio_pin(FAN_CTRL_L, 1);
+	__ipq807x_set_gpio_pin(FAN_CTRL_H, 1);
+#endif
 }
 
 unsigned long DETECT(void)
@@ -454,7 +443,7 @@ unsigned long DETECT(void)
 
 	if (check_button(RST_BTN)) {
 		key = 1;
-		printf("reset buootn pressed!\n");
+		printf("reset button pressed!\n");
 	}
 	return key;
 }
@@ -465,7 +454,7 @@ unsigned long DETECT_WPS(void)
 
 	if (check_button(WPS_BTN)) {
 		key = 1;
-		printf("wps buootn pressed!\n");
+		printf("wps button pressed!\n");
 	}
 	return key;
 }
@@ -522,12 +511,6 @@ void all_leds_on(void)
 {
 	int i;
 
-#if defined(BRTAC828) || defined(RTAD7200)
-	for (i = UTP_PORT0; i <= UTP_PORT7; ++i) {
-		rtk_led_modeForce_set(i , LED_GROUP_0, LED_FORCE_ON);
-	}
-#endif
-
 	for (i = 0; i < GPIO_IDX_MAX; i++) {
 		if (!gpio_tbl[i].name || !gpio_tbl[i].is_led)
 			continue;
@@ -542,12 +525,6 @@ void all_leds_on(void)
 void all_leds_off(void)
 {
 	int i;
-
-#if defined(BRTAC828) || defined(RTAD7200)
-	for (i = UTP_PORT0; i <= UTP_PORT7; ++i) {
-		rtk_led_modeForce_set(i , LED_GROUP_0, LED_FORCE_OFF);
-	}
-#endif
 
 	for (i = 0; i < GPIO_IDX_MAX; i++) {
 		if (!gpio_tbl[i].name || !gpio_tbl[i].is_led)
@@ -584,6 +561,8 @@ int do_test_gpio (cmd_tbl_t * cmdtp, int flag, int argc, char * const argv[])
 		for (i = 0; i < GPIO_IDX_MAX; ++i) {
 			if (!(g = get_gpio_def(i)))
 				continue;
+			if (!g->dir && !g->is_led)
+				continue;
 			printf("%8d %20s %5d %9s %10s \n", i, g->name, g->gpio_nr,
 				(!g->dir)?"output":"input", (g->active_low)? "yes":"no");
 		}
@@ -608,7 +587,7 @@ int do_test_gpio (cmd_tbl_t * cmdtp, int flag, int argc, char * const argv[])
 	} else {
 		/* input */
 		for (i = 0, stop = 0; !stop; ++i) {
-			new = __ipq806x_get_gpio_pin(gpio_idx);
+			new = __ipq807x_get_gpio_pin(gpio_idx);
 			status = check_button(gpio_idx);
 			if (!i || old != new) {
 				printf("%s: %d [%s]\n", g->name, new, status? "pressed":"not pressed");

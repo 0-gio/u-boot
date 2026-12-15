@@ -1,17 +1,27 @@
 /*
- * Copyright (c) 2012-2016 The Linux Foundation. All rights reserved.
+ * Copyright (c) 2012-2017 The Linux Foundation. All rights reserved.
+ *
+ * This program is free software; you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License version 2 and
+ * only version 2 as published by the Free Software Foundation.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU General Public License for more details.
  */
 
 #include <common.h>
+#include <fdtdec.h>
 #include <watchdog.h>
+#include <console.h>
 #include <spi.h>
 #include <malloc.h>
 #include <asm/io.h>
 #include <asm/errno.h>
-#include <asm/arch-ipq806x/iomap.h>
 #include "ipq_spi.h"
-#include <asm/arch-ipq806x/gpio.h>
-
+#include <asm/arch-qca-common/gpio.h>
+#include <dt-bindings/qcom/gpio-ipq806x.h>
 #define SUCCESS		0
 
 #define DUMMY_DATA_VAL		0
@@ -31,67 +41,7 @@
 
 #define GSBI_IDX_TO_GSBI(idx)   (idx + 5)
 
-/*
- * TLMM Configuration for SPI NOR
- * gsbi_pin_conf[bus_num][GPIO_NUM, FUNC_SEL, I/O,
- *			       PULL UP/DOWN, DRV_STR, GPIO_FUNC]
- * gsbi_pin_conf[0][x][y] -- GSBI5
- * gsbi_pin_conf[1][x][y] -- GSBI6
- * gsbi_pin_conf[2][x][y] -- GSBI7
-*/
-static unsigned int gsbi_pin_conf[NUM_PORTS][NUM_GSBI_PINS][TLMM_ARGS] = {
-	{
-		/* GSBI5 CLK */
-		{
-			GSBI5_SPI_CLK,  FUNC_SEL_1, GPIO_INPUT,
-			GPIO_PULL_DOWN, GPIO_DRV_STR_11MA, GPIO_FUNC_DISABLE
-		},
-		/* GSBI5 MISO */
-		{
-			GSBI5_SPI_MISO, FUNC_SEL_1, GPIO_INPUT,
-			GPIO_PULL_DOWN, GPIO_DRV_STR_10MA, GPIO_FUNC_DISABLE
-		},
-		/* GSBI5 MOSI */
-		{
-			GSBI5_SPI_MOSI, FUNC_SEL_1, GPIO_INPUT,
-			GPIO_PULL_DOWN, GPIO_DRV_STR_10MA, GPIO_FUNC_DISABLE
-		}
-	},
-	{
-		/* GSBI6 CLK */
-		{
-			GSBI6_SPI_CLK,  FUNC_SEL_3, GPIO_INPUT,
-			GPIO_PULL_DOWN, GPIO_DRV_STR_11MA, GPIO_FUNC_DISABLE
-		},
-		/* GSBI6 MISO */
-		{
-			GSBI6_SPI_MISO, FUNC_SEL_3, GPIO_INPUT,
-			GPIO_PULL_DOWN, GPIO_DRV_STR_10MA, GPIO_FUNC_DISABLE
-		},
-		/* GSBI6 MOSI */
-		{
-			GSBI6_SPI_MOSI, FUNC_SEL_3, GPIO_INPUT,
-			GPIO_PULL_DOWN, GPIO_DRV_STR_10MA, GPIO_FUNC_DISABLE
-		}
-	},
-	{
-		/* GSBI7 CLK */
-		{
-			GSBI7_SPI_CLK,  FUNC_SEL_1, GPIO_INPUT,
-			GPIO_PULL_DOWN, GPIO_DRV_STR_11MA, GPIO_FUNC_DISABLE
-		},
-		/* GSBI7 MISO */
-		{
-			GSBI7_SPI_MISO, FUNC_SEL_1, GPIO_INPUT,
-			GPIO_PULL_DOWN, GPIO_DRV_STR_10MA, GPIO_FUNC_DISABLE
-		},
-		/* GSBI7 MOSI */
-		{
-			GSBI7_SPI_MOSI, FUNC_SEL_1, GPIO_INPUT,
-			GPIO_PULL_DOWN, GPIO_DRV_STR_10MA, GPIO_FUNC_DISABLE
-		}
-	}
-};
+DECLARE_GLOBAL_DATA_PTR;
 
 /*
  * CS GPIO number array cs_gpio_array[port_num][cs_num]
@@ -99,17 +49,7 @@ static unsigned int gsbi_pin_conf[NUM_PORTS][NUM_GSBI_PINS][TLMM_ARGS] = {
  * cs_gpio_array[1][x] -- GSBI6
  * cs_gpio_array[2][x] -- GSBI7
  */
-static unsigned int cs_gpio_array[NUM_PORTS][NUM_CS] = {
-	{
-		GSBI5_SPI_CS_0, GSBI5_SPI_CS_1, GSBI5_SPI_CS_2, GSBI5_SPI_CS_3
-	},
-	{
-		GSBI6_SPI_CS_0,              0,              0,              0
-	},
-	{
-		GSBI7_SPI_CS_0,              0,              0,              0
-	}
-};
+static unsigned int cs_gpio_array[NUM_PORTS][NUM_CS];
 
 /*
  * GSBI HCLK state register bit
@@ -254,9 +194,6 @@ static void spi_set_mode(struct ipq_spi_slave *ds, unsigned int mode)
  */
 static int check_hclk_state(unsigned int core_num, int enable)
 {
-	if (clk_is_dummy())
-		return 0;
-
 	return check_bit_state(CLK_HALT_CFPB_STATEB_REG,
 		hclk_state[core_num], enable, 5);
 }
@@ -266,9 +203,6 @@ static int check_hclk_state(unsigned int core_num, int enable)
  */
 static int check_qup_clk_state(unsigned int core_num, int enable)
 {
-	if (clk_is_dummy())
-		return 0;
-
 	return check_bit_state(CLK_HALT_CFPB_STATEB_REG,
 		qup_apps_clk_state[core_num], enable, 5);
 }
@@ -278,23 +212,43 @@ static int check_qup_clk_state(unsigned int core_num, int enable)
  */
 static void CS_change(int port_num, int cs_num, int enable)
 {
-	unsigned int cs_gpio = cs_gpio_array[port_num][cs_num];
-	uint32_t addr = GPIO_IN_OUT_ADDR(cs_gpio);
-	uint32_t val = readl(addr);
+	unsigned int cs_gpio;
+	uint32_t addr = 0;
+	uint32_t val = 0;
 
-	val &= (~(1 << GPIO_OUT));
+	cs_gpio = cs_gpio_array[port_num][cs_num];
+
+	addr = GPIO_IN_OUT_ADDR(cs_gpio);
+	val = readl(addr);
+
+	val &= (~(GPIO_OUT));
 	if (!enable)
-		val |= (1 << GPIO_OUT);
+		val |= (GPIO_OUT);
 	writel(val, addr);
 }
 
 /*
  * GSBIn TLMM configuration
  */
-static void gsbi_pin_config(unsigned int port_num, int cs_num)
+int gsbi_pin_config(unsigned int port_num, int cs_num)
 {
-	unsigned int gpio;
-	unsigned int i;
+	char spi_node_path[32];
+	int spi_node = 0;
+	int i,j;
+	int spi_cs_node = 0, spi_cs_gpio_node = 0;
+
+	for (i = 0; i < NUM_PORTS; i++) {
+		for (j = 0; j < NUM_CS; j++) {
+			sprintf(spi_node_path, "/spi/spi%d/cs%d", i, j);
+			spi_cs_node = fdt_path_offset
+					(gd->fdt_blob, spi_node_path);
+			spi_cs_gpio_node = fdt_first_subnode
+					(gd->fdt_blob, spi_cs_node);
+			cs_gpio_array[i][j] = fdtdec_get_uint
+				(gd->fdt_blob, spi_cs_gpio_node, "gpio", 0);
+		}
+	}
+
 	/* Hold the GSBIn (core_num) core in reset */
 	clrsetbits_le32(GSBIn_RESET_REG(GSBI_IDX_TO_GSBI(port_num)),
 			GSBI1_RESET_MSK, GSBI1_RESET);
@@ -302,31 +256,29 @@ static void gsbi_pin_config(unsigned int port_num, int cs_num)
 	/*
 	 * Configure SPI_CLK, SPI_MISO and SPI_MOSI
 	 */
-	for (i = 0; i < NUM_GSBI_PINS; i++) {
-		unsigned int func_sel;
-		unsigned int io_config;
-		unsigned int pull_config;
-		unsigned int drv_strength;
-		unsigned int gpio_en;
-		unsigned int *ptr;
-
-		ptr = gsbi_pin_conf[port_num][i];
-		gpio		= *(ptr + GSBI_PIN_IDX);
-		func_sel	= *(ptr + FUNC_SEL_IDX);
-		io_config	= *(ptr + GPIO_DIR_IDX);
-		pull_config	= *(ptr + PULL_CONF_IDX);
-		drv_strength	= *(ptr + DRV_STR_IDX);
-		gpio_en	= *(ptr + GPIO_EN_IDX);
-
-		gpio_tlmm_config(gpio, func_sel, io_config,
-				 pull_config, drv_strength, gpio_en);
+	sprintf(spi_node_path, "/spi/spi%d/mosi_miso_clk", port_num);
+	spi_node = fdt_path_offset(gd->fdt_blob, spi_node_path);
+	if (spi_node >= 0) {
+		qca_gpio_init(spi_node);
+	} else {
+		printf("SPI : Node not found, skipping initialization\n");
+		return -1;
 	}
 
-	gpio = cs_gpio_array[port_num][cs_num];
-	/* configure CS */
-	gpio_tlmm_config(gpio, FUNC_SEL_GPIO, GPIO_OUTPUT, GPIO_PULL_UP,
-				GPIO_DRV_STR_10MA, GPIO_FUNC_ENABLE);
+	/*
+	 * Configure SPI_CS
+	*/
+	sprintf(spi_node_path, "/spi/spi%d/cs%d", port_num, cs_num);
+        spi_node = fdt_path_offset(gd->fdt_blob, spi_node_path);
+	if (spi_node >= 0) {
+	        qca_gpio_init(spi_node);
+	} else {
+		printf("SPI : Node not found, skipping initialization\n");
+		return -1;
+	}
+
 	CS_change(port_num, cs_num, CS_DEASSERT);
+	return 0;
 }
 
 /*
@@ -454,6 +406,11 @@ struct spi_slave *spi_setup_slave(unsigned int bus, unsigned int cs,
 	}
 	ds->slave.bus	= bus;
 	ds->slave.cs	= cs;
+	ds->slave.option = 0;
+	ds->slave.max_write_size = 0;
+	ds->slave.op_mode_rx = 0;	/* Default Rx Mode: CMD_READ_ARRAY_FAST */
+	ds->slave.op_mode_tx = 0;	/* Default Tx Mode: CMD_PAGE_PROGRAM */
+	ds->slave.memory_map = NULL;	/* Not memory mapped */
 
 	ds->regs	= &spi_reg[bus];
 
@@ -470,6 +427,11 @@ struct spi_slave *spi_setup_slave(unsigned int bus, unsigned int cs,
 		goto err;
 	}
 	ds->mode = mode;
+
+	if(gsbi_clock_init(ds)){
+		printf("SPI Clock config Failed for Bus %d CS %d\n", bus, cs);
+		goto err;
+	}
 
 	return &ds->slave;
 
@@ -566,14 +528,6 @@ int spi_claim_bus(struct spi_slave *slave)
 {
 	struct ipq_spi_slave *ds = to_ipq_spi(slave);
 	unsigned int ret;
-
-	/* GPIO Configuration for SPI port */
-	gsbi_pin_config(ds->slave.bus, ds->slave.cs);
-
-	/* Clock configuration */
-	ret = gsbi_clock_init(ds);
-	if (ret)
-		return ret;
 
 	ret = spi_hw_init(ds);
 	if (ret)
@@ -930,19 +884,4 @@ int spi_xfer(struct spi_slave *slave, unsigned int bitlen,
 		ret = gsbi_spi_write(ds, NULL, 0, flags);
 
 	return ret;
-}
-
-int spi_cs_is_valid(unsigned int bus, unsigned int cs)
-{
-	return 1;
-}
-
-void spi_cs_activate(struct spi_slave *slave)
-{
-
-}
-
-void spi_cs_deactivate(struct spi_slave *slave)
-{
-
 }

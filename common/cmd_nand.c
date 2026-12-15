@@ -22,6 +22,7 @@
 #include <common.h>
 #include <linux/mtd/mtd.h>
 #include <command.h>
+#include <console.h>
 #include <watchdog.h>
 #include <malloc.h>
 #include <asm/byteorder.h>
@@ -37,43 +38,13 @@ int find_dev_and_part(const char *id, struct mtd_device **dev,
 		      u8 *part_num, struct part_info **part);
 #endif
 
-#if defined(DEBUG_BAD_BLOCK)
-int nand_read_raw (struct mtd_info *mtd, uint8_t *buf, loff_t from, size_t len, size_t ooblen)
-{
-	struct mtd_oob_ops ops = {
-		.datbuf = buf,
-		.len = len,
-		.oobbuf = buf + mtd->writesize,
-		.ooblen = ooblen,
-		.mode = MTD_OOB_RAW
-	};
-
-	debug("%s: from: 0x%x mode: 0x%x len: 0x%x retlen: 0x%x\n"
-		"ooblen: 0x%x oobretlen: 0x%x ooboffs: 0x%x datbuf: %p "
-		"oobbuf: %p\n", __func__, (uint32_t)from,
-		ops.mode, ops.len, ops.retlen, ops.ooblen,
-		ops.oobretlen, ops.ooboffs, ops.datbuf,
-		ops.oobbuf);
-
-	debug("0x%x %p %p %u\n", (uint32_t)from, ops.oobbuf, ops.datbuf, ops.len);
-
-	if (!len) {
-		ops.datbuf = 0;
-		ops.oobbuf = buf;
-	}
-	if (!ooblen)
-		ops.oobbuf = NULL;
-
-	return mtd->read_oob(mtd, from, &ops);
-}
-#endif
-
 static int nand_dump(nand_info_t *nand, ulong off, int only_oob, int repeat)
 {
 	int i, j, o;
 	char c;
 	u_char *datbuf, *oobbuf, *p;
 	static loff_t last;
+	int ret = 0;
 	uint32_t writesize_shift = ffs(nand->writesize) - 1;
 
 	if (repeat)
@@ -81,11 +52,17 @@ static int nand_dump(nand_info_t *nand, ulong off, int only_oob, int repeat)
 
 	last = off;
 
-	datbuf = malloc(nand->writesize);
-	oobbuf = malloc(nand->oobsize);
-	if (!datbuf || !oobbuf) {
+	datbuf = memalign(ARCH_DMA_MINALIGN, nand->writesize);
+	if (!datbuf) {
 		puts("No memory for page buffer\n");
 		return 1;
+	}
+
+	oobbuf = memalign(ARCH_DMA_MINALIGN, nand->oobsize);
+	if (!oobbuf) {
+		puts("No memory for page buffer\n");
+		ret = 1;
+		goto free_dat;
 	}
 	off &= ~(nand->writesize - 1);
 	loff_t addr = (loff_t) off;
@@ -95,13 +72,12 @@ static int nand_dump(nand_info_t *nand, ulong off, int only_oob, int repeat)
 	ops.oobbuf = oobbuf;
 	ops.len = nand->writesize;
 	ops.ooblen = nand->oobsize;
-	ops.mode = MTD_OOB_RAW;
-	i = nand->read_oob(nand, addr, &ops);
+	ops.mode = MTD_OPS_RAW;
+	i = mtd_read_oob(nand, addr, &ops);
 	if (i < 0) {
 		printf("Error (%d) reading page %08lx\n", i, off);
-		free(datbuf);
-		free(oobbuf);
-		return 1;
+		ret = 1;
+		goto free_all;
 	}
 	printf("Address %08lx (page %lx) dump:\n", off, off >> writesize_shift);
 	i = nand->writesize >> 4;
@@ -120,6 +96,7 @@ static int nand_dump(nand_info_t *nand, ulong off, int only_oob, int repeat)
 		}
 		printf("\n");
 	}
+
 	puts("OOB:\n");
 	i = nand->oobsize >> 4;
 	p = oobbuf;
@@ -136,10 +113,13 @@ static int nand_dump(nand_info_t *nand, ulong off, int only_oob, int repeat)
 		}
 		printf("\n");
 	}
-	free(datbuf);
-	free(oobbuf);
 
-	return 0;
+free_all:
+	free(oobbuf);
+free_dat:
+	free(datbuf);
+
+	return ret;
 }
 
 /* ------------------------------------------------------------------------- */
@@ -166,122 +146,21 @@ static int set_dev(int dev)
 	return 0;
 }
 
-static inline int str2off(const char *p, loff_t *num)
-{
-	char *endptr;
-
-	*num = simple_strtoull(p, &endptr, 16);
-	return *p != '\0' && *endptr == '\0';
-}
-
-static inline int str2long(const char *p, ulong *num)
-{
-	char *endptr;
-
-	*num = simple_strtoul(p, &endptr, 16);
-	return *p != '\0' && *endptr == '\0';
-}
-
-static int get_part(const char *partname, int *idx, loff_t *off, loff_t *size)
-{
-#ifdef CONFIG_CMD_MTDPARTS
-	struct mtd_device *dev;
-	struct part_info *part;
-	u8 pnum;
-	int ret;
-
-	ret = mtdparts_init();
-	if (ret)
-		return ret;
-
-	ret = find_dev_and_part(partname, &dev, &pnum, &part);
-	if (ret)
-		return ret;
-
-	if (dev->id->type != MTD_DEV_TYPE_NAND) {
-		puts("not a NAND device\n");
-		return -1;
-	}
-
-	*off = part->offset;
-	*size = part->size;
-	*idx = dev->id->num;
-
-	ret = set_dev(*idx);
-	if (ret)
-		return ret;
-
-	return 0;
-#else
-	puts("offset is not a number\n");
-	return -1;
-#endif
-}
-
-static int arg_off(const char *arg, int *idx, loff_t *off, loff_t *maxsize)
-{
-	if (!str2off(arg, off))
-		return get_part(arg, idx, off, maxsize);
-
-	if (*off >= nand_info[*idx].size) {
-		puts("Offset exceeds device limit\n");
-		return -1;
-	}
-
-	*maxsize = nand_info[*idx].size - *off;
-	return 0;
-}
-
-static int arg_off_size(int argc, char *const argv[], int *idx,
-			loff_t *off, loff_t *size)
-{
-	int ret;
-	loff_t maxsize = 0;
-
-	if (argc == 0) {
-		*off = 0;
-		*size = nand_info[*idx].size;
-		goto print;
-	}
-
-	ret = arg_off(argv[0], idx, off, &maxsize);
-	if (ret)
-		return ret;
-
-	if (argc == 1) {
-		*size = maxsize;
-		goto print;
-	}
-
-	if (!str2off(argv[1], size)) {
-		printf("'%s' is not a number\n", argv[1]);
-		return -1;
-	}
-
-	if (*size > maxsize) {
-		puts("Size exceeds partition or device limit\n");
-		return -1;
-	}
-
-print:
-	printf("device %d ", *idx);
-	if (*size == nand_info[*idx].size)
-		puts("whole chip\n");
-	else
-		printf("offset 0x%llx, size 0x%llx\n",
-		       (unsigned long long)*off, (unsigned long long)*size);
-	return 0;
-}
-
 #ifdef CONFIG_CMD_NAND_LOCK_UNLOCK
 static void print_status(ulong start, ulong end, ulong erasesize, int status)
 {
+	/*
+	 * Micron NAND flash (e.g. MT29F4G08ABADAH4) BLOCK LOCK READ STATUS is
+	 * not the same as others.  Instead of bit 1 being lock, it is
+	 * #lock_tight. To make the driver support either format, ignore bit 1
+	 * and use only bit 0 and bit 2.
+	 */
 	printf("%08lx - %08lx: %08lx blocks %s%s%s\n",
 		start,
 		end - 1,
 		(end - start) / erasesize,
 		((status & NAND_LOCK_STATUS_TIGHT) ?  "TIGHT " : ""),
-		((status & NAND_LOCK_STATUS_LOCK) ?  "LOCK " : ""),
+		(!(status & NAND_LOCK_STATUS_UNLOCK) ?  "LOCK " : ""),
 		((status & NAND_LOCK_STATUS_UNLOCK) ?  "UNLOCK " : ""));
 }
 
@@ -346,7 +225,13 @@ int do_nand_env_oob(cmd_tbl_t *cmdtp, int argc, char *const argv[])
 		if (argc < 3)
 			goto usage;
 
-		if (arg_off(argv[2], &idx, &addr, &maxsize)) {
+		/* We don't care about size, or maxsize. */
+		if (mtd_arg_off(argv[2], &idx, &addr, &maxsize, &maxsize,
+				MTD_DEV_TYPE_NAND, nand_info[idx].size)) {
+			puts("Offset or partition name expected\n");
+			return 1;
+		}
+		if (set_dev(idx)) {
 			puts("Offset or partition name expected\n");
 			return 1;
 		}
@@ -378,7 +263,7 @@ int do_nand_env_oob(cmd_tbl_t *cmdtp, int argc, char *const argv[])
 		oob_buf[0] = ENV_OOB_MARKER;
 		oob_buf[1] = addr / nand->erasesize;
 
-		ret = nand->write_oob(nand, ENV_OFFSET_SIZE, &ops);
+		ret = nand->_write_oob(nand, ENV_OFFSET_SIZE, &ops);
 		if (ret) {
 			printf("Error writing OOB block 0\n");
 			return ret;
@@ -412,33 +297,54 @@ static void nand_print_and_set_info(int idx)
 {
 	nand_info_t *nand = &nand_info[idx];
 	struct nand_chip *chip = nand->priv;
-	const int bufsz = 32;
-	char buf[bufsz];
 
 	printf("Device %d: ", idx);
 	if (chip->numchips > 1)
 		printf("%dx ", chip->numchips);
 	printf("%s, flash size %llu MiB, sector size %u KiB\n",
 	       nand->name, nand->size >> 20, nand->erasesize >> 10);
-	printf("  Page size  %8d b\n", nand->writesize);
-	printf("  OOB size   %8d b\n", nand->oobsize);
-	printf("  Erase size %8d b\n", nand->erasesize);
+	printf("  Page size   %8d b\n", nand->writesize);
+	printf("  OOB size    %8d b\n", nand->oobsize);
+	printf("  Erase size  %8d b\n", nand->erasesize);
+	printf("  subpagesize %8d b\n", chip->subpagesize);
+	printf("  options     0x%8x\n", chip->options);
+	printf("  bbt options 0x%8x\n", chip->bbt_options);
 
 	/* Set geometry info */
-	sprintf(buf, "%x", nand->writesize);
-	setenv("nand_writesize", buf);
-
-	sprintf(buf, "%x", nand->oobsize);
-	setenv("nand_oobsize", buf);
-
-	sprintf(buf, "%x", nand->erasesize);
-	setenv("nand_erasesize", buf);
+	setenv_hex("nand_writesize", nand->writesize);
+	setenv_hex("nand_oobsize", nand->oobsize);
+	setenv_hex("nand_erasesize", nand->erasesize);
 }
 
 static int raw_access(nand_info_t *nand, ulong addr, loff_t off, ulong count,
 			int read)
 {
 	int ret = 0;
+	char *s;
+	ulong oob_addr;
+	unsigned int v, dumpoobsize = nand->oobsize;
+
+	if (read && (s = getenv("dumpoobsize")) != NULL) {
+		v = simple_strtoul(s, NULL, 0);
+		if (v != nand->oobsize && v >= 64 && v <= 224) {
+			if (v > nand->oobsize) {
+				dumpoobsize = v;
+				printf("Pad OOB size to %u bytes.\n", dumpoobsize);
+			} else if (v == 64 && nand->oobsize == 80) {
+				dumpoobsize = v;
+				printf("Shrink OOB size from %u to %u bytes.\n",
+					nand->oobsize, dumpoobsize);
+			} else {
+				printf("Translate OOB size from %u to %u is not implemented.\n",
+					nand->oobsize, v);
+			}
+		}
+	}
+
+	if (read && count >= (nand->erasesize / nand->writesize)) {
+		printf("Dump %lu pages (%u + %u) need 0x%lx bytes space.\n",
+			count, nand->writesize, dumpoobsize, count * (nand->writesize + dumpoobsize));
+	}
 
 	while (count--) {
 		/* Raw access */
@@ -447,13 +353,23 @@ static int raw_access(nand_info_t *nand, ulong addr, loff_t off, ulong count,
 			.oobbuf = ((u8 *)addr) + nand->writesize,
 			.len = nand->writesize,
 			.ooblen = nand->oobsize,
-			.mode = MTD_OOB_RAW
+			.mode = MTD_OPS_RAW
 		};
 
-		if (read)
-			ret = nand->read_oob(nand, off, &ops);
-		else
-			ret = nand->write_oob(nand, off, &ops);
+		oob_addr = addr + nand->writesize;
+		if (read) {
+			if (dumpoobsize > nand->oobsize) {
+				memset((void*)oob_addr, 0xFF, dumpoobsize);
+			}
+			ret = mtd_read_oob(nand, off, &ops);
+			if (dumpoobsize == 64 && nand->oobsize == 80) {
+				memcpy((void*)(oob_addr + nand->oobsize - 31), (void*)(oob_addr + nand->oobsize - 15), 13);
+			}
+		} else {
+			ret = mtd_write_oob(nand, off, &ops);
+			if (!ret)
+				ret = nand_verify_page_oob(nand, &ops, off);
+		}
 
 		if (ret) {
 			printf("%s: error at offset %llx, ret %d\n",
@@ -461,18 +377,43 @@ static int raw_access(nand_info_t *nand, ulong addr, loff_t off, ulong count,
 			break;
 		}
 
-		addr += nand->writesize + nand->oobsize;
+		addr += nand->writesize + dumpoobsize;
 		off += nand->writesize;
 	}
 
 	return ret;
 }
 
-int do_nand(cmd_tbl_t * cmdtp, int flag, int argc, char * const argv[])
+/* Adjust a chip/partition size down for bad blocks so we don't
+ * read/write past the end of a chip/partition by accident.
+ */
+static void adjust_size_for_badblocks(loff_t *size, loff_t offset, int dev)
+{
+	/* We grab the nand info object here fresh because this is usually
+	 * called after arg_off_size() which can change the value of dev.
+	 */
+	nand_info_t *nand = &nand_info[dev];
+	loff_t maxoffset = offset + *size;
+	int badblocks = 0;
+
+	/* count badblocks in NAND from offset to offset + size */
+	for (; offset < maxoffset; offset += nand->erasesize) {
+		if (nand_block_isbad(nand, offset))
+			badblocks++;
+	}
+	/* adjust size if any bad blocks found */
+	if (badblocks) {
+		*size -= badblocks * nand->erasesize;
+		printf("size adjusted to 0x%llx (%d bad blocks)\n",
+		       (unsigned long long)*size, badblocks);
+	}
+}
+
+static int do_nand(cmd_tbl_t *cmdtp, int flag, int argc, char * const argv[])
 {
 	int i, ret = 0;
 	ulong addr;
-	loff_t off, size;
+	loff_t off, size, maxsize;
 	char *cmd, *s;
 	nand_info_t *nand;
 #ifdef CONFIG_SYS_NAND_QUIET
@@ -518,7 +459,8 @@ int do_nand(cmd_tbl_t * cmdtp, int flag, int argc, char * const argv[])
 		}
 
 		dev = (int)simple_strtoul(argv[2], NULL, 10);
-		set_dev(dev);
+		if (set_dev(dev))
+			return 1;
 
 		return 0;
 	}
@@ -550,15 +492,25 @@ int do_nand(cmd_tbl_t * cmdtp, int flag, int argc, char * const argv[])
 		return 0;
 	}
 
+#ifdef READ_ONFI_PAGE_PARA
+	if (strcmp(cmd, "onfipara") == 0) {
+		if (onfi_para.size == 0) {
+			printf("\n Non-ONFI device found.\n");
+			return 0;
+		}
+		printf("\n**************ONFI PARAMETER PAGE*************\n");
+		Read_onfi_ParameterPage_DataStructure(onfi_para.buffer, onfi_para.size);
+		printf("\n********************END***********************\n");
+		return 0;
+	}
+#endif
+
 	/*
 	 * Syntax is:
 	 *   0    1     2       3    4
 	 *   nand erase [clean] [off size]
 	 */
-	if (!strcmp(cmd, "erase") || !strncmp(cmd, "erase.", 6)
-	    || !strncmp(cmd, "scrub", 5)
-	   )
-	{
+	if (strncmp(cmd, "erase", 5) == 0 || strncmp(cmd, "scrub", 5) == 0) {
 		nand_erase_options_t opts;
 		/* "clean" at index 2 means request to write cleanmarker */
 		int clean = argc > 2 && !strcmp("clean", argv[2]);
@@ -600,7 +552,12 @@ int do_nand(cmd_tbl_t * cmdtp, int flag, int argc, char * const argv[])
 
 		printf("\nNAND %s: ", cmd);
 		/* skip first two or three arguments, look for offset and size */
-		if (arg_off_size(argc - o, argv + o, &dev, &off, &size) != 0)
+		if (mtd_arg_off_size(argc - o, argv + o, &dev, &off, &size,
+				     &maxsize, MTD_DEV_TYPE_NAND,
+				     nand_info[dev].size) != 0)
+			return 1;
+
+		if (set_dev(dev))
 			return 1;
 
 		nand = &nand_info[dev];
@@ -613,22 +570,16 @@ int do_nand(cmd_tbl_t * cmdtp, int flag, int argc, char * const argv[])
 		opts.spread = spread;
 
 		if (scrub) {
-			if (!scrub_yes)
-				puts(scrub_warn);
-
-			if (scrub_yes)
+			if (scrub_yes) {
 				opts.scrub = 1;
-			else if (getc() == 'y') {
-				puts("y");
-				if (getc() == '\r')
-					opts.scrub = 1;
-				else {
-					puts("scrub aborted\n");
-					return -1;
-				}
 			} else {
-				puts("scrub aborted\n");
-				return -1;
+				puts(scrub_warn);
+				if (confirm_yesno()) {
+					opts.scrub = 1;
+				} else {
+					puts("scrub aborted\n");
+					return 1;
+				}
 			}
 		}
 		ret = nand_erase_opts(nand, &opts);
@@ -665,15 +616,20 @@ int do_nand(cmd_tbl_t * cmdtp, int flag, int argc, char * const argv[])
 		read = strncmp(cmd, "read", 4) == 0; /* 1 = read, 0 = write */
 		printf("\nNAND %s: ", read ? "read" : "write");
 
-		nand = &nand_info[dev];
-
 		s = strchr(cmd, '.');
 
 		if (s && !strcmp(s, ".raw")) {
 			raw = 1;
 
-			if (arg_off(argv[3], &dev, &off, &size))
+			if (mtd_arg_off(argv[3], &dev, &off, &size, &maxsize,
+					MTD_DEV_TYPE_NAND,
+					nand_info[dev].size))
 				return 1;
+
+			if (set_dev(dev))
+				return 1;
+
+			nand = &nand_info[dev];
 
 			if (argc > 4 && !str2long(argv[4], &pagecount)) {
 				printf("'%s' is not a number\n", argv[4]);
@@ -687,53 +643,56 @@ int do_nand(cmd_tbl_t * cmdtp, int flag, int argc, char * const argv[])
 
 			rwsize = pagecount * (nand->writesize + nand->oobsize);
 		} else {
-			if (arg_off_size(argc - 3, argv + 3, &dev,
-						&off, &size) != 0)
+			if (mtd_arg_off_size(argc - 3, argv + 3, &dev, &off,
+					     &size, &maxsize,
+					     MTD_DEV_TYPE_NAND,
+					     nand_info[dev].size) != 0)
 				return 1;
 
+			if (set_dev(dev))
+				return 1;
+
+			/* size is unspecified */
+			if (argc < 5)
+				adjust_size_for_badblocks(&size, off, dev);
 			rwsize = size;
 		}
+
+		nand = &nand_info[dev];
 
 		if (!s || !strcmp(s, ".jffs2") ||
 		    !strcmp(s, ".e") || !strcmp(s, ".i")) {
 			if (read)
 				ret = nand_read_skip_bad(nand, off, &rwsize,
+							 NULL, maxsize,
 							 (u_char *)addr);
 			else
 				ret = nand_write_skip_bad(nand, off, &rwsize,
-							  (u_char *)addr, 0);
+							  NULL, maxsize,
+							  (u_char *)addr,
+							  WITH_WR_VERIFY);
 #ifdef CONFIG_CMD_NAND_TRIMFFS
 		} else if (!strcmp(s, ".trimffs")) {
 			if (read) {
 				printf("Unknown nand command suffix '%s'\n", s);
 				return 1;
 			}
-			ret = nand_write_skip_bad(nand, off, &rwsize,
-						(u_char *)addr,
-						WITH_DROP_FFS);
-#endif
-#ifdef CONFIG_CMD_NAND_YAFFS
-		} else if (!strcmp(s, ".yaffs")) {
-			if (read) {
-				printf("Unknown nand command suffix '%s'.\n", s);
-				return 1;
-			}
-			ret = nand_write_skip_bad(nand, off, &rwsize,
-						(u_char *)addr,
-						WITH_YAFFS_OOB);
+			ret = nand_write_skip_bad(nand, off, &rwsize, NULL,
+						maxsize, (u_char *)addr,
+						WITH_DROP_FFS | WITH_WR_VERIFY);
 #endif
 		} else if (!strcmp(s, ".oob")) {
 			/* out-of-band data */
 			mtd_oob_ops_t ops = {
 				.oobbuf = (u8 *)addr,
 				.ooblen = rwsize,
-				.mode = MTD_OOB_RAW
+				.mode = MTD_OPS_RAW
 			};
 
 			if (read)
-				ret = nand->read_oob(nand, off, &ops);
+				ret = mtd_read_oob(nand, off, &ops);
 			else
-				ret = nand->write_oob(nand, off, &ops);
+				ret = mtd_write_oob(nand, off, &ops);
 		} else if (raw) {
 			ret = raw_access(nand, addr, off, pagecount, read);
 		} else {
@@ -747,86 +706,50 @@ int do_nand(cmd_tbl_t * cmdtp, int flag, int argc, char * const argv[])
 		return ret == 0 ? 0 : 1;
 	}
 
-#if defined(DEBUG_BAD_BLOCK)
-	if (!strncmp(cmd, "markbad", 7)) {
-		uint32_t erasesize_mask = nand->erasesize - 1;
-		ulong off;
-		u_char buf[4], buf1[4];
+#ifdef CONFIG_CMD_NAND_TORTURE
+	if (strcmp(cmd, "torture") == 0) {
+		if (argc < 3)
+			goto usage;
 
+		if (!str2off(argv[2], &off)) {
+			puts("Offset is not a valid number\n");
+			return 1;
+		}
+
+		printf("\nNAND torture: device %d offset 0x%llx size 0x%x\n",
+			dev, off, nand->erasesize);
+		ret = nand_torture(nand, off);
+		printf(" %s\n", ret ? "Failed" : "Passed");
+
+		return ret == 0 ? 0 : 1;
+	}
+#endif
+
+	if (strcmp(cmd, "markbad") == 0) {
 		argc -= 2;
 		argv += 2;
+
 		if (argc <= 0)
 			goto usage;
 
-		if (!nand->block_markbad) {
-			printf("mtd->block_markbad is not defined!\n");
-			return 0;
-		}
-		for (; argc > 0; --argc, ++argv) {
-			off = (ulong)simple_strtoul(*argv, NULL, 16);
-			off &= ~erasesize_mask;	/* aligned to block address */
-			if ((ret = nand_read_raw(nand, buf, off, 0, sizeof(buf))) != 0) {
-				printf("read oob from %lx fail. (ret %d)\n", off, ret);
-				continue;
-			}
-			if ((ret = nand_read_raw(nand, buf1, off + nand->writesize, 0, sizeof(buf1))) != 0) {
-				printf("read oob from %lx fail. (ret %d)\n", off + nand->writesize, ret);
-				continue;
-			}
-			if (buf[0] != 0xFF || buf1[0] != 0xFF) {
-				printf("offset %lx is bad-block. (mark %02x,%02x, bbt state %d)\n",
-					off, buf[0], buf1[0], nand_block_isbad(nand, off));
-				continue;
-			}
+		while (argc > 0) {
+			addr = simple_strtoul(*argv, NULL, 16);
 
-			if (!(ret = nand->block_markbad(nand, off)))
-				printf("block 0x%08lx successfully marked as bad\n", off);
-			else
-				printf("block 0x%08lx NOT marked as bad! ERROR %d\n", off, ret);
+			if (mtd_block_markbad(nand, addr)) {
+				printf("block 0x%08lx NOT marked "
+					"as bad! ERROR %d\n",
+					addr, ret);
+				ret = 1;
+			} else {
+				printf("block 0x%08lx successfully "
+					"marked as bad\n",
+					addr);
+			}
+			--argc;
+			++argv;
 		}
-
-		return 0;
+		return ret;
 	}
-	if (!strncmp(cmd, "erasebad", 9)) {
-		uint32_t erasesize_mask = nand->erasesize - 1;
-		ulong off;
-		u_char buf[4], buf1[4];
-
-		argc -= 2;
-		argv += 2;
-		if (argc <= 0)
-			goto usage;
-
-		for (; argc > 0; --argc, ++argv) {
-			off = simple_strtoul(*argv, NULL, 16);
-			off &= ~erasesize_mask;	/* aligned to block address */
-			if ((ret = nand_read_raw(nand, buf, off, 0, sizeof(buf))) != 0) {
-				printf("read oob from %lx fail. (ret %d)\n", off, ret);
-				continue;
-			}
-			if ((ret = nand_read_raw(nand, buf1, off + nand->writesize, 0, sizeof(buf1))) != 0) {
-				printf("read oob from %lx fail. (ret %d)\n", off + nand->writesize, ret);
-				return 0;
-			}
-			if (buf[0] == 0xFF && buf1[0] == 0xFF) {
-				printf("offset %lx is not bad-block\n", off);
-				continue;
-			} else if ((buf[0] != SW_BAD_BLOCK_INDICATION && buf[0] != 0xFF) ||
-				   (buf1[0] != SW_BAD_BLOCK_INDICATION && buf1[0] != 0xFF))
-			{
-				printf("skip unknown bad-block indication byte. (mark %02x,%02x)\n", buf[0], buf1[0]);
-				continue;
-			}
-			if (!(ret = nand_erase_scrub(nand, off, nand->erasesize))) {
-				printf("block 0x%08lx successfully erased as good\n", off);
-				nand->ecc_stats.badblocks--;
-			} else
-				printf("block 0x%08lx NOT erased as good! ERROR %d\n", off, ret);
-		}
-
-		return 0;
-	}
-#endif	/* DEBUG_BAD_BLOCK */
 
 #if defined(DEBUG_ECC_CORRECTION)
 	if (!strncmp(cmd, "flipbits", 8)) {
@@ -854,8 +777,8 @@ int do_nand(cmd_tbl_t * cmdtp, int flag, int argc, char * const argv[])
 
 		if (argc < 4)
 			return 1;
-		if (!nand->erase || !nand->write_oob) {
-			printf("Invalid nand->erase %p or nand->write_oob %p\n", nand->erase, nand->write_oob);
+		if (!nand->_erase || !nand->_write_oob) {
+			printf("Invalid nand->_erase %p or nand->_write_oob %p\n", nand->_erase, nand->_write_oob);
 			return 1;
 		}
 
@@ -929,7 +852,7 @@ int do_nand(cmd_tbl_t * cmdtp, int flag, int argc, char * const argv[])
 		ei.mtd = nand;
 		ei.addr = block << erasesize_shift;
 		ei.len = nand->erasesize;
-		if ((ret = nand->erase(nand, &ei)) != 0) {
+		if ((ret = nand->_erase(nand, &ei)) != 0) {
 			printf("Erase addr %x len %x fail. (ret %d)\n",
 				(unsigned int) ei.addr, (unsigned int)ei.len, ret);
 			return 1;
@@ -951,8 +874,8 @@ int do_nand(cmd_tbl_t * cmdtp, int flag, int argc, char * const argv[])
 			ops.len = nand->writesize;
 			ops.oobbuf = p + nand->writesize;
 			ops.ooblen = nand->oobsize;
-			ops.mode =  MTD_OOB_RAW;
-			if ((ret = nand->write_oob(nand, (start_page + i) << writesize_shift, &ops)) != 0)
+			ops.mode =  MTD_OPS_RAW;
+			if ((ret = nand->_write_oob(nand, (start_page + i) << writesize_shift, &ops)) != 0)
 				printf("write page 0x%x fail. (ret %d)\n", start_page + i, ret);
 
 			p += nand->writesize + nand->oobsize;
@@ -984,11 +907,23 @@ int do_nand(cmd_tbl_t * cmdtp, int flag, int argc, char * const argv[])
 		return 0;
 	}
 
-	if (strcmp(cmd, "unlock") == 0) {
-		if (arg_off_size(argc - 2, argv + 2, &dev, &off, &size) < 0)
+	if (strncmp(cmd, "unlock", 5) == 0) {
+		int allexcept = 0;
+
+		s = strchr(cmd, '.');
+
+		if (s && !strcmp(s, ".allexcept"))
+			allexcept = 1;
+
+		if (mtd_arg_off_size(argc - 2, argv + 2, &dev, &off, &size,
+				     &maxsize, MTD_DEV_TYPE_NAND,
+				     nand_info[dev].size) < 0)
 			return 1;
 
-		if (!nand_unlock(&nand_info[dev], off, size)) {
+		if (set_dev(dev))
+			return 1;
+
+		if (!nand_unlock(&nand_info[dev], off, size, allexcept)) {
 			puts("NAND flash successfully unlocked\n");
 		} else {
 			puts("Error unlocking NAND flash, "
@@ -1003,9 +938,8 @@ usage:
 	return CMD_RET_USAGE;
 }
 
-U_BOOT_CMD(
-	nand, CONFIG_SYS_MAXARGS, 1, do_nand,
-	"NAND sub-system",
+#ifdef CONFIG_SYS_LONGHELP
+static char nand_help_text[] =
 	"info - show available NAND devices\n"
 	"nand device [dev] - show or set current device\n"
 	"nand read - addr off|partition size\n"
@@ -1021,11 +955,6 @@ U_BOOT_CMD(
 	"    'addr', skipping bad blocks and dropping any pages at the end\n"
 	"    of eraseblocks that contain only 0xFF\n"
 #endif
-#ifdef CONFIG_CMD_NAND_YAFFS
-	"nand write.yaffs - addr off|partition size\n"
-	"    write 'size' bytes starting at offset 'off' with yaffs format\n"
-	"    from memory address 'addr', skipping bad blocks.\n"
-#endif
 	"nand erase[.spread] [clean] off size - erase 'size' bytes "
 	"from offset 'off'\n"
 	"    With '.spread', erase enough for given file size, otherwise,\n"
@@ -1033,13 +962,16 @@ U_BOOT_CMD(
 	"nand erase.part [clean] partition - erase entire mtd partition'\n"
 	"nand erase.chip [clean] - erase entire chip'\n"
 	"nand bad - show bad blocks\n"
+#ifdef READ_ONFI_PAGE_PARA
+	"nand onfipara - Read entire onfi parameter page data structure\n"
+#endif
 	"nand dump[.oob] off - dump page\n"
+#ifdef CONFIG_CMD_NAND_TORTURE
+	"nand torture off - torture block at offset\n"
+#endif
 	"nand scrub [-y] off size | scrub.part partition | scrub.chip\n"
 	"    really clean NAND erasing bad blocks (UNSAFE)\n"
-#if defined(DEBUG_BAD_BLOCK)
 	"nand markbad off [...] - mark bad block(s) at offset (UNSAFE)\n"
-	"nand erasebad off [...] - erase bad block at offset (UNSAFE)\n"
-#endif
 #if defined(DEBUG_ECC_CORRECTION)
 	"nand flipbits <page_number> \n"
 	"    byte_addr:bit_addr[,bit_addr][,bit_addr...]\n"
@@ -1051,7 +983,7 @@ U_BOOT_CMD(
 	"\n"
 	"nand lock [tight] [status]\n"
 	"    bring nand to lock state or display locked pages\n"
-	"nand unlock [offset] [size] - unlock section"
+	"nand unlock[.allexcept] [offset] [size] - unlock section"
 #endif
 #ifdef CONFIG_ENV_OFFSET_OOB
 	"\n"
@@ -1060,6 +992,12 @@ U_BOOT_CMD(
 	"nand env.oob set off|partition - set enviromnent offset\n"
 	"nand env.oob get - get environment offset"
 #endif
+	"";
+#endif
+
+U_BOOT_CMD(
+	nand, CONFIG_SYS_MAXARGS, 1, do_nand,
+	"NAND sub-system", nand_help_text
 );
 
 static int nand_load_image(cmd_tbl_t *cmdtp, nand_info_t *nand,
@@ -1068,7 +1006,9 @@ static int nand_load_image(cmd_tbl_t *cmdtp, nand_info_t *nand,
 	int r;
 	char *s;
 	size_t cnt;
+#if defined(CONFIG_IMAGE_FORMAT_LEGACY)
 	image_header_t *hdr;
+#endif
 #if defined(CONFIG_FIT)
 	const void *fit_hdr = NULL;
 #endif
@@ -1084,7 +1024,8 @@ static int nand_load_image(cmd_tbl_t *cmdtp, nand_info_t *nand,
 	printf("\nLoading from %s, offset 0x%lx\n", nand->name, offset);
 
 	cnt = nand->writesize;
-	r = nand_read_skip_bad(nand, offset, &cnt, (u_char *) addr);
+	r = nand_read_skip_bad(nand, offset, &cnt, NULL, nand->size,
+			(u_char *)addr);
 	if (r) {
 		puts("** Read error\n");
 		bootstage_error(BOOTSTAGE_ID_NAND_HDR_READ);
@@ -1093,6 +1034,7 @@ static int nand_load_image(cmd_tbl_t *cmdtp, nand_info_t *nand,
 	bootstage_mark(BOOTSTAGE_ID_NAND_HDR_READ);
 
 	switch (genimg_get_format ((void *)addr)) {
+#if defined(CONFIG_IMAGE_FORMAT_LEGACY)
 	case IMAGE_FORMAT_LEGACY:
 		hdr = (image_header_t *)addr;
 
@@ -1101,6 +1043,7 @@ static int nand_load_image(cmd_tbl_t *cmdtp, nand_info_t *nand,
 
 		cnt = image_get_image_size (hdr);
 		break;
+#endif
 #if defined(CONFIG_FIT)
 	case IMAGE_FORMAT_FIT:
 		fit_hdr = (const void *)addr;
@@ -1116,7 +1059,8 @@ static int nand_load_image(cmd_tbl_t *cmdtp, nand_info_t *nand,
 	}
 	bootstage_mark(BOOTSTAGE_ID_NAND_TYPE);
 
-	r = nand_read_skip_bad(nand, offset, &cnt, (u_char *) addr);
+	r = nand_read_skip_bad(nand, offset, &cnt, NULL, nand->size,
+			(u_char *)addr);
 	if (r) {
 		puts("** Read error\n");
 		bootstage_error(BOOTSTAGE_ID_NAND_READ);
@@ -1126,14 +1070,14 @@ static int nand_load_image(cmd_tbl_t *cmdtp, nand_info_t *nand,
 
 #if defined(CONFIG_FIT)
 	/* This cannot be done earlier, we need complete FIT image in RAM first */
-	if (genimg_get_format ((void *)addr) == IMAGE_FORMAT_FIT) {
-		if (!fit_check_format (fit_hdr)) {
+	if (fit_hdr && genimg_get_format((void *)addr) == IMAGE_FORMAT_FIT) {
+		if (!fit_check_format(fit_hdr)) {
 			bootstage_error(BOOTSTAGE_ID_NAND_FIT_READ);
-			puts ("** Bad FIT image format\n");
+			puts("** Bad FIT image format\n");
 			return 1;
 		}
 		bootstage_mark(BOOTSTAGE_ID_NAND_FIT_READ_OK);
-		fit_print_contents (fit_hdr);
+		fit_print_contents(fit_hdr);
 	}
 #endif
 
@@ -1144,7 +1088,8 @@ static int nand_load_image(cmd_tbl_t *cmdtp, nand_info_t *nand,
 	return bootm_maybe_autostart(cmdtp, cmd);
 }
 
-int do_nandboot(cmd_tbl_t * cmdtp, int flag, int argc, char * const argv[])
+static int do_nandboot(cmd_tbl_t *cmdtp, int flag, int argc,
+		       char * const argv[])
 {
 	char *boot_device = NULL;
 	int idx;

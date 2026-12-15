@@ -7,7 +7,10 @@
 #ifndef _FLASH_WRAPPER_H_
 #define _FLASH_WRAPPER_H_
 
-#if defined(ASUS_PRODUCT)
+#if defined(CONFIG_ASUS_PRODUCT)
+#if !defined(CONFIG_DUAL_TRX)
+#define ROOT_MTD_DEV	"root=/dev/mtdblock4"
+#endif
 extern unsigned long cfg_kern2_addr;
 
 extern void ranand_set_sbb_max_addr(loff_t addr);
@@ -39,7 +42,7 @@ extern int ra_flash_erase(ulong addr, ulong len);
 /* Below function use relative address, respect to start address of factory area. */
 extern int ra_factory_read(uchar *buf, ulong off, ulong len);
 extern int ra_factory_erase_write(uchar *buf, ulong off, ulong len, int prot);
-#else	/* !ASUS_PRODUCT */
+#else	/* !CONFIG_ASUS_PRODUCT */
 static inline void ranand_set_sbb_max_addr(unsigned long addr) { }
 static inline int ra_flash_init_layout(void) { return 0; }
 static inline unsigned long ra_flash_offset(unsigned long addr) { return addr; }
@@ -51,5 +54,5 @@ static inline int ra_flash_erase_write(uchar * buf, ulong addr, ulong len, int p
 static inline int ra_flash_erase(ulong addr, ulong len) { return 0; }
 static inline int ra_factory_read(uchar *buf, ulong off, ulong len) { return 0; }
 static inline int ra_factory_erase_write(uchar *buf, ulong off, ulong len, int prot) { return 0; }
-#endif	/* ASUS_PRODUCT */
+#endif	/* CONFIG_ASUS_PRODUCT */
 #endif	/* _FLASH_WRAPPER_H_ */

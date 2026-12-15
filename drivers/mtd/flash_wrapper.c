@@ -7,10 +7,13 @@
 #include <command.h>
 #include <asm/errno.h>
 #include <malloc.h>
+#include <netdev.h>
 
-#define QC98XX_EEPROM1_OFFSET		0x1000
-#define QC98XX_EEPROM2_OFFSET		0x5000
-#define QC98XX_EEPROM_SIZE_LARGEST	12064
+#define QC98XX_EEPROM1_OFFSET		0x1000	/* QCA98xx 2G/5G EEPROM; QCN50x4 2G+5G EEPROM */
+#if !defined(CONFIG_ARCH_IPQ807x)
+#define QC98XX_EEPROM2_OFFSET		0x1000
+#endif
+#define QC98XX_EEPROM_SIZE_LARGEST	131072
 
 #include <flash_wrapper.h>
 #if defined(CONFIG_ALTERNATE_FLASH_SIZE)
@@ -24,6 +27,10 @@
 
 unsigned long cfg_kern2_addr = CFG_KERN2_ADDR;
 
+/* drivers/net/ipq807x/ipq807x_edma.c */
+extern int aqr_phy_chip(void);
+extern void detect_aqr_phy(void);
+
 /* common/cmd_mtdparts.c */
 extern int do_mtdparts(cmd_tbl_t *cmdtp, int flag, int argc, char * argv[]);
 
@@ -34,12 +41,12 @@ extern int nand_curr_device;
 int choose_active_eeprom_set(void);
 
 /* To compatible with MTK's WiFi driver, put factory header to
- * last NAND Flash page of every LEB in Factory/Factory2 volume.
+ * last NAND Flash page of every copy in Factory/Factory2 volume.
  */
-#define EEPROM_SET_HEADER_OFFSET	(LEB_SIZE - 2*1024)
+#define EEPROM_SET_HEADER_OFFSET	(CFG_UBI_FACTORY_SIZE - 2*1024)
 #define MAX_EEPROM_SET_LENGTH		EEPROM_SET_HEADER_OFFSET
 /* two eeprom set per factory volume. two factory volume. */
-#define NR_EEPROM_SETS		((CFG_UBI_FACTORY_SIZE + CFG_UBI_FACTORY2_SIZE) / LEB_SIZE)
+#define NR_EEPROM_SETS		((CFG_UBI_FACTORY_SIZE + CFG_UBI_FACTORY2_SIZE) / CFG_UBI_FACTORY_SIZE)
 
 #ifdef crc32
 #undef crc32
@@ -60,23 +67,30 @@ static int remove_software_marked_bad_block(void);
 extern int do_spi_flash(cmd_tbl_t *cmdtp, int flag, int argc, char * const argv[]);
 #endif
 
-static int update_qca99xx_eeprom_csum(void *ptr)
+static int upadte_wifi_eeprom_csum(void *ptr)
 {
 	int i;
 	uint16_t *p = ptr, orig_csum, sum = 0;
+#if defined(CONFIG_ARCH_IPQ807x)
+	const int csum_offset = 5;
+#elif defined(CONFIG_ARCH_IPQ806x)
+	const int csum_offset = 1;
+#else
+#error Define checksum offset!
+#endif
 
 	if (!ptr)
 		return -1;
 
-	orig_csum = *(p + 1);
-	*(p + 1) = 0;
+	orig_csum = *(p + csum_offset);
+	*(p + csum_offset) = 0;
 	for (i = 0; i < (QC98XX_EEPROM_SIZE_LARGEST / 2); ++i, ++p)
 		sum ^= __le16_to_cpu(*p);
 
 	p = ptr;
-	*(p + 1) = __cpu_to_le16(sum ^ 0xFFFF);
+	*(p + csum_offset) = __cpu_to_le16(sum ^ 0xFFFF);
 
-	printf("csum %04x -> %04x\n", orig_csum, *(p + 1));
+	printf("csum %04x -> %04x\n", orig_csum, *(p + csum_offset));
 	return 0;
 }
 
@@ -99,9 +113,9 @@ static int in_range(ulong o1, ulong l1, ulong o2, ulong l2)
 #if defined(CONFIG_UBI_SUPPORT)
 /* The factory_offset is used to shift address to actived copy in factory data.
  * In most cases, it should point to first copy of Factory volume.
- * If 2-nd copy of Factory volume is choosed, add LEB_SIZE to it.
- * If 1-st copy of Factory2 volume is choosed, add 2 * LEB_SIZE to it.
- * If 2-nd copy of Factory2 volume is choosed, add 3 * LEB_SIZE to it.
+ * If 2-nd copy of Factory volume is choosed, add CFG_UBI_FACTORY_SIZE to it.
+ * If 1-st copy of Factory2 volume is choosed, add 2 * CFG_UBI_FACTORY_SIZE to it.
+ * If 2-nd copy of Factory2 volume is choosed, add 3 * CFG_UBI_FACTORY_SIZE to it.
  */
 static unsigned long factory_offset = 0;
 static unsigned char *eeprom_set = NULL;
@@ -116,7 +130,9 @@ const static struct ubi_vol_s {
 	{ "Factory",	CFG_UBI_FACTORY_SIZE,	1 },
 	{ "Factory2",	CFG_UBI_FACTORY2_SIZE,	1 },
 	{ "linux",	CFG_UBI_FIRMWARE_SIZE,	1 },
+#if defined(CONFIG_DUAL_TRX)
 	{ "linux2",	CFG_UBI_FIRMWARE2_SIZE,	1 },
+#endif
 	/* last volume size would be auto-resize according to free space */
 	{ "jffs2",	CFG_UBI_APP_SIZE,	1 },
 	{ "", 0, 0 },
@@ -126,7 +142,9 @@ const static struct ubi_vol_s {
 	{ "Factory",	CFG_UBI_FACTORY_SIZE,		1 },
 	{ "Factory2",	CFG_UBI_FACTORY2_SIZE,		1 },
 	{ "linux",	CFG_UBI_ALT_FIRMWARE_SIZE,	1 },
+#if defined(CONFIG_DUAL_TRX)
 	{ "linux2",	CFG_UBI_ALT_FIRMWARE2_SIZE,	1 },
+#endif
 	/* last volume size would be auto-resize according to free space */
 	{ "jffs2",	CFG_UBI_ALT_APP_SIZE,		1 },
 	{ "", 0, 0 },
@@ -235,6 +253,70 @@ char *get_ubi_volume_param(unsigned long addr, unsigned long *offset, unsigned i
 	return found;
 }
 
+#if defined(GTAXY16000) || defined(RTAX89U)
+/* Resize linux volume.
+ * @ubi:	pointer to struct ubi_device
+ * @return:
+ *	0:	success
+ *    < 0:	error
+ */
+int resize_linux_volume(struct ubi_device *ubi, struct ubi_volume *linux_vol, const struct ubi_vol_s *linux_def)
+{
+	int rcode;
+	unsigned int old_size = 0;
+	char **p, vol_name[sizeof("linux2XXXXXX")];
+	char *vol_tbl[] = { "linux", "linux2", "jffs2", NULL };
+	char load_addr_str[sizeof("00000000XXX")], size_str[sizeof("00000000XXX")];
+	char *ubi_read_vol[] = { "ubi", "readvol", load_addr_str, vol_name, size_str };
+	char *ubi_remove_vol[] = { "ubi", "remove", vol_name };
+	char *ubi_create_vol[] = { "ubi", "createvol", vol_name, size_str, "dynamic" };
+	char *ubi_write_vol[] = { "ubi", "writevol", load_addr_str, vol_name, size_str };
+
+	if (!ubi || !linux_vol || !linux_def)
+		return -1;
+
+	/* Backup original linux volume. */
+	old_size = linux_vol->reserved_pebs * linux_vol->usable_leb_size;
+	snprintf(load_addr_str, sizeof(load_addr_str), "%x", CONFIG_SYS_LOAD_ADDR);
+	snprintf(size_str, sizeof(size_str), "%x", old_size);
+	strlcpy(vol_name, linux_def->name, sizeof(vol_name));
+	rcode = do_ubi(NULL, 0, ARRAY_SIZE(ubi_read_vol), ubi_read_vol);
+	if (rcode < 0) {
+		printf("%s: Can't read %s volume. rcode 0x%x\n", __func__, linux_def->name, rcode);
+		return -2;
+	}
+
+	/* Remove linux, linux2, and jffs2 volume. */
+	for (p = vol_tbl; *p != NULL; ++p) {
+		strlcpy(vol_name, *p, sizeof(vol_name));
+		rcode = do_ubi(NULL, 0, ARRAY_SIZE(ubi_remove_vol), ubi_remove_vol);
+		if (rcode < 0) {
+			printf("%s: Can't remove %s volume. rcode 0x%x\n", __func__, *p, rcode);
+		}
+	}
+
+	/* Create new linux volume. */
+	strlcpy(vol_name, linux_def->name, sizeof(vol_name));
+	snprintf(size_str, sizeof(size_str), "%x", linux_def->size);
+	rcode = do_ubi(NULL, 0, ARRAY_SIZE(ubi_create_vol), ubi_create_vol);
+	if (rcode < 0) {
+		printf("%s: Can't create new %s volume. rcode 0x%x\n", __func__, linux_def->name, rcode);
+		return -4;
+	}
+
+	/* Restore linux volume. */
+	snprintf(size_str, sizeof(size_str), "%x", old_size);
+	rcode = do_ubi(NULL, 0, ARRAY_SIZE(ubi_write_vol), ubi_write_vol);
+	if (rcode < 0) {
+		printf("%s: Can't restore new %s volume. rcode 0x%x\n", __func__, linux_def->name, rcode);
+		return -5;
+	}
+
+	printf("Resize %s volume success.\n", linux_def->name);
+	return 0;
+}
+#endif
+
 /* Initialize UBI volumes
  * @return:
  * 	0:	success
@@ -294,8 +376,14 @@ int init_ubi_volumes(struct ubi_device *ubi)
 			}
 
 			size = v->reserved_pebs * v->usable_leb_size;
-			if (size < p->size && q->size)
+			if (size < p->size && q->size) {
 				printf("UBI volume [%s] size %x smaller than %x!\n", p->name, size, p->size);
+#if defined(GTAXY16000) || defined(RTAX89U)
+				if (!strcmp(p->name, "linux") && v->reserved_pebs == 529) {
+					resize_linux_volume(ubi, v, p);
+				}
+#endif
+			}
 			continue;
 		}
 
@@ -339,8 +427,7 @@ int ranand_block_isbad(loff_t offs)
 {
 	struct mtd_info *mtd = &nand_info[nand_curr_device];
 
-	return mtd->block_isbad(mtd, offs);
-
+	return mtd->_block_isbad(mtd, offs);
 }
 
 /** Erase blocks.
@@ -363,7 +450,7 @@ int ranand_erase(unsigned int offs, int len)
 	instr.mtd = mtd;
 	instr.addr = offs;
 	instr.len = len;
-	r = mtd->erase(mtd, &instr);
+	r = mtd->_erase(mtd, &instr);
 
 	return r;
 }
@@ -388,7 +475,7 @@ int ranand_write(unsigned char *buf, unsigned int to, int datalen)
 	if (!mtd)
 		return -ENODEV;
 
-	r = mtd->write(mtd, to, datalen, &retlen, buf);
+	r = mtd->_write(mtd, to, datalen, &retlen, buf);
 	if (r < 0)
 		return r;
 
@@ -412,7 +499,7 @@ int ranand_read(unsigned char *buf, unsigned int from, int datalen)
 	if (!mtd)
 		return -ENODEV;
 
-	r = mtd->read(mtd, from, datalen, &retlen, buf);
+	r = mtd->_read(mtd, from, datalen, &retlen, buf);
 	if (r < 0)
 		return r;
 
@@ -457,7 +544,6 @@ int ranand_check_and_fix_bootloader(void)
 		return -ENOMEM;
 	}
 
-	run_command("ipq_nand sbl", 0);
 	puts("Check bootloader area ... \n");
 	for (o = 0; o < CONFIG_MAX_BL_BINARY_SIZE; o += mtd->erasesize) {
 		if (ranand_block_isbad(o))
@@ -481,7 +567,6 @@ int ranand_check_and_fix_bootloader(void)
 		printf("%s\n", (r == mtd->erasesize)? "OK" : "FAIL");
 	}
 
-	run_command("ipq_nand linux", 0);
 	if (p != &buf[0])
 		free(p);
 
@@ -499,14 +584,18 @@ int ranand_check_and_fix_bootloader(void)
 int ra_flash_init_layout(void)
 {
 #if defined(CONFIG_UBI_SUPPORT)
-	int r;
+	int r, i, delta = 0;
+	ulong mac_offset = RAMAC0_OFFSET;
+	unsigned char mac[6], *m;
+	char mac_str[sizeof("00:11:22:33:44:55XXX")];
+	char ename[sizeof("ethXaddrXXXXXX")];
 	struct ubi_device *ubi;
 	char *ubi_part[] = { "ubi", "part", "UBI_DEV" };
 	char *ubi_info_layout[] = { "ubi", "info", "wlayout" };
 
-	eeprom_set = malloc(LEB_SIZE);
+	eeprom_set = malloc(CFG_UBI_FACTORY_SIZE);
 	if (!eeprom_set)
-		printf("Allocate %d bytes memory for eeprom_set fail!\n", LEB_SIZE);
+		printf("Allocate %d bytes memory for eeprom_set fail!\n", CFG_UBI_FACTORY_SIZE);
 
 	setenv("mtdids", MTDIDS);
 	setenv("mtdparts", MTDPARTS);
@@ -526,7 +615,31 @@ int ra_flash_init_layout(void)
 	if (r)
 		return -ENOENT;
 
-	choose_active_eeprom_set();
+	r = choose_active_eeprom_set();
+#if defined(CONFIG_DUAL_BAND)
+	mac_offset = RAMAC1_OFFSET;
+	delta = 1;
+#endif
+	/* Fix ethaddr, ethXaddr in U-Boot environment if we have good Factory volume. */
+	if (r == 0 &&!ra_factory_read(mac, mac_offset, 6)) {
+		m = &mac[0];
+		*(m + 5) += delta;	/* LAN MAC = 5G MAC + 1 */
+		snprintf(mac_str, sizeof(mac_str), "%02X:%02X:%02X:%02X:%02X:%02X",
+			*m, *(m + 1), *(m + 2), *(m + 3), *(m + 4), *(m + 5));
+		for (i = 0; i < 6; ++i) {
+			if (i)
+				snprintf(ename, sizeof(ename), "eth%daddr", i);
+			else
+				snprintf(ename, sizeof(ename), "%s", "ethaddr");
+			if (!getenv(ename))
+				continue;
+			setenv(ename, mac_str);
+		}
+	}
+#if defined(GTAXY16000) || defined(RTAX89U)
+	if (aqr_phy_chip() == AQR_PHY_113C)
+		detect_aqr_phy();
+#endif
 #else
 	int r;
 	char *sf_probe[] = { "sf", "probe" };
@@ -785,7 +898,7 @@ int ra_flash_erase(ulong addr, ulong len)
 #if defined(CONFIG_UBI_SUPPORT)
 /* Check EEPROM set checksum in RAM.
  * @buf:	pointer to one copy of EEPROM set.
- * 		length of the EEPROM set must greater than or equal to LEB_SIZE
+ * 		length of the EEPROM set must greater than or equal to CFG_UBI_FACTORY_SIZE
  * @return:
  *     >=0:	OK, write times of the EEPROM set
  * 	-1:	Invalid parameter.
@@ -834,12 +947,12 @@ int choose_active_eeprom_set(void)
 {
 	int i, r, w, active_set = -1, ret = 0;
 	unsigned int o, max_w = 0;
-	unsigned char buf[LEB_SIZE];
+	unsigned char buf[CFG_UBI_FACTORY_SIZE];
 
-	for (i = 0, o = 0; i < NR_EEPROM_SETS; ++i, o += LEB_SIZE) {
-		r = ra_flash_read(buf, CFG_FACTORY_ADDR + o, LEB_SIZE);
+	for (i = 0, o = 0; i < NR_EEPROM_SETS; ++i, o += CFG_UBI_FACTORY_SIZE) {
+		r = ra_flash_read(buf, CFG_FACTORY_ADDR + o, CFG_UBI_FACTORY_SIZE);
 		if (r) {
-			printf("Read data fail at 0x%x\n", i * LEB_SIZE);
+			printf("Read data fail at 0x%x\n", i * CFG_UBI_FACTORY_SIZE);
 			continue;
 		}
 		w = check_eeprom_set_checksum(buf);
@@ -871,8 +984,8 @@ int choose_active_eeprom_set(void)
 		all_sets_damaged = 1;
 	}
 
-	factory_offset = active_set * LEB_SIZE;
-	r = ra_flash_read(eeprom_set, CFG_FACTORY_ADDR + factory_offset, LEB_SIZE);
+	factory_offset = active_set * CFG_UBI_FACTORY_SIZE;
+	r = ra_flash_read(eeprom_set, CFG_FACTORY_ADDR + factory_offset, CFG_UBI_FACTORY_SIZE);
 	printf("Select EEPROM set %d at offset 0x%lx.\n", active_set, factory_offset);
 
 	return ret;
@@ -893,7 +1006,7 @@ static int __reload_eeprom_set(void)
 			w, all_sets_damaged);
 		if (!all_sets_damaged) {
 			printf("Read from Flash offset 0x%lx!\n", factory_offset);
-			r = ra_flash_read(eeprom_set, CFG_FACTORY_ADDR + factory_offset, LEB_SIZE);
+			r = ra_flash_read(eeprom_set, CFG_FACTORY_ADDR + factory_offset, CFG_UBI_FACTORY_SIZE);
 			if (r) {
 				printf("Read EEPROM set from Flash 0x%lx fail! (r = %d)\n", factory_offset, r);
 				return -2;
@@ -954,9 +1067,9 @@ static int update_eeprom_sets(void)
 	unsigned int o;
 	unsigned char buf[CFG_UBI_FACTORY_SIZE];
 
-	for (o = 0; o < CFG_UBI_FACTORY_SIZE; o += LEB_SIZE)
-		memcpy(buf + o, eeprom_set, LEB_SIZE);
-	for (o = 0; o < (NR_EEPROM_SETS * LEB_SIZE); o += CFG_UBI_FACTORY_SIZE) {
+	for (o = 0; o < CFG_UBI_FACTORY_SIZE; o += CFG_UBI_FACTORY_SIZE)
+		memcpy(buf + o, eeprom_set, CFG_UBI_FACTORY_SIZE);
+	for (o = 0; o < (NR_EEPROM_SETS * CFG_UBI_FACTORY_SIZE); o += CFG_UBI_FACTORY_SIZE) {
 		r = ra_flash_erase_write(buf, CFG_FACTORY_ADDR + o, CFG_UBI_FACTORY_SIZE, 0);
 		if (r) {
 			printf("Write EEPROM set to 0x%x fail. (r = %d)\n", CFG_FACTORY_ADDR + o, r);
@@ -989,19 +1102,19 @@ static int remove_software_marked_bad_block(void)
 	printf("Scanning software marked bad-block ...\n");
 	for (off = 0; off < nand->size; off += nand->erasesize) {
 		memset(&ops, 0, sizeof(ops));
-		ops.mode = MTD_OOB_RAW;
+		ops.mode = MTD_OPS_RAW;
 		ops.ooblen = sizeof(buf);
 		ops.oobbuf = (uint8_t*) &buf[0];
-		if ((ret = nand->read_oob(nand, off, &ops)) != 0) {
+		if ((ret = nand->_read_oob(nand, off, &ops)) != 0) {
 			printf("read oob from %lx fail. (ret %d)\n", off, ret);
 			fail++;
 			continue;
 		}
 		memset(&ops, 0, sizeof(ops));
-		ops.mode = MTD_OOB_RAW;
+		ops.mode = MTD_OPS_RAW;
 		ops.ooblen = sizeof(buf1);
 		ops.oobbuf = (uint8_t*) &buf1[0];
-		if ((ret = nand->read_oob(nand, off + nand->writesize, &ops)) != 0) {
+		if ((ret = nand->_read_oob(nand, off + nand->writesize, &ops)) != 0) {
 			printf("read oob from %lx fail. (ret %d)\n", off + nand->writesize, ret);
 			fail++;
 			continue;
@@ -1093,18 +1206,27 @@ int ra_factory_erase_write(uchar *buf, ulong off, ulong len, int prot)
 	if (__reload_eeprom_set())
 		return -1;
 
+	if (!memcmp(eeprom_set + off, buf, len))
+		return 0;
+
 	memcpy(eeprom_set + off, buf, len);
 	if (in_range(off, len, QC98XX_EEPROM1_OFFSET, QC98XX_EEPROM_SIZE_LARGEST)) {
-		update_qca99xx_eeprom_csum((void*)eeprom_set + QC98XX_EEPROM1_OFFSET);
+		upadte_wifi_eeprom_csum((void*)eeprom_set + QC98XX_EEPROM1_OFFSET);
 	}
+#if !defined(CONFIG_ARCH_IPQ807x)
 	if (in_range(off, len, QC98XX_EEPROM2_OFFSET, QC98XX_EEPROM_SIZE_LARGEST)) {
-		update_qca99xx_eeprom_csum((void*)eeprom_set + QC98XX_EEPROM2_OFFSET);
+		upadte_wifi_eeprom_csum((void*)eeprom_set + QC98XX_EEPROM2_OFFSET);
 	}
+#endif
 	update_eeprom_checksum(eeprom_set);
 	return update_eeprom_sets();
-#else
-	if (in_range(off, len, QC98XX_EEPROM1_OFFSET, QC98XX_EEPROM_SIZE_LARGEST) ||
-	    in_range(off, len, QC98XX_EEPROM2_OFFSET, QC98XX_EEPROM_SIZE_LARGEST)) {
+#else	/* !CONFIG_UBI_SUPPORT */
+	if (in_range(off, len, QC98XX_EEPROM1_OFFSET, QC98XX_EEPROM_SIZE_LARGEST)
+#if !defined(CONFIG_ARCH_IPQ807x)
+	    || in_range(off, len, QC98XX_EEPROM2_OFFSET, QC98XX_EEPROM_SIZE_LARGEST)
+#endif
+	   )
+	{
 		ret = ra_factory_read(factory_buf, 0, sizeof(factory_buf));
 		if (ret) {
 			debug("%s: read offset 0 len %d from Factory fail. (ret %d)\n",
@@ -1113,11 +1235,13 @@ int ra_factory_erase_write(uchar *buf, ulong off, ulong len, int prot)
 		}
 		memcpy(factory_buf + off, buf, len);
 		if (in_range(off, len, QC98XX_EEPROM1_OFFSET, QC98XX_EEPROM_SIZE_LARGEST)) {
-			update_qca99xx_eeprom_csum((void*)factory_buf + QC98XX_EEPROM1_OFFSET);
+			upadte_wifi_eeprom_csum((void*)factory_buf + QC98XX_EEPROM1_OFFSET);
 		}
+#if !defined(CONFIG_ARCH_IPQ807x)
 		if (in_range(off, len, QC98XX_EEPROM2_OFFSET, QC98XX_EEPROM_SIZE_LARGEST)) {
-			update_qca99xx_eeprom_csum((void*)factory_buf + QC98XX_EEPROM2_OFFSET);
+			upadte_wifi_eeprom_csum((void*)factory_buf + QC98XX_EEPROM2_OFFSET);
 		}
+#endif
 		ret = ra_flash_erase_write(factory_buf, CFG_FACTORY_ADDR, sizeof(factory_buf), prot);
 	} else {
 		off += CFG_FACTORY_ADDR;
@@ -1125,7 +1249,7 @@ int ra_factory_erase_write(uchar *buf, ulong off, ulong len, int prot)
 	}
 
 	return ret;
-#endif
+#endif	/* CONFIG_UBI_SUPPORT  */
 }
 
 #ifdef DEBUG_FACTORY_RW
@@ -1442,7 +1566,7 @@ retry_erase_ubi:
 
 /* Read first EEPROM set and judge whether it is worth to backup or not.
  * @factory:	pointer to a buffer that is used to return a full EEPROM set.
- * 		length of the buffer must greather than or equal to LEB_SIZE.
+ * 		length of the buffer must greather than or equal to CFG_UBI_FACTORY_SIZE.
  * @return:
  * 	1:	read success and worth to backup the factory
  * 	0:	read success but don't worth to backup the factory
@@ -1451,7 +1575,7 @@ retry_erase_ubi:
 static int backup_factory(unsigned char *factory)
 {
 	int r;
-	unsigned char *mac = factory + 4;
+	unsigned char *mac = factory + (RAMAC0_OFFSET & 0xFFF);
 	const unsigned char default_oui_mac[3] = { 0x00, 0x0C, 0x43 };
 	const unsigned char zero_mac[6] = { 0x00, 0x00, 0x00 , 0x00, 0x00, 0x00 };
 	const unsigned char default_init_mac[6] = { 0x00, 0x11, 0x11, 0x11, 0x11, 0x11 };
@@ -1459,7 +1583,7 @@ static int backup_factory(unsigned char *factory)
 	if (!factory)
 		return -1;
 
-	if ((r = ra_flash_read(factory, CFG_FACTORY_ADDR, LEB_SIZE)) != 0) {
+	if ((r = ra_flash_read(factory, CFG_FACTORY_ADDR, CFG_UBI_FACTORY_SIZE)) != 0) {
 		printf("Read factory fail! (r = %d)\n", r);
 		return -2;
 	}
@@ -1525,7 +1649,7 @@ int __SolveUBI(unsigned char *ptr, unsigned int start_offset, unsigned int copys
 	unsigned long ec;
 	u32 crc;
 	int restore_factory = 0;
-	unsigned char factory_raw_data[LEB_SIZE];
+	unsigned char factory_raw_data[CFG_UBI_FACTORY_SIZE];
 
 	if (!ptr || !copysize || copysize < mtd->writesize || start_offset % mtd->erasesize)
 		return -1;
@@ -1688,7 +1812,7 @@ retry_solve_ubi:
 		return -5;
 	}
 
-	if ((r = ra_flash_erase_write(factory_raw_data, CFG_FACTORY_ADDR, LEB_SIZE, 0)) != 0) {
+	if ((r = ra_flash_erase_write(factory_raw_data, CFG_FACTORY_ADDR, CFG_UBI_FACTORY_SIZE, 0)) != 0) {
 		printf("Restore factory to first EEPROM set fail! (r = %d)\n", r);
 		return -6;
 	}

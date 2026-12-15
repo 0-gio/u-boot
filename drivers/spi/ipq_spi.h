@@ -1,6 +1,14 @@
 /*
- * Register definitions for the IPQ GSBI Controller
- * Copyright (c) 2012 The Linux Foundation. All rights reserved.
+ * Copyright (c) 2012, 2016 The Linux Foundation. All rights reserved.
+ *
+ * This program is free software; you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License version 2 and
+ * only version 2 as published by the Free Software Foundation.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU General Public License for more details.
  */
 
 #ifndef _IPQ_SPI_H_
@@ -97,9 +105,6 @@
 #define GSBI7_QUP_SW_RESET_REG		(GSBI7_QUP7_REG_BASE + 0x0000000c)
 
 #define CLK_CTL_REG_BASE		0x00900000
-#ifndef MSM_CLK_CTL_BASE
-#define MSM_CLK_CTL_BASE		CLK_CTL_REG_BASE
-#endif
 #define GSBIn_RESET_REG(n) \
 		(CLK_CTL_REG_BASE      + 0x000029dc + 32 * ((n)-1))
 
@@ -217,30 +222,6 @@
 #define QUP_OUTPUT_FIFO_FULL			(1 << 6)
 #define SPI_INPUT_BLOCK_SIZE			4
 #define SPI_OUTPUT_BLOCK_SIZE			4
-#define GSBI5_SPI_CLK				21
-#define GSBI5_SPI_MISO				19
-#define GSBI5_SPI_MOSI				18
-#define GSBI5_SPI_CS_0				20
-#define GSBI5_SPI_CS_1				61
-#define GSBI5_SPI_CS_2				62
-#define GSBI5_SPI_CS_3				2
-#define GSBI6_SPI_CLK				30
-#define GSBI6_SPI_CS_0				29
-#define GSBI6_SPI_MISO				28
-#define GSBI6_SPI_MOSI				27
-#define GSBI7_SPI_CLK				9
-#define GSBI7_SPI_CS_0				8
-#define GSBI7_SPI_MISO				7
-#define GSBI7_SPI_MOSI				6
-
-#define GPIO_FUNC_ENABLE			1
-#define GPIO_FUNC_DISABLE			0
-#define FUNC_SEL_1				1
-#define FUNC_SEL_3				3
-#define FUNC_SEL_GPIO				0
-#define GPIO_DRV_STR_10MA			0x4
-#define GPIO_DRV_STR_11MA			0x7
-#define GPIO_OUT				1
 #define MSM_GSBI_MAX_FREQ			51200000
 
 #define SPI_RESET_STATE				0
@@ -355,5 +336,5 @@ static inline struct ipq_spi_slave *to_ipq_spi(struct spi_slave *slave)
 {
 	return container_of(slave, struct ipq_spi_slave, slave);
 }
-
+int gsbi_pin_config(unsigned int port_num, int cs_num);
 #endif /* _IPQ_SPI_H_ */

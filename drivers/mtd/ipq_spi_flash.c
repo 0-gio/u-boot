@@ -1,5 +1,14 @@
 /*
- * Copyright (c) 2012 - 2013 The Linux Foundation. All rights reserved.
+ * Copyright (c) 2016, The Linux Foundation. All rights reserved.
+ *
+ * This program is free software; you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License version 2 and
+ * only version 2 as published by the Free Software Foundation.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU General Public License for more details.
  */
 
 #include <common.h>
@@ -7,10 +16,9 @@
 #include <malloc.h>
 #include <spi_flash.h>
 #include <linux/mtd/nand.h>
-
+#include <spi.h>
 #include <asm/io.h>
 #include <asm/errno.h>
-#include <asm/arch-ipq806x/nand.h>
 
 #define spi_print(...)	printf("ipq_spi: " __VA_ARGS__)
 
@@ -119,13 +127,11 @@ static int ipq_spi_block_markbad(struct mtd_info *mtd, loff_t offs)
 /*
  * Initialize controller and register as an MTD device.
  */
-int ipq_spi_init(void)
+int ipq_spi_init(u16 idx)
 {
 	struct spi_flash *flash;
-	int ret;
+	int ret = 0;
 	struct mtd_info *mtd;
-
-#define CONFIG_SF_DEFAULT_SPEED		(48 * 1000 * 1000)
 
 	flash = spi_flash_probe(CONFIG_SF_DEFAULT_BUS,
 				CONFIG_SF_DEFAULT_CS,
@@ -140,7 +146,7 @@ int ipq_spi_init(void)
 		return 1;
 	}
 
-	mtd = &nand_info[CONFIG_IPQ_SPI_NAND_INFO_IDX];
+	mtd = &nand_info[idx];
 	mtd->priv = flash;
 	mtd->writesize = flash->page_size;
 	mtd->erasesize = flash->sector_size;
@@ -150,23 +156,21 @@ int ipq_spi_init(void)
 	mtd->type = MTD_NANDFLASH;
 	mtd->flags = MTD_CAP_NANDFLASH;
 
-	mtd->erase = ipq_spi_erase;
-	mtd->point = NULL;
-	mtd->unpoint = NULL;
-	mtd->read = ipq_spi_read;
-	mtd->write = ipq_spi_write;
-	mtd->read_oob = ipq_spi_read_oob;
-	mtd->write_oob = ipq_spi_write_oob;
-	mtd->block_isbad = ipq_spi_block_isbad;
-	mtd->block_markbad = ipq_spi_block_markbad;
-
-	if ((ret = nand_register(CONFIG_IPQ_SPI_NAND_INFO_IDX)) < 0) {
+	mtd->_erase = ipq_spi_erase;
+	mtd->_read = ipq_spi_read;
+	mtd->_write = ipq_spi_write;
+	mtd->_read_oob = ipq_spi_read_oob;
+	mtd->_write_oob = ipq_spi_write_oob;
+	mtd->_block_isbad = ipq_spi_block_isbad;
+	mtd->_block_markbad = ipq_spi_block_markbad;
+#ifdef CONFIG_MTD_DEVICE
+	if ((ret = nand_register(idx)) < 0) {
 		spi_print("Failed to register with MTD subsystem\n");
 		return ret;
 	}
-
+#endif
 	spi_print("page_size: 0x%x, sector_size: 0x%x, size: 0x%x\n",
 		flash->page_size, flash->sector_size, flash->size);
 
-	return 0;
+	return ret;
 }

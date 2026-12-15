@@ -3,14 +3,19 @@
 */
 
 #include <common.h>
-#if defined(ASUS_PRODUCT)
+#if defined(CONFIG_ASUS_PRODUCT)
 #include <gpio.h>
+#include <bootm.h>
 #include <cmd_tftpServer.h>
 #include <malloc.h>
 #include <asm/errno.h>
 
 #if defined(CONFIG_UBI_SUPPORT)
 #include "../drivers/mtd/ubi/ubi-media.h"
+#endif
+
+#if defined(CONFIG_AQR_PHYADDR)
+#include <netdev.h>
 #endif
 
 #ifdef CFG_DIRECT_FLASH_TFTP
@@ -36,6 +41,9 @@ static ulong	TftpLastBlock;		/* last packet sequence number received */
 static ulong	TftpBlockWrapOffset;	/* memory offset due to wrapping	*/
 static int	TftpState;
 
+int g_rescue_mode = 0;
+int g_led_intv = 1;
+
 uchar asuslink[] = "ASUSSPACELINK";
 uchar maclink[] = "snxxxxxxxxxxx";
 #define PTR_SIZE	0x800000	// 0x390000
@@ -51,16 +59,20 @@ int env_loc = 0;
 int ubi_damaged = 0;
 
 static void _tftpd_open(void);
-static void TftpHandler(uchar * pkt, unsigned dport, IPaddr_t sip, unsigned sport, unsigned len);
+static void TftpHandler(uchar * pkt, unsigned dport, struct in_addr sip, unsigned sport, unsigned len);
 static void RAMtoFlash(void);
 #if !defined(UBOOT_STAGE1)
 static void SolveTRX(void);
 #endif
-extern image_header_t header;
+image_header_t header = { 0 };
 extern int do_bootm(cmd_tbl_t *, int, int, char * const []);
 extern int do_reset(cmd_tbl_t *, int, int, char * const []);
+#if defined(CONFIG_AQR_PHYADDR)
+extern int ipq_board_fw_download(unsigned int phy_addr);
+extern void __ipq_qca_aquantia_phy_init(void);
+#endif
 
-extern IPaddr_t TempServerIP;
+extern struct in_addr TempServerIP;
 extern bootm_headers_t images;		/* pointers to os/initrd/fdt images */
 
 /*
@@ -71,11 +83,13 @@ extern bootm_headers_t images;		/* pointers to os/initrd/fdt images */
  */
 int check_trx(int argc, char * const argv[])
 {
-	memset(&images, 0, sizeof(images));
+	cmd_tbl_t cmd_t;
+
 	images.verify = 1;
 	if (ptr)
 		images.rescue_image = 1;
-	if (!bootm_start(NULL, 0, argc, argv))
+	argc--; argv++;
+	if (!do_bootm_states(&cmd_t, 0, argc, argv, BOOTM_STATE_START | BOOTM_STATE_FINDOS, &images, 1))
 		return sizeof(image_header_t) + images.os.image_len;
 
 	return -1;
@@ -108,7 +122,7 @@ int program_bootloader(ulong addr, ulong len)
 			return -3;
 		}
 
-		if (!fit_all_image_check_hashes(hdr)) {
+		if (!fit_all_image_verify(hdr)) {
 			puts("Bad hash in FIT image!\n");
 			return -4;
 		}
@@ -156,7 +170,7 @@ static void TftpdSend(void)
 	*	We will always be sending some sort of packet, so
 	*	cobble together the packet headers now.
 	*/
-	pkt = NetTxPacket + NetEthHdrSize() + IP_UDP_HDR_SIZE;
+	pkt = net_tx_packet + net_eth_hdr_size() + IP_UDP_HDR_SIZE;
 
 	switch (TftpState)
 	{
@@ -226,20 +240,20 @@ static void TftpdSend(void)
 		break;
 	}
 
-	NetSendUDPPacket(NetServerEther, NetServerIP, TftpServerPort, TftpOurPort, len);
+	net_send_udp_packet(net_server_ethaddr, net_server_ip, TftpServerPort, TftpOurPort, len);
 }
 
 static void TftpTimeout(void)
 {
 	puts("T ");
-	NetSetTimeout(TFTPD_TIMEOUT * CONFIG_SYS_HZ, TftpTimeout);
+	net_set_timeout_handler(TFTPD_TIMEOUT * CONFIG_SYS_HZ, TftpTimeout);
 	TftpdSend();
 }
 
 static void TftpdTimeout(void)
 {
 	puts("D ");
-	NetSetTimeout(TFTPD_TIMEOUT * CONFIG_SYS_HZ, TftpdTimeout);
+	net_set_timeout_handler(TFTPD_TIMEOUT * CONFIG_SYS_HZ, TftpdTimeout);
 }
 
 #if defined(UBOOT_STAGE1)
@@ -311,7 +325,7 @@ static int load_stage2(cmd_tbl_t *cmdtp, int argc, char *argv[])
 
 	if (!s2->good) {
 		printf(" \nHello!! Enter Recuse Mode: (Check error)\n\n");
-		if (NetLoop(TFTPD) < 0)
+		if (net_loop(TFTPD) < 0)
 			return 1;
 	}
 
@@ -325,80 +339,36 @@ static int load_stage2(cmd_tbl_t *cmdtp, int argc, char *argv[])
 #if defined(CONFIG_DUAL_TRX)
 static int load_asus_firmware(cmd_tbl_t *cmdtp, int argc, char * const argv[])
 {
-	int r;
-	int trx1_len = -1, trx2_len = -1;
-	unsigned int src = 0, dest = 0, len = 0;
-	/* In most cases, we use CONFIG_SYS_LOAD_ADDR to load firmware without heading image header.
-	 * If we want to use same area to read good firmware and overwrite bad one, we should subtract
-	 * heading image header size from address.  If not, you have to read firmware from flash again.
-	 */
-	unsigned char *buf_addr = (unsigned char*)(CONFIG_SYS_LOAD_ADDR - sizeof(image_header_t));
-	char addr1[] = "ffffffffXXX", addr2[] = "ffffffffXXX";
-	char *load_trx1[] = { NULL, addr1 };
-	char *load_trx2[] = { NULL, addr2 };
-	char *boot_argv[] = { NULL, addr1 };
+	int i, trx_len = -1;
+	char addr[] = "ffffffffXXX", *load_trx[] = { NULL, addr };
+	char *boot_argv[] = { NULL, addr };
+	unsigned char buf1[4];
+	unsigned long kaddr[] = { CFG_KERN_ADDR, cfg_kern2_addr };
 
-	sprintf(addr1, "%x", CFG_KERN_ADDR);
-	sprintf(addr2, "%lx", cfg_kern2_addr);
-	trx2_len = check_trx(ARRAY_SIZE(load_trx2), load_trx2);
-	trx1_len = check_trx(ARRAY_SIZE(load_trx1), load_trx1);
-
-	if (trx1_len <= CFG_BOOTLOADER_SIZE)
-		trx1_len = 0;
-	if (trx2_len <= CFG_BOOTLOADER_SIZE)
-		trx2_len = 0;
-
-	if (trx1_len > 0 && trx2_len <= 0) {
-		/* 1st fw good; 2nd fw damaged. Fix 2nd fw and boot from 1st fw. */
-		boot_argv[1] = addr1;
-		src  = CFG_KERN_ADDR;
-		dest = cfg_kern2_addr;
-		len  = trx1_len;
-	}
-	else if (trx1_len <= 0 && trx2_len > 0) {
-		/* 1st fw damaged; 2nd fw good. Fix 1st fw and boot from 1st fw. */
-		boot_argv[1] = addr1;
-		src  = cfg_kern2_addr;
-		dest = CFG_KERN_ADDR;
-		len  = trx2_len;
-	}
-	else if (trx1_len <= 0 && trx2_len <= 0) {
-		unsigned char buf1[4];
-
-		/* Both firmware damaged. enter rescue mode */
-		ubi_damaged = 0;
-		if (ra_flash_read(buf1, CFG_KERN_ADDR, 4) == -ENOENT)
-			ubi_damaged = 1;
-		printf(" \nHello!! Enter Recuse Mode: (Check error)\n\n");
-		if (NetLoop(TFTPD) < 0)
-			return 1;
-	}
-	else {
-		/* Both firmware are good. Boot from 1st fw. */
-		boot_argv[1] = addr1;
-	}
-
-	if (src && dest && len) {
-		printf("Copy firmware from %x to %x, length %x\n", src, dest, len);
-		r = ra_flash_read(buf_addr, src, len);
-		if (r) {
-			printf("Read firmware from %x, length %x fail. (r = %d)\n", src, len, r);
-		} else {
-			r = ra_flash_erase_write(buf_addr, dest, len, 0);
-			if (r)
-				printf("Write firmware to %x, length %x fail. (r = %d)\n", dest, len, r);
+	for (i = 0; i < ARRAY_SIZE(kaddr); ++i) {
+		snprintf(addr, sizeof(addr), "%lx", kaddr[i]);
+		trx_len = check_trx(ARRAY_SIZE(load_trx), load_trx);
+		if (trx_len <= CFG_BOOTLOADER_SIZE) {
+			printf("Firmware-%d damaged!\n", i + 1);
+			continue;
 		}
 
-		/* If we cannot recover 1st firmware for some reason,
-		 * boot from 2nd firmware instead.
-		 */
-		if (r && dest == CFG_KERN_ADDR) {
-			printf("Switch to 2nd firmware!\n");
-			boot_argv[1] = addr2;
+#if defined(CONFIG_AQR_PHYADDR)
+		if (aqr_phy_chip() == AQR_PHY_107_113_A1B0) {
+			ipq_board_fw_download(CONFIG_AQR_PHYADDR);
+			__ipq_qca_aquantia_phy_init();
 		}
+#endif
+		do_bootm(cmdtp, 0, ARRAY_SIZE(boot_argv), boot_argv);
 	}
 
-	do_bootm(cmdtp, 0, ARRAY_SIZE(boot_argv), boot_argv);
+	/* Both firmware damaged. enter rescue mode */
+	ubi_damaged = 0;
+	if (ra_flash_read(buf1, CFG_KERN_ADDR, 4) == -ENOENT)
+		ubi_damaged = 1;
+	printf(" \nHello!! Enter Recuse Mode: (Check error)\n\n");
+	if (net_loop(TFTPD) < 0)
+		return 1;
 
 	return 0;
 }
@@ -407,10 +377,16 @@ static int load_asus_firmware(cmd_tbl_t *cmdtp, int argc, char * const argv[])
 {
 	if (check_trx(argc, argv) <= 0) {
 		printf(" \nHello!! Enter Recuse Mode: (Check error)\n\n");
-		if (NetLoop(TFTPD) < 0)
+		if (net_loop(TFTPD) < 0)
 			return 1;
 	}
 
+#if defined(CONFIG_AQR_PHYADDR)
+	if (aqr_phy_chip() == AQR_PHY_107_113_A1B0) {
+		ipq_board_fw_download(CONFIG_AQR_PHYADDR);
+		__ipq_qca_aquantia_phy_init();
+	}
+#endif
 	do_bootm(cmdtp, 0, argc, argv);
 
 	return 0;
@@ -431,7 +407,7 @@ int do_tftpd(cmd_tbl_t *cmdtp, int flag, int argc, char * const argv[])
 		printf(" \n## Enter Rescue Mode ##\n");
 		setenv("autostart", "no");
 		/* Wait forever for an image */
-		if (NetLoop(TFTPD) < 0)
+		if (net_loop(TFTPD) < 0)
 			return 1;
 	}
 	else if (DETECT_WPS())	/* WPS button */
@@ -484,15 +460,17 @@ void TftpdStart(void)
 #if defined(CONFIG_NET_MULTI)
 	printf("Using %s device\n", eth_get_name());
 #endif
-	//puts(" \nTFTP from server ");	print_IPaddr(NetServerIP);
-	printf("\nOur IP address is:(%pI4)\nWait for TFTP request...\n", &NetOurIP);
+	//puts(" \nTFTP from server ");	print_IPaddr(net_server_ip);
+	printf("\nOur IP address is:(%pI4)\nWait for TFTP request...\n", &net_ip);
 	/* Check if we need to send across this subnet */
-	if (NetOurGatewayIP && NetOurSubnetMask) {
-		IPaddr_t OurNet 	= NetOurIP    & NetOurSubnetMask;
-		IPaddr_t ServerNet 	= NetServerIP & NetOurSubnetMask;
+	if (net_gateway.s_addr && net_netmask.s_addr) {
+		struct in_addr OurNet, ServerNet;
 
-		if (OurNet != ServerNet)
-			printf("sending through gateway %pI4\n", &NetOurGatewayIP);
+		OurNet.s_addr = net_ip.s_addr & net_netmask.s_addr;
+		ServerNet.s_addr = net_server_ip.s_addr & net_netmask.s_addr;
+
+		if (OurNet.s_addr != ServerNet.s_addr)
+			printf("sending through gateway %pI4\n", &net_gateway);
 	}
 
 	memset(ptr,0,sizeof(ptr));
@@ -503,7 +481,7 @@ static void _tftpd_open()
 {
 
 	printf("tftpd open\n");	// tmp test
-	NetSetTimeout(TFTPD_TIMEOUT * CONFIG_SYS_HZ * 2, TftpdTimeout);
+	net_set_timeout_handler(TFTPD_TIMEOUT * CONFIG_SYS_HZ * 2, TftpdTimeout);
 	net_set_udp_handler(TftpHandler);
 
 	TftpOurPort = PORT_TFTP;
@@ -512,11 +490,11 @@ static void _tftpd_open()
 	TftpBlock = 0;
 
 	/* zero out server ether in case the server ip has changed */
-	memset(NetServerEther, 0, 6);
+	memset(net_server_ethaddr, 0, 6);
 }
 
 
-static void TftpHandler(uchar * pkt, unsigned dport, IPaddr_t sip, unsigned sport, unsigned len)
+static void TftpHandler(uchar * pkt, unsigned dport, struct in_addr sip, unsigned sport, unsigned len)
 {
 	ushort proto;
 	volatile ushort *s;
@@ -548,7 +526,7 @@ static void TftpHandler(uchar * pkt, unsigned dport, IPaddr_t sip, unsigned spor
 	case TFTP_RRQ:
 
 		printf("\n Get read request from:(%pI4)\n", &TempServerIP);
-		NetCopyIP(&NetServerIP,&TempServerIP);
+		net_copy_ip(&net_server_ip,&TempServerIP);
 
 		TftpServerPort = sport;
 		TftpBlock = 1;
@@ -558,11 +536,11 @@ static void TftpHandler(uchar * pkt, unsigned dport, IPaddr_t sip, unsigned spor
 		if (!memcmp(pkt, asuslink, 13) || !memcmp(pkt, maclink, 13)) {
 			/* it's the firmware transmitting situation */
 			/* here get the IP address in little-endian from the first packet. */
-			NetCopy_LEIP(&NetOurIP, pkt + 13);
-			printf("Firmware Restoration assigns IP address: %pI4\n", &NetOurIP);
+			NetCopy_LEIP(&net_ip, pkt + 13);
+			printf("Firmware Restoration assigns IP address: %pI4\n", &net_ip);
 		}
 
-                /* Adjust subnetmask if NetOurIP and NetServerIP are not in the same domain.
+                /* Adjust subnetmask if net_ip and net_server_ip are not in the same domain.
 		 * If there are two IP address, in different subnet, are assigned to one network adapter.
 		 *
 		 * Sometimes, IP address of PC may changes, e.g. 169.254.x.y ==> 192.168.1.x.
@@ -571,11 +549,13 @@ static void TftpHandler(uchar * pkt, unsigned dport, IPaddr_t sip, unsigned spor
 		 * But, Firmware Restoration may not be able to send TFTP data packet which contains rescue image to us
 		 * due to those packets are sended to PC's default gateway instead.
 		 */
-		if ((NetOurIP & NetOurSubnetMask) != (NetServerIP & NetOurSubnetMask)) {
-			while ( NetOurSubnetMask && ((NetOurIP & NetOurSubnetMask) != (NetServerIP & NetOurSubnetMask))) {
-                                NetOurSubnetMask <<= 1;
+		if ((net_ip.s_addr & net_netmask.s_addr) != (net_server_ip.s_addr & net_netmask.s_addr)) {
+			while ( net_netmask.s_addr &&
+				((net_ip.s_addr & net_netmask.s_addr) !=
+				 (net_server_ip.s_addr & net_netmask.s_addr))) {
+                                net_netmask.s_addr <<= 1;
                         }
-			printf("New netmask: %pI4\n", &NetOurSubnetMask);
+			printf("New netmask: %pI4\n", &net_netmask);
 		}
 
 		TftpdSend();//send a vacant Data packet as a ACK
@@ -635,7 +615,7 @@ static void TftpHandler(uchar * pkt, unsigned dport, IPaddr_t sip, unsigned spor
 					"First block is not block 1 (%ld)\n"
 					"Starting again\n\n",
 					TftpBlock);
-				NetStartAgain();
+				net_start_again();
 				break;
 			}
 		}
@@ -646,7 +626,7 @@ static void TftpHandler(uchar * pkt, unsigned dport, IPaddr_t sip, unsigned spor
 			break;
 		}
 		TftpLastBlock = TftpBlock;
-		NetSetTimeout(TFTPD_TIMEOUT * CONFIG_SYS_HZ, TftpTimeout);
+		net_set_timeout_handler(TFTPD_TIMEOUT * CONFIG_SYS_HZ, TftpTimeout);
 
 		copysize += len;	/* the total length of the data */
 		(void)memcpy(tail, pkt + 2, len);/* store the data part to RAM */
@@ -674,7 +654,7 @@ static void TftpHandler(uchar * pkt, unsigned dport, IPaddr_t sip, unsigned spor
 		printf("\nTFTP error: '%s' (%d)\n",
 			pkt + 2, ntohs(*(ushort *)pkt));
 		puts("Starting again\n\n");
-		NetStartAgain();
+		net_start_again();
 		break;
 
 	default:
@@ -1045,4 +1025,4 @@ static void SolveTRX(void)
 }
 #endif /* ! UBOOT_STAGE1 */
 
-#endif	/* ASUS_PRODUCT */
+#endif	/* CONFIG_ASUS_PRODUCT */

@@ -1,10 +1,7 @@
 /*
  * (C) Masami Komiya <mkomiya@sonare.it> 2004
  *
- * This program is free software; you can redistribute it and/or
- * modify it under the terms of the GNU General Public License as
- * published by the Free Software Foundation; either version 2, or (at
- * your option) any later version.
+ * SPDX-License-Identifier:	GPL-2.0+
  */
 
 #ifndef __NFS_H__
@@ -71,8 +68,8 @@ struct rpc_t {
 			uint32_t data[19];
 		} reply;
 	} u;
-};
-extern void NfsStart(void);	/* Begin NFS */
+} __attribute__((packed));
+void nfs_start(void);	/* Begin NFS */
 
 
 /**********************************************************************/

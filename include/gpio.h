@@ -1,16 +1,22 @@
-#ifndef GPIO_H
-#define GPIO_H
+#ifndef _ASUS_GPIO_H
+#define _ASUS_GPIO_H
 
 enum gpio_idx_e {
 	RST_BTN = 0,
 	WPS_BTN,
 	USB_BTN,
 	USB3_BTN,
+	WIFI_SW_BTN,
+	LED_ON_OFF_BTN,
+	TURBO_BTN,
+	FAN_SPEED,	/* RPM status, input */
+
 	PWR_LED,
 	PWR_RED_LED,
 	WPS_LED,
 	WIFI_2G_LED,
 	WIFI_5G_LED,
+	WIFI_5GH_LED,
 	USB_LED,
 	USB3_LED,
 	SATA_LED,
@@ -20,8 +26,18 @@ enum gpio_idx_e {
 	WAN2_RED_LED,
 	LAN_LED,
 	FAIL_OVER_LED,
+	SFPP_10G_LED,
+	RJ45_10G_LED,
+	TURBO_LED,
+	ALL_LED,
 
 	USB3_POWER,
+	PHY_RESET,
+	SWITCH_RESET,
+	MALIBU_RESET,
+
+	FAN_CTRL_H,	/* high-bit of FAN speed control pin. */
+	FAN_CTRL_L,	/*  low-bit of FAN speed control pin. */
 
 	GPIO_IDX_MAX,	/* Last item */
 };
@@ -63,4 +79,4 @@ static inline void wan_red_led_on(void) { }
 static inline void wan_red_led_off(void) { }
 #endif
 
-#endif
+#endif /* _ASUS_GPIO_H */
