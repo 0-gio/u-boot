@@ -66,17 +66,12 @@ op_tbl_t op_table [] = {
 
 static long evalexp(char *s, int w)
 {
-	long l = 0;
-	long *p;
+	long l, *p;
 
 	/* if the parameter starts with a * then assume is a pointer to the value we want */
 	if (s[0] == '*') {
 		p = (long *)simple_strtoul(&s[1], NULL, 16);
-		switch (w) {
-		case 1: return((long)(*(unsigned char *)p));
-		case 2: return((long)(*(unsigned short *)p));
-		case 4: return(*p);
-		}
+		l = *p;
 	} else {
 		l = simple_strtoul(s, NULL, 16);
 	}

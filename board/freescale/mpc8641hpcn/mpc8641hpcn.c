@@ -31,6 +31,8 @@
 #include <fdt_support.h>
 #include <netdev.h>
 
+#include "../common/pixis.h"
+
 phys_size_t fixed_sdram(void);
 
 int board_early_init_f(void)
@@ -71,8 +73,6 @@ initdram(int board_type)
 #else
 	dram_size = fixed_sdram();
 #endif
-
-	setup_ddr_bat(dram_size);
 
 	puts("    DDR: ");
 	return dram_size;
