@@ -9,7 +9,7 @@
 #include "dumpimage.h"
 #include <image.h>
 #include <version.h>
-
+#include <sysupgrade.h>
 static void usage(void);
 
 /* image_type_params linked list to maintain registered image types supports */
@@ -143,7 +143,8 @@ static int dumpimage_extract_datafile(void *ptr, struct stat *sbuf)
 			 * if verify is successful
 			 */
 			if (curr->extract_datafile) {
-				curr->extract_datafile(ptr, &params);
+				retval = curr->extract_datafile(ptr, &params);
+				break;
 			} else {
 				fprintf(stderr,
 					"%s: extract_datafile undefined for %s\n",
@@ -170,7 +171,7 @@ int main(int argc, char **argv)
 
 	params.cmdname = *argv;
 
-	while ((opt = getopt(argc, argv, "li:o:p:V")) != -1) {
+	while ((opt = getopt(argc, argv, "c:li:o:p:V")) != -1) {
 		switch (opt) {
 		case 'l':
 			params.lflag = 1;
@@ -194,6 +195,9 @@ int main(int argc, char **argv)
 		case 'V':
 			printf("dumpimage version %s\n", PLAIN_VERSION);
 			exit(EXIT_SUCCESS);
+		case 'c':
+			return do_board_upgrade_check(optarg);
+			break;
 		default:
 			usage();
 		}
@@ -299,6 +303,10 @@ static void usage(void)
 		params.cmdname);
 	fprintf(stderr,
 		"       %s -V ==> print version information and exit\n",
+		params.cmdname);
+	fprintf(stderr,
+		"       %s -c image\n"
+		"          -c ==> do board upgrade check\n",
 		params.cmdname);
 
 	exit(EXIT_FAILURE);

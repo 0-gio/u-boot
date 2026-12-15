@@ -2,84 +2,33 @@
  * (C) Copyright 2000
  * Paolo Scaffardi, AIRVENT SAM s.p.a - RIMINI(ITALY), arsenio@tin.it
  *
- * SPDX-License-Identifier:	GPL-2.0+
+ * See file CREDITS for list of people who contributed to this
+ * project.
+ *
+ * This program is free software; you can redistribute it and/or
+ * modify it under the terms of the GNU General Public License as
+ * published by the Free Software Foundation; either version 2 of
+ * the License, or (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU General Public License for more details.
+ *
+ * You should have received a copy of the GNU General Public License
+ * along with this program; if not, write to the Free Software
+ * Foundation, Inc., 59 Temple Place, Suite 330, Boston,
+ * MA 02111-1307 USA
  */
 
 #include <common.h>
 #include <stdarg.h>
 #include <malloc.h>
-#include <os.h>
-#include <serial.h>
 #include <stdio_dev.h>
 #include <exports.h>
-#include <environment.h>
+#include <watchdog.h>
 
 DECLARE_GLOBAL_DATA_PTR;
-
-static int on_console(const char *name, const char *value, enum env_op op,
-	int flags)
-{
-	int console = -1;
-
-	/* Check for console redirection */
-	if (strcmp(name, "stdin") == 0)
-		console = stdin;
-	else if (strcmp(name, "stdout") == 0)
-		console = stdout;
-	else if (strcmp(name, "stderr") == 0)
-		console = stderr;
-
-	/* if not actually setting a console variable, we don't care */
-	if (console == -1 || (gd->flags & GD_FLG_DEVINIT) == 0)
-		return 0;
-
-	switch (op) {
-	case env_op_create:
-	case env_op_overwrite:
-
-#ifdef CONFIG_CONSOLE_MUX
-		if (iomux_doenv(console, value))
-			return 1;
-#else
-		/* Try assigning specified device */
-		if (console_assign(console, value) < 0)
-			return 1;
-#endif /* CONFIG_CONSOLE_MUX */
-		return 0;
-
-	case env_op_delete:
-		if ((flags & H_FORCE) == 0)
-			printf("Can't delete \"%s\"\n", name);
-		return 1;
-
-	default:
-		return 0;
-	}
-}
-U_BOOT_ENV_CALLBACK(console, on_console);
-
-#ifdef CONFIG_SILENT_CONSOLE
-static int on_silent(const char *name, const char *value, enum env_op op,
-	int flags)
-{
-#ifndef CONFIG_SILENT_CONSOLE_UPDATE_ON_SET
-	if (flags & H_INTERACTIVE)
-		return 0;
-#endif
-#ifndef CONFIG_SILENT_CONSOLE_UPDATE_ON_RELOC
-	if ((flags & H_INTERACTIVE) == 0)
-		return 0;
-#endif
-
-	if (value != NULL)
-		gd->flags |= GD_FLG_SILENT;
-	else
-		gd->flags &= ~GD_FLG_SILENT;
-
-	return 0;
-}
-U_BOOT_ENV_CALLBACK(silent, on_silent);
-#endif
 
 #ifdef CONFIG_SYS_CONSOLE_IS_IN_ENV
 /*
@@ -109,7 +58,7 @@ static int console_setfile(int file, struct stdio_dev * dev)
 	case stderr:
 		/* Start new device */
 		if (dev->start) {
-			error = dev->start(dev);
+			error = dev->start();
 			/* If it's not started dont use it */
 			if (error < 0)
 				break;
@@ -159,7 +108,7 @@ static int console_getc(int file)
 	unsigned char ret;
 
 	/* This is never called with testcdev == NULL */
-	ret = tstcdev->getc(tstcdev);
+	ret = tstcdev->getc();
 	tstcdev = NULL;
 	return ret;
 }
@@ -173,7 +122,7 @@ static int console_tstc(int file)
 	for (i = 0; i < cd_count[file]; i++) {
 		dev = console_devices[file][i];
 		if (dev->tstc != NULL) {
-			ret = dev->tstc(dev);
+			ret = dev->tstc();
 			if (ret > 0) {
 				tstcdev = dev;
 				disable_ctrlc(0);
@@ -194,7 +143,7 @@ static void console_putc(int file, const char c)
 	for (i = 0; i < cd_count[file]; i++) {
 		dev = console_devices[file][i];
 		if (dev->putc != NULL)
-			dev->putc(dev, c);
+			dev->putc(c);
 	}
 }
 
@@ -206,7 +155,7 @@ static void console_puts(int file, const char *s)
 	for (i = 0; i < cd_count[file]; i++) {
 		dev = console_devices[file][i];
 		if (dev->puts != NULL)
-			dev->puts(dev, s);
+			dev->puts(s);
 	}
 }
 
@@ -222,22 +171,22 @@ static inline void console_doenv(int file, struct stdio_dev *dev)
 #else
 static inline int console_getc(int file)
 {
-	return stdio_devices[file]->getc(stdio_devices[file]);
+	return stdio_devices[file]->getc();
 }
 
 static inline int console_tstc(int file)
 {
-	return stdio_devices[file]->tstc(stdio_devices[file]);
+	return stdio_devices[file]->tstc();
 }
 
 static inline void console_putc(int file, const char c)
 {
-	stdio_devices[file]->putc(stdio_devices[file], c);
+	stdio_devices[file]->putc(c);
 }
 
 static inline void console_puts(int file, const char *s)
 {
-	stdio_devices[file]->puts(stdio_devices[file], s);
+	stdio_devices[file]->puts(s);
 }
 
 static inline void console_printdevs(int file)
@@ -416,12 +365,6 @@ static inline void print_pre_console_buffer(void) {}
 
 void putc(const char c)
 {
-#ifdef CONFIG_SANDBOX
-	if (!gd || !(gd->flags & GD_FLG_SERIAL_READY)) {
-		os_putc(c);
-		return;
-	}
-#endif
 #ifdef CONFIG_SILENT_CONSOLE
 	if (gd->flags & GD_FLG_SILENT)
 		return;
@@ -446,13 +389,6 @@ void putc(const char c)
 
 void puts(const char *s)
 {
-#ifdef CONFIG_SANDBOX
-	if (!gd || !(gd->flags & GD_FLG_SERIAL_READY)) {
-		os_puts(s);
-		return;
-	}
-#endif
-
 #ifdef CONFIG_SILENT_CONSOLE
 	if (gd->flags & GD_FLG_SILENT)
 		return;
@@ -481,7 +417,7 @@ int printf(const char *fmt, ...)
 	uint i;
 	char printbuffer[CONFIG_SYS_PBSIZE];
 
-#if !defined(CONFIG_SANDBOX) && !defined(CONFIG_PRE_CONSOLE_BUFFER)
+#ifndef CONFIG_PRE_CONSOLE_BUFFER
 	if (!gd->have_console)
 		return 0;
 #endif
@@ -504,7 +440,7 @@ int vprintf(const char *fmt, va_list args)
 	uint i;
 	char printbuffer[CONFIG_SYS_PBSIZE];
 
-#if defined(CONFIG_PRE_CONSOLE_BUFFER) && !defined(CONFIG_SANDBOX)
+#ifndef CONFIG_PRE_CONSOLE_BUFFER
 	if (!gd->have_console)
 		return 0;
 #endif
@@ -524,7 +460,7 @@ static int ctrlc_disabled = 0;	/* see disable_ctrl() */
 static int ctrlc_was_pressed = 0;
 int ctrlc(void)
 {
-#ifndef CONFIG_SANDBOX
+	WATCHDOG_RESET();
 	if (!ctrlc_disabled && gd->have_console) {
 		if (tstc()) {
 			switch (getc()) {
@@ -536,37 +472,9 @@ int ctrlc(void)
 			}
 		}
 	}
-#endif
-
 	return 0;
 }
-/* Reads user's confirmation.
-   Returns 1 if user's input is "y", "Y", "yes" or "YES"
-*/
-int confirm_yesno(void)
-{
-	int i;
-	char str_input[5];
 
-	/* Flush input */
-	while (tstc())
-		getc();
-	i = 0;
-	while (i < sizeof(str_input)) {
-		str_input[i] = getc();
-		putc(str_input[i]);
-		if (str_input[i] == '\r')
-			break;
-		i++;
-	}
-	putc('\n');
-	if (strncmp(str_input, "y\r", 2) == 0 ||
-	    strncmp(str_input, "Y\r", 2) == 0 ||
-	    strncmp(str_input, "yes\r", 4) == 0 ||
-	    strncmp(str_input, "YES\r", 4) == 0)
-		return 1;
-	return 0;
-}
 /* pass 1 to disable ctrlc() checking, 0 to enable.
  * returns previous state
  */
@@ -685,6 +593,7 @@ int console_init_f(void)
 
 void stdio_print_current_devices(void)
 {
+#ifndef CONFIG_SYS_CONSOLE_INFO_QUIET
 	/* Print information */
 	puts("In:    ");
 	if (stdio_devices[stdin] == NULL) {
@@ -706,6 +615,7 @@ void stdio_print_current_devices(void)
 	} else {
 		printf ("%s\n", stdio_devices[stderr]->name);
 	}
+#endif /* CONFIG_SYS_CONSOLE_INFO_QUIET */
 }
 
 #ifdef CONFIG_SYS_CONSOLE_IS_IN_ENV
@@ -775,9 +685,9 @@ int console_init_r(void)
 done:
 #endif
 
-#ifndef CONFIG_SYS_CONSOLE_INFO_QUIET
+	gd->flags |= GD_FLG_DEVINIT;	/* device initialization completed */
+
 	stdio_print_current_devices();
-#endif /* CONFIG_SYS_CONSOLE_INFO_QUIET */
 
 #ifdef CONFIG_SYS_CONSOLE_ENV_OVERWRITE
 	/* set the environment variables (will overwrite previous env settings) */
@@ -785,8 +695,6 @@ done:
 		setenv(stdio_names[i], stdio_devices[i]->name);
 	}
 #endif /* CONFIG_SYS_CONSOLE_ENV_OVERWRITE */
-
-	gd->flags |= GD_FLG_DEVINIT;	/* device initialization completed */
 
 #if 0
 	/* If nothing usable installed, use only the initial console */
@@ -852,16 +760,14 @@ int console_init_r(void)
 #endif
 	}
 
-#ifndef CONFIG_SYS_CONSOLE_INFO_QUIET
+	gd->flags |= GD_FLG_DEVINIT;	/* device initialization completed */
+
 	stdio_print_current_devices();
-#endif /* CONFIG_SYS_CONSOLE_INFO_QUIET */
 
 	/* Setting environment variables */
 	for (i = 0; i < 3; i++) {
 		setenv(stdio_names[i], stdio_devices[i]->name);
 	}
-
-	gd->flags |= GD_FLG_DEVINIT;	/* device initialization completed */
 
 #if 0
 	/* If nothing usable installed, use only the initial console */
