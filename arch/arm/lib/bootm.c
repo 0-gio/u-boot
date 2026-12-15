@@ -18,15 +18,18 @@
 #include <u-boot/zlib.h>
 #include <asm/byteorder.h>
 #include <libfdt.h>
+#include <mapmem.h>
 #include <fdt_support.h>
 #include <asm/bootm.h>
 #include <asm/secure.h>
 #include <linux/compiler.h>
+#include <bootm.h>
+#include <vxworks.h>
 
-#if defined(CONFIG_ARMV7_NONSEC) || defined(CONFIG_ARMV7_VIRT)
+#ifdef CONFIG_ARMV7_NONSEC
 #include <asm/armv7.h>
 #endif
-
+#include <asm/arch-qca-common/scm.h>
 DECLARE_GLOBAL_DATA_PTR;
 
 static struct tag *params;
@@ -133,7 +136,8 @@ static void setup_commandline_tag(bd_t *bd, char *commandline)
 	params->hdr.size =
 		(sizeof (struct tag_header) + strlen (p) + 1 + 4) >> 2;
 
-	strcpy (params->u.cmdline.cmdline, p);
+	strlcpy (params->u.cmdline.cmdline, p,
+				sizeof(params->u.cmdline.cmdline));
 
 	params = tag_next (params);
 }
@@ -189,7 +193,7 @@ __weak void setup_board_tags(struct tag **in_params) {}
 static void do_nonsec_virt_switch(void)
 {
 	smp_kick_all_cpus();
-	flush_dcache_all();	/* flush cache before swtiching to EL2 */
+	dcache_disable();	/* flush cache before swtiching to EL2 */
 	armv8_switch_to_el2();
 #ifdef CONFIG_ARMV8_SWITCH_TO_EL1
 	armv8_switch_to_el1();
@@ -235,6 +239,41 @@ static void boot_prep_linux(bootm_headers_t *images)
 	}
 }
 
+#ifdef CONFIG_ARMV7_NONSEC
+bool armv7_boot_nonsec(void)
+{
+	char *s = getenv("bootm_boot_mode");
+#ifdef CONFIG_ARMV7_BOOT_SEC_DEFAULT
+	bool nonsec = false;
+#else
+	bool nonsec = true;
+#endif
+
+	if (s && !strcmp(s, "sec"))
+		nonsec = false;
+
+	if (s && !strcmp(s, "nonsec"))
+		nonsec = true;
+
+	return nonsec;
+}
+#endif
+
+struct aarch64_hdr {
+	u32 code0; /* Executable code */
+	u32 code1; /* Executable code */
+	u64 text_offset; /* Image load offset, little endian */
+	u64 image_size; /* Effective Image size, little endian */
+	u64 flags; /* kernel flags, little endian */
+	u64 res1; /* reserved */
+	u64 res2; /* reserved */
+	u64 res3; /* reserved */
+	u32 magic; /* Magic number, little endian, "ARM\x64" */
+	u32 res4; /* reserved (used for PE COFF offset) */
+};
+#define AARCH64_LINUX_MAGIC 0x644d5241
+#define TEST_AARCH64(ptr) (ptr->magic == AARCH64_LINUX_MAGIC) ? true : false
+
 /* Subcommand: GO */
 static void boot_jump_linux(bootm_headers_t *images, int flag)
 {
@@ -267,7 +306,10 @@ static void boot_jump_linux(bootm_headers_t *images, int flag)
 
 	s = getenv("machid");
 	if (s) {
-		strict_strtoul(s, 16, &machid);
+		if (strict_strtoul(s, 16, &machid) < 0) {
+			debug("strict_strtoul failed!\n");
+			return;
+		}
 		printf("Using machid 0x%lx from environment\n", machid);
 	}
 
@@ -281,14 +323,19 @@ static void boot_jump_linux(bootm_headers_t *images, int flag)
 	else
 		r2 = gd->bd->bi_boot_params;
 
-	if (!fake) {
-#if defined(CONFIG_ARMV7_NONSEC) || defined(CONFIG_ARMV7_VIRT)
-		armv7_init_nonsec();
-		secure_ram_addr(_do_nonsec_entry)(kernel_entry,
-						  0, machid, r2);
-#else
-		kernel_entry(0, machid, r2);
+	if (TEST_AARCH64(((struct aarch64_hdr *)kernel_entry))) {
+		jump_kernel64(kernel_entry, images->ft_addr);
+	} else {
+		if (!fake) {
+#ifdef CONFIG_ARMV7_NONSEC
+			if (armv7_boot_nonsec()) {
+				armv7_init_nonsec();
+				secure_ram_addr(_do_nonsec_entry)(kernel_entry,
+						0, machid, r2);
+			} else
 #endif
+				kernel_entry(0, machid, r2);
+		}
 	}
 #endif
 }
@@ -299,7 +346,8 @@ static void boot_jump_linux(bootm_headers_t *images, int flag)
  * DIFFERENCE: Instead of calling prep and go at the end
  * they are called if subcommand is equal 0.
  */
-int do_bootm_linux(int flag, int argc, char *argv[], bootm_headers_t *images)
+int do_bootm_linux(int flag, int argc, char * const argv[],
+		   bootm_headers_t *images)
 {
 	/* No need for those on ARM */
 	if (flag & BOOTM_STATE_OS_BD_T || flag & BOOTM_STATE_OS_CMDLINE)
