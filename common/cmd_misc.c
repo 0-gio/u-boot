@@ -27,17 +27,19 @@
 #include <common.h>
 #include <command.h>
 
+#if (CONFIG_COMMANDS & CFG_CMD_MISC)
+
 int do_sleep (cmd_tbl_t *cmdtp, int flag, int argc, char *argv[])
 {
 	ulong start = get_timer(0);
 	ulong delay;
 
 	if (argc != 2) {
-		cmd_usage(cmdtp);
+		printf ("Usage:\n%s\n", cmdtp->usage);
 		return 1;
 	}
 
-	delay = simple_strtoul(argv[1], NULL, 10) * CONFIG_SYS_HZ;
+	delay = simple_strtoul(argv[1], NULL, 10) * CFG_HZ;
 
 	while (get_timer(start) < delay) {
 		if (ctrlc ()) {
@@ -50,19 +52,21 @@ int do_sleep (cmd_tbl_t *cmdtp, int flag, int argc, char *argv[])
 }
 
 /* Implemented in $(CPU)/interrupts.c */
-#if defined(CONFIG_CMD_IRQ)
+#if (CONFIG_COMMANDS & CFG_CMD_IRQ)
 int do_irqinfo (cmd_tbl_t *cmdtp, int flag, int argc, char *argv[]);
 
 U_BOOT_CMD(
 	irqinfo,    1,    1,     do_irqinfo,
-	"print information about IRQs",
+	"irqinfo - print information about IRQs\n",
 	NULL
 );
-#endif
+#endif  /* CONFIG_COMMANDS & CFG_CMD_IRQ */
 
 U_BOOT_CMD(
-	sleep ,    2,    1,     do_sleep,
-	"delay execution for some time",
+	sleep ,    2,    2,     do_sleep,
+	"sleep   - delay execution for some time\n",
 	"N\n"
 	"    - delay execution for N seconds (N is _decimal_ !!!)\n"
 );
+
+#endif	/* CFG_CMD_MISC */

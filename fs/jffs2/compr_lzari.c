@@ -7,7 +7,7 @@
  * For licensing information, see the file 'LICENCE' in the
  * jffs2 directory.
  *
- * $Id: compr_lzari.c,v 1.3 2004/06/23 16:34:39 havasi Exp $
+ * $Id: //depot/sw/releases/9.5/boot/u-boot/fs/jffs2/compr_lzari.c#1 $
  *
  */
 
@@ -50,6 +50,8 @@ All rights reserved. Permission granted for non-commercial use.
 
 
 #include <config.h>
+#if ((CONFIG_COMMANDS & CFG_CMD_JFFS2) && defined(CONFIG_JFFS2_LZO_LZARI))
+
 #include <linux/stddef.h>
 #include <jffs2/jffs2.h>
 
@@ -257,3 +259,4 @@ int lzari_decompress(unsigned char *data_in, unsigned char *cpage_out,
 {
     return Decode(data_in, cpage_out, srclen, destlen);
 }
+#endif /* ((CONFIG_COMMANDS & CFG_CMD_JFFS2) && defined(CONFIG_JFFS2_LZO_LZARI)) */

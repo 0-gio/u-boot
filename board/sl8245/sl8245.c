@@ -24,7 +24,6 @@
 #include <common.h>
 #include <mpc824x.h>
 #include <pci.h>
-#include <netdev.h>
 
 int checkboard (void)
 {
@@ -35,15 +34,15 @@ int checkboard (void)
 	return 0;
 }
 
-phys_size_t initdram (int board_type)
+long int initdram (int board_type)
 {
-#ifndef CONFIG_SYS_RAMBOOT
+#ifndef CFG_RAMBOOT
 	long size;
 	long new_bank0_end;
 	long mear1;
 	long emear1;
 
-	size = get_ram_size(CONFIG_SYS_SDRAM_BASE, CONFIG_SYS_MAX_RAM_SIZE);
+	size = get_ram_size(CFG_SDRAM_BASE, CFG_MAX_RAM_SIZE);
 
 	new_bank0_end = size - 1;
 	mear1 = mpc824x_mpc107_getreg(MEAR1);
@@ -57,7 +56,7 @@ phys_size_t initdram (int board_type)
 
 	return (size);
 #else
-	return CONFIG_SYS_MAX_RAM_SIZE;
+	return CFG_MAX_RAM_SIZE;
 #endif
 }
 
@@ -66,14 +65,4 @@ static struct pci_controller hose;
 void pci_init_board(void)
 {
 	pci_mpc824x_init(&hose);
-}
-
-int board_eth_init(bd_t *bis)
-{
-	int rc = 0;
-
-#if defined(CONFIG_SK98)
-	rc = skge_initialize(bis);
-#endif
-	return rc;
 }

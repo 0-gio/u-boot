@@ -34,26 +34,26 @@ SECTIONS
 	}
 
 	. = ALIGN(4);
-	.rodata  : { *(SORT_BY_ALIGNMENT(SORT_BY_NAME(.rodata*))) }
+	.rodata  : { *(.rodata) }
 
 	. = ALIGN(4);
 	.data  : { *(.data) }
 
-	. = .;
-	_gp = ALIGN(16) + 0x7ff0;
+	. = ALIGN(4);
+	.sdata  : { *(.sdata) }
 
-	.got : {
-	  __got_start = .;
-	  *(.got)
-	  __got_end = .;
-	}
+	_gp = ALIGN(16);
+
+	__got_start = .;
+	.got  : { *(.got) }
+	__got_end = .;
 
 	.sdata  : { *(.sdata) }
 
 	. = ALIGN(4);
 	__bss_start = .;
-	.sbss (NOLOAD) : { *(.sbss) }
-	.bss (NOLOAD)  : { *(.bss) . = ALIGN(4); }
+	.sbss  : { *(.sbss) }
+	.bss  : { *(.bss) }
 
 	_end = .;
 }

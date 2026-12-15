@@ -23,7 +23,6 @@
 
 #include <common.h>
 #include <asm/processor.h>
-#include <asm/io.h>
 #include <command.h>
 #include <malloc.h>
 
@@ -37,6 +36,7 @@ const unsigned char fpgadata[] =
 #include "fpgadata.c"
 };
 int filesize = sizeof(fpgadata);
+
 
 int board_early_init_f (void)
 {
@@ -68,15 +68,16 @@ int board_early_init_f (void)
 	/*
 	 * Reset CPLD via GPIO12 (CS3) pin
 	 */
-	out_be32((void *)GPIO0_OR,
-		 in_be32((void *)GPIO0_OR) & ~(0x80000000 >> 12));
+	out32(GPIO0_OR, in32(GPIO0_OR) & ~(0x80000000 >> 12));
 	udelay(1000); /* wait 1ms */
-	out_be32((void *)GPIO0_OR,
-		 in_be32((void *)GPIO0_OR) | (0x80000000 >> 12));
+	out32(GPIO0_OR, in32(GPIO0_OR) | (0x80000000 >> 12));
 	udelay(1000); /* wait 1ms */
 
 	return 0;
 }
+
+
+/* ------------------------------------------------------------------------- */
 
 int misc_init_r (void)
 {
@@ -87,16 +88,18 @@ int misc_init_r (void)
 	return (0);
 }
 
+
 /*
  * Check Board Identity:
  */
+
 int checkboard (void)
 {
 	char str[64];
 	int i = getenv_r ("serial#", str, sizeof(str));
 	int flashcnt;
 	int delay;
-	u8 *led_reg = (u8 *)(CAN_BA + 0x1000);
+	volatile unsigned char *led_reg = (unsigned char *)((ulong)CAN_BA + 0x1000);
 
 	puts ("Board: ");
 
@@ -106,23 +109,42 @@ int checkboard (void)
 		puts(str);
 	}
 
-	printf(" (PLD-Version=%02d)\n", in_8(led_reg));
+	printf(" (PLD-Version=%02d)\n", *led_reg);
 
 	/*
 	 * Flash LEDs
 	 */
 	for (flashcnt = 0; flashcnt < 3; flashcnt++) {
-		out_8(led_reg, 0x40);        /* LED_B..D off */
+		*led_reg = 0x40;        /* LED_B..D off */
 		for (delay = 0; delay < 100; delay++)
 			udelay(1000);
-		out_8(led_reg, 0x47);        /* LED_B..D on */
+		*led_reg = 0x47;        /* LED_B..D on */
 		for (delay = 0; delay < 50; delay++)
 			udelay(1000);
 	}
-	out_8(led_reg, 0x40);
+	*led_reg = 0x40;
 
 	return 0;
 }
+
+/* ------------------------------------------------------------------------- */
+
+long int initdram (int board_type)
+{
+	unsigned long val;
+
+	mtdcr(memcfga, mem_mb0cf);
+	val = mfdcr(memcfgd);
+
+#if 0
+	printf("\nmb0cf=%x\n", val); /* test-only */
+	printf("strap=%x\n", mfdcr(strap)); /* test-only */
+#endif
+
+	return (4*1024*1024 << ((val & 0x000e0000) >> 17));
+}
+
+/* ------------------------------------------------------------------------- */
 
 void reset_phy(void)
 {

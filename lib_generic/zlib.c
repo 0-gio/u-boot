@@ -27,7 +27,7 @@
 
 #define _Z_UTIL_H
 
-#include "u-boot/zlib.h"
+#include "zlib.h"
 
 #ifndef local
 #  define local static
@@ -1115,7 +1115,7 @@ z_stream *z;
 	n -= t;
 	z->total_out += t;
 	s->read = q;    /* drag read pointer forward */
-/*      WRAP  */	/* expand WRAP macro by hand to handle s->read */
+/*      WRAP  */ 	/* expand WRAP macro by hand to handle s->read */
 	if (q == s->end) {
 	    s->read = q = s->window;
 	    m = WAVAIL;
@@ -2101,7 +2101,9 @@ z_stream *z;
 
 /* From: zutil.c,v 1.8 1995/05/03 17:27:12 jloup Exp */
 
+#ifndef COMPRESSED_UBOOT
 char *zlib_version = ZLIB_VERSION;
+#endif
 
 char *z_errmsg[] = {
 "stream end",          /* Z_STREAM_END    1 */

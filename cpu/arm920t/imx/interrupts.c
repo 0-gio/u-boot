@@ -8,7 +8,7 @@
  * Alex Zuepke <azu@sysgo.de>
  *
  * (C) Copyright 2002
- * Gary Jennejohn, DENX Software Engineering, <garyj@denx.de>
+ * Gary Jennejohn, DENX Software Engineering, <gj@denx.de>
  *
  * See file CREDITS for list of people who contributed to this
  * project.
@@ -60,7 +60,7 @@ void reset_timer (void)
 
 ulong get_timer (ulong base)
 {
-	return get_timer_masked() - base;
+	return get_timer_masked ();
 }
 
 void set_timer (ulong t)
@@ -112,7 +112,7 @@ ulong get_tbclk (void)
 {
 	ulong tbclk;
 
-	tbclk = CONFIG_SYS_HZ;
+	tbclk = CFG_HZ;
 
 	return tbclk;
 }

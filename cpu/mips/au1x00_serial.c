@@ -26,6 +26,9 @@
  */
 
 #include <config.h>
+
+#ifdef CONFIG_AU1X00
+
 #include <common.h>
 #include <asm/au1x00.h>
 
@@ -76,7 +79,7 @@ void serial_setbrg (void)
 	sd = (*sys_powerctrl & 0x03) + 2;
 
 	/* calulate 2x baudrate and round */
-	divisorx2 = ((CONFIG_SYS_MIPS_TIMER_FREQ/(sd * 16 * CONFIG_BAUDRATE)));
+	divisorx2 = ((CFG_HZ/(sd * 16 * CONFIG_BAUDRATE)));
 
 	if (divisorx2 & 0x01)
 		divisorx2 = divisorx2 + 1;
@@ -129,3 +132,4 @@ int serial_tstc (void)
 	}
 	return 0;
 }
+#endif /* CONFIG_SERIAL_AU1X00 */

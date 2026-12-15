@@ -5,7 +5,7 @@
  *                     Steven J. Hill <sjhill@cotw.com>
  *		       Thomas Gleixner <gleixner@autronix.de>
  *
- * $Id: nand.h,v 1.7 2003/07/24 23:30:46 a0384864 Exp $
+ * $Id: //depot/sw/releases/9.5/boot/u-boot/include/linux/mtd/nand_legacy.h#1 $
  *
  * This program is free software; you can redistribute it and/or modify
  * it under the terms of the GNU General Public License version 2 as
@@ -36,13 +36,8 @@
 #ifndef __LINUX_MTD_NAND_LEGACY_H
 #define __LINUX_MTD_NAND_LEGACY_H
 
-#ifndef CONFIG_NAND_LEGACY
+#ifndef CFG_NAND_LEGACY
 #error This module is for the legacy NAND support
-#endif
-
-/* The maximum number of NAND chips in an array */
-#ifndef CONFIG_SYS_NAND_MAX_CHIPS
-#define CONFIG_SYS_NAND_MAX_CHIPS	1
 #endif
 
 /*
@@ -58,6 +53,18 @@
 #define NAND_CMD_READID		0x90
 #define NAND_CMD_ERASE2		0xd0
 #define NAND_CMD_RESET		0xff
+
+/*
+ * Enumeration for NAND flash chip state
+ */
+typedef enum {
+	FL_READY,
+	FL_READING,
+	FL_WRITING,
+	FL_ERASING,
+	FL_SYNCING
+} nand_state_t;
+
 
 /*
  * NAND Private Flash Chip Data
@@ -97,12 +104,12 @@ struct Nand {
 };
 
 struct nand_chip {
-	int		page_shift;
-	u_char		*data_buf;
-	u_char		*data_cache;
+	int 		page_shift;
+	u_char 		*data_buf;
+	u_char 		*data_cache;
 	int		cache_page;
-	u_char		ecc_code_buf[6];
-	u_char		reserved[2];
+	u_char 		ecc_code_buf[6];
+	u_char 		reserved[2];
 	char ChipID; /* Type of DiskOnChip */
 	struct Nand *chips;
 	int chipshift;

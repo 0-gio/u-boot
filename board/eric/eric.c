@@ -31,8 +31,6 @@
 #define PPC405GP_GPIO0_ODR     0xef600718	/* GPIO Open Drain */
 #define PPC405GP_GPIO0_IR      0xef60071c	/* GPIO Input */
 
-void sdram_init(void);
-
 int board_early_init_f (void)
 {
 
@@ -121,7 +119,7 @@ int checkboard (void)
 */
 /* ------------------------------------------------------------------------- */
 /* ------------------------------------------------------------------------- */
-phys_size_t initdram (int board_type)
+long int initdram (int board_type)
 {
 #ifndef CONFIG_ERIC
 	int i;
@@ -129,12 +127,6 @@ phys_size_t initdram (int board_type)
 	int TotalSize;
 #endif
 
-	/*
-	 * ToDo: Move the asm init routine sdram_init() to this C file,
-	 * or even better use some common ppc4xx code available
-	 * in cpu/ppc4xx
-	 */
-	sdram_init();
 
 #ifdef CONFIG_ERIC
 	/*
@@ -142,7 +134,7 @@ phys_size_t initdram (int board_type)
 	 * so let init.S do the init job for SDRAM
 	 * and simply return 32MByte here
 	 */
-	return (CONFIG_SYS_SDRAM_SIZE * 1024 * 1024);
+	return (CFG_SDRAM_SIZE * 1024 * 1024);
 #else
 
 	/* Read Serial Presence Detect Information */

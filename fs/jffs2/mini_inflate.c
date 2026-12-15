@@ -1,6 +1,6 @@
 /*-------------------------------------------------------------------------
  * Filename:      mini_inflate.c
- * Version:       $Id: mini_inflate.c,v 1.3 2002/01/24 22:58:42 rfeany Exp $
+ * Version:       $Id: //depot/sw/releases/9.5/boot/u-boot/fs/jffs2/mini_inflate.c#1 $
  * Copyright:     Copyright (C) 2001, Russ Dill
  * Author:        Russ Dill <Russ.Dill@asu.edu>
  * Description:   Mini inflate implementation (RFC 1951)
@@ -24,6 +24,9 @@
  */
 
 #include <config.h>
+
+#if (CONFIG_COMMANDS & CFG_CMD_JFFS2)
+
 #include <jffs2/mini_inflate.h>
 
 /* The order that the code lengths in section 3.2.7 are in */
@@ -389,3 +392,5 @@ long decompress_block(unsigned char *dest, unsigned char *source,
 #endif
 	return stream.error ? -stream.error : stream.decoded;
 }
+
+#endif /* CFG_CMD_JFFS2 */

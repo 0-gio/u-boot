@@ -28,7 +28,6 @@
 #include <linux/mtd/doc2000.h>
 #include <watchdog.h>
 #include <pci.h>
-#include <netdev.h>
 
 #include "hardware.h"
 #include "pcippc2.h"
@@ -64,7 +63,7 @@ u32 pcippc2_sdram_size (void)
 	return in32 (REG (CPC0, RGBAN1));
 }
 
-phys_size_t initdram (int board_type)
+long initdram (int board_type)
 {
 	return cpc710_ram_init ();
 }
@@ -203,7 +202,7 @@ void watchdog_reset (void)
 		enable_interrupts ();
 }
 
-#if defined(CONFIG_CMD_BSP)
+#if (CONFIG_COMMANDS & CFG_CMD_BSP)
 int do_wd (cmd_tbl_t *cmdtp, int flag, int argc, char *argv[])
 {
 	switch (argc) {
@@ -230,22 +229,17 @@ int do_wd (cmd_tbl_t *cmdtp, int flag, int argc, char *argv[])
 	default:
 		break;
 	}
-	cmd_usage(cmdtp);
+	printf ("Usage:\n%s\n", cmdtp->usage);
 	return 1;
 }
 
 U_BOOT_CMD(
 	wd,	2,	1,	do_wd,
-	"check and set watchdog",
+	"wd      - check and set watchdog\n",
 	"on   - switch watchDog on\n"
 	"wd off  - switch watchdog off\n"
 	"wd      - print current status\n"
 );
 
-#endif
+#endif	/* CFG_CMD_BSP */
 #endif	/* CONFIG_WATCHDOG */
-
-int board_eth_init(bd_t *bis)
-{
-	return pci_eth_init(bis);
-}

@@ -25,6 +25,9 @@
  */
 
 #include <common.h>
+
+#if defined(CFG_ENV_IS_NOWHERE) /* Environment is nowhere */
+
 #include <command.h>
 #include <environment.h>
 #include <linux/stddef.h>
@@ -58,3 +61,5 @@ int  env_init(void)
 
 	return (0);
 }
+
+#endif /* CFG_ENV_IS_NOWHERE) */

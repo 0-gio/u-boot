@@ -24,6 +24,8 @@
  */
 
 #include <common.h>
+
+#if (CONFIG_COMMANDS & CFG_CMD_EXT2)
 #include <ext2fs.h>
 #include <malloc.h>
 #include <asm/byteorder.h>
@@ -434,7 +436,7 @@ int ext2fs_read_file
 				return (-1);
 			}
 		} else {
-			memset (buf, 0, blocksize - skipfirst);
+			memset (buf, blocksize - skipfirst, 0);
 		}
 		buf += blocksize - skipfirst;
 	}
@@ -872,3 +874,5 @@ fail:
 	ext2fs_root = NULL;
 	return (0);
 }
+
+#endif /* CFG_CMD_EXT2FS */

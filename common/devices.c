@@ -36,30 +36,30 @@
 
 DECLARE_GLOBAL_DATA_PTR;
 
-static device_t devs;
+list_t devlist = 0;
 device_t *stdio_devices[] = { NULL, NULL, NULL };
 char *stdio_names[MAX_FILES] = { "stdin", "stdout", "stderr" };
 
-#if defined(CONFIG_SPLASH_SCREEN) && !defined(CONFIG_SYS_DEVICE_NULLDEV)
-#define	CONFIG_SYS_DEVICE_NULLDEV	1
+#if defined(CONFIG_SPLASH_SCREEN) && !defined(CFG_DEVICE_NULLDEV)
+#define	CFG_DEVICE_NULLDEV	1
 #endif
 
 
-#ifdef CONFIG_SYS_DEVICE_NULLDEV
+#ifdef CFG_DEVICE_NULLDEV
 void nulldev_putc(const char c)
 {
-	/* nulldev is empty! */
+  /* nulldev is empty! */
 }
 
 void nulldev_puts(const char *s)
 {
-	/* nulldev is empty! */
+  /* nulldev is empty! */
 }
 
 int nulldev_input(void)
 {
-	/* nulldev is empty! */
-	return 0;
+  /* nulldev is empty! */
+  return 0;
 }
 #endif
 
@@ -90,7 +90,7 @@ static void drv_system_init (void)
 
 	device_register (&dev);
 
-#ifdef CONFIG_SYS_DEVICE_NULLDEV
+#ifdef CFG_DEVICE_NULLDEV
 	memset (&dev, 0, sizeof (dev));
 
 	strcpy (dev.name, "nulldev");
@@ -108,72 +108,33 @@ static void drv_system_init (void)
  * DEVICES
  **************************************************************************
  */
-struct list_head* device_get_list(void)
-{
-	return &(devs.list);
-}
-
-device_t* device_get_by_name(char* name)
-{
-	struct list_head *pos;
-	device_t *dev;
-
-	if(!name)
-		return NULL;
-
-	list_for_each(pos, &(devs.list)) {
-		dev = list_entry(pos, device_t, list);
-		if(strcmp(dev->name, name) == 0)
-			return dev;
-	}
-
-	return NULL;
-}
-
-device_t* device_clone(device_t *dev)
-{
-	device_t *_dev;
-
-	if(!dev)
-		return NULL;
-
-	_dev = calloc(1, sizeof(device_t));
-
-	if(!_dev)
-		return NULL;
-
-	memcpy(_dev, dev, sizeof(device_t));
-	strncpy(_dev->name, dev->name, 16);
-
-	return _dev;
-}
 
 int device_register (device_t * dev)
 {
-	device_t *_dev;
-
-	_dev = device_clone(dev);
-	if(!_dev)
-		return -1;
-	list_add_tail(&(_dev->list), &(devs.list));
+	ListInsertItem (devlist, dev, LIST_END);
 	return 0;
 }
 
 /* deregister the device "devname".
  * returns 0 if success, -1 if device is assigned and 1 if devname not found
  */
-#ifdef	CONFIG_SYS_DEVICE_DEREGISTER
+#ifdef	CFG_DEVICE_DEREGISTER
 int device_deregister(char *devname)
 {
-	int l;
-	struct list_head *pos;
-	device_t *dev;
+	int i,l,dev_index;
+	device_t *dev = NULL;
 	char temp_names[3][8];
 
-	dev = device_get_by_name(devname);
-
-	if(!dev) /* device not found */
-		return -1;
+	dev_index=-1;
+	for (i=1; i<=ListNumItems(devlist); i++) {
+		dev = ListGetPtrToItem (devlist, i);
+		if(strcmp(dev->name,devname)==0) {
+			dev_index=i;
+			break;
+		}
+	}
+	if(dev_index<0) /* device not found */
+		return 0;
 	/* get stdio devices (ListRemoveItem changes the dev list) */
 	for (l=0 ; l< MAX_FILES; l++) {
 		if (stdio_devices[l] == dev) {
@@ -184,24 +145,23 @@ int device_deregister(char *devname)
 			stdio_devices[l]->name,
 			sizeof(stdio_devices[l]->name));
 	}
-
-	list_del(&(dev->list));
-
+	ListRemoveItem(devlist,NULL,dev_index);
 	/* reassign Device list */
-	list_for_each(pos, &(devs.list)) {
-		dev = list_entry(pos, device_t, list);
+	for (i=1; i<=ListNumItems(devlist); i++) {
+		dev = ListGetPtrToItem (devlist, i);
 		for (l=0 ; l< MAX_FILES; l++) {
-			if(strcmp(dev->name, temp_names[l]) == 0)
+			if(strcmp(dev->name,temp_names[l])==0) {
 				stdio_devices[l] = dev;
+			}
 		}
 	}
 	return 0;
 }
-#endif	/* CONFIG_SYS_DEVICE_DEREGISTER */
+#endif	/* CFG_DEVICE_DEREGISTER */
 
 int devices_init (void)
 {
-#ifndef CONFIG_ARM	/* already relocated for current ARM implementation */
+#ifndef CONFIG_ARM     /* already relocated for current ARM implementation */
 	ulong relocation_offset = gd->reloc_off;
 	int i;
 
@@ -213,13 +173,14 @@ int devices_init (void)
 #endif
 
 	/* Initialize the list */
-	INIT_LIST_HEAD(&(devs.list));
+	devlist = ListCreate (sizeof (device_t));
 
-#ifdef CONFIG_ARM_DCC_MULTI
-	drv_arm_dcc_init ();
-#endif
+	if (devlist == NULL) {
+		eputs ("Cannot initialize the list of devices!\n");
+		return -1;
+	}
 #if defined(CONFIG_HARD_I2C) || defined(CONFIG_SOFT_I2C)
-	i2c_init (CONFIG_SYS_I2C_SPEED, CONFIG_SYS_I2C_SLAVE);
+	i2c_init (CFG_I2C_SPEED, CFG_I2C_SLAVE);
 #endif
 #ifdef CONFIG_LCD
 	drv_lcd_init ();
@@ -243,9 +204,13 @@ int devices_init (void)
 #ifdef CONFIG_NETCONSOLE
 	drv_nc_init ();
 #endif
-#ifdef CONFIG_JTAG_CONSOLE
-	drv_jtag_console_init ();
-#endif
 
 	return (0);
+}
+
+int devices_done (void)
+{
+	ListDispose (devlist);
+
+	return 0;
 }

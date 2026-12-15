@@ -1,8 +1,6 @@
 #
-# (C) Copyright 2007-2008 Michal Simek
-# Michal SIMEK <monstr@monstr.eu>
-#
 # (C) Copyright 2004 Atmark Techno, Inc.
+#
 # Yasushi SHOJI <yashi@atmark-techno.com>
 #
 # See file CREDITS for list of people who contributed to this
@@ -24,4 +22,16 @@
 # MA 02111-1307 USA
 #
 
-PLATFORM_CPPFLAGS += -ffixed-r31 -D__microblaze__
+PLATFORM_CPPFLAGS += -ffixed-r31
+
+ifdef CONFIG_MICROBLAZE_HARD_MULT
+PLATFORM_CPPFLAGS += -mno-xl-soft-mul
+endif
+
+ifdef CONFIG_MICROBLAZE_HARD_DIV
+PLATFORM_CPPFLAGS += -mno-xl-soft-div
+endif
+
+ifdef CONFIG_MICROBLAZE_HARD_BARREL
+PLATFORM_CPPFLAGS += -mxl-barrel-shift
+endif

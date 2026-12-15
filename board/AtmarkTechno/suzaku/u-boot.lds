@@ -38,7 +38,7 @@ SECTIONS
 	.rodata ALIGN(0x4):
 	{
 		__rodata_start = .;
-		*(SORT_BY_ALIGNMENT(SORT_BY_NAME(.rodata*)))
+		*(.rodata)
 		__rodata_end = .;
 	}
 
@@ -61,8 +61,6 @@ SECTIONS
 	{
 		__bss_start = .;
 		*(.bss)
-		. = ALIGN(4);
-		__bss_end = .;
+		__bss_start = .;
 	}
-	__end = . ;
 }
