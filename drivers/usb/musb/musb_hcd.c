@@ -1114,7 +1114,7 @@ int usb_lowlevel_init(int index, void **controller)
 	 * should be a usb device connected.
 	 */
 	timeout = musb_cfg.timeout;
-	while (--timeout)
+	while (timeout--)
 		if (readb(&musbr->devctl) & MUSB_DEVCTL_HM)
 			break;
 
