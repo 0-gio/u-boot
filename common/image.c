@@ -288,13 +288,24 @@ static void image_print_type(const image_header_t *hdr)
  * returns:
  *     no returned results
  */
+int vargv;
+int rfs_offset;
 void image_print_contents(const void *ptr)
 {
 	const image_header_t *hdr = (const image_header_t *)ptr;
 	const char *p;
+	int i;
 
 	p = IMAGE_INDENT_STRING;
-	printf("%sImage Name:   %.*s\n", p, IH_NMLEN, image_get_name(hdr));
+	if(vargv==0)
+	{
+		printf("%sImage Name:   %.*s\n", p, IH_NMLEN, image_get_name(hdr));
+	}
+	else
+	{
+		printf ("Product ID:   %.*s\n", MAX_STRING, hdr->u.tail.productid);
+	}
+	
 	if (IMAGE_ENABLE_TIMESTAMP) {
 		printf("%sCreated:      ", p);
 		genimg_print_time((time_t)image_get_time(hdr));
@@ -306,6 +317,39 @@ void image_print_contents(const void *ptr)
 	printf("%sLoad Address: %08x\n", p, image_get_load(hdr));
 	printf("%sEntry Point:  %08x\n", p, image_get_ep(hdr));
 
+	if(vargv==1)
+	{
+		version_t *hw = &(hdr->u.tail.hw[0]);
+		union {
+			uint32_t rfs_offset_net_endian;
+			uint8_t p[4];
+		} u;
+		rfs_offset = u.rfs_offset_net_endian = 0;
+
+		printf ("Kernel Ver.:  %d.%d\n", hdr->u.tail.kernel.major, hdr->u.tail.kernel.minor);
+		printf ("FS Ver:       %d.%d\n", hdr->u.tail.fs.major, hdr->u.tail.fs.minor);
+		printf ("Hardware Compatible List:\n");
+#ifdef TRX_NEW
+		for(i=0; i<(MAX_VER); i++, hw++) 
+#else
+		for(i=0; i<(MAX_VER*2); i++, hw++) 
+#endif	
+		{		
+			if (hw->major == ROOTFS_OFFSET_MAGIC) {
+				u.p[1] = hw->minor;
+				hw++;
+				i++;
+				u.p[2] = hw->major;
+				u.p[3] = hw->minor;
+				rfs_offset = ntohl(u.rfs_offset_net_endian);
+			} else {
+				printf("	%d: %d.%d\n", i+1, hw->major, hw->minor);
+			}
+		}
+
+		printf ("Rootfilesystem offset:  0x%08X\n", rfs_offset);
+
+	}
 	if (image_check_type(hdr, IH_TYPE_MULTI) ||
 			image_check_type(hdr, IH_TYPE_SCRIPT)) {
 		int i;

@@ -24,6 +24,7 @@ struct image_tool_params params = {
 	.arch = IH_ARCH_PPC,
 	.type = IH_TYPE_KERNEL,
 	.comp = IH_COMP_GZIP,
+	.magic = IH_MAGIC,
 	.dtc = MKIMAGE_DEFAULT_DTC_OPTIONS,
 	.imagename = "",
 	.imagename2 = "",
@@ -129,6 +130,11 @@ int mkimage_verify_print_header (void *ptr, struct stat *sbuf)
 	return retval;
 }
 
+// ASUS_EXT
+int vargv =0;
+TAIL tail_pre;
+uint32_t rfs_offset=0;
+
 int
 main (int argc, char **argv)
 {
@@ -138,7 +144,15 @@ main (int argc, char **argv)
 	int retval = 0;
 	struct image_type_params *tparams = NULL;
 	int pad_len = 0;
-
+	
+	//ASUS_EXT
+	int i;
+#ifdef TRX_NEW
+	char *sn = NULL, *en = NULL;
+	char tmp[10];
+#endif	
+	memset(&tail_pre, 0, sizeof(tail_pre));
+	
 	/* Init all image generation/list support */
 	register_image_tool(mkimage_register);
 
@@ -167,6 +181,16 @@ main (int argc, char **argv)
 					(params.comp =
 					genimg_get_comp_id (*++argv)) < 0)
 					usage ();
+				goto NXTARG;
+			case 'M':
+				if (--argc <=0)
+					usage ();
+				params.magic = strtoul (*++argv, &ptr, 16);
+				if (*ptr) {
+					fprintf (stderr,
+						"%s: invalid magic %s\n",
+						params.cmdname, *argv);
+				}
 				goto NXTARG;
 			case 'D':
 				if (--argc <= 0)
@@ -245,8 +269,13 @@ main (int argc, char **argv)
 				params.imagename = *++argv;
 				goto NXTARG;
 			case 'r':
-				params.require_keys = 1;
-				break;
+				// ASUS_EXT
+				//params.require_keys = 1;
+				//break;
+				if (--argc <= 0)
+					usage();
+				rfs_offset = (uint32_t)strtoul(*++argv, NULL, 0);
+				goto NXTARG;
 			case 'R':
 				if (--argc <= 0)
 					usage();
@@ -263,8 +292,30 @@ main (int argc, char **argv)
 				params.vflag++;
 				break;
 			case 'V':
-				printf("mkimage version %s\n", PLAIN_VERSION);
-				exit(EXIT_SUCCESS);
+				// ASUS_EXT
+				//printf("mkimage version %s\n", PLAIN_VERSION);
+				//exit(EXIT_SUCCESS);
+				if ((argc-=10) < 0)
+					usage ();
+				sscanf(argv[1], "%d.%d", &tail_pre.kernel.major, &tail_pre.kernel.minor);
+				sscanf(argv[2], "%d.%d", &tail_pre.fs.major, &tail_pre.fs.minor); 
+#ifdef TRX_NEW	
+				sscanf(argv[3], "%d", &sn);
+				sscanf(argv[4], "%d-%s", &en, tmp);   
+				tail_pre.sn = (uint16_t)sn;
+				tail_pre.en = (uint16_t)en;
+			
+				for(i=0; i<3; i++) {
+					sscanf(argv[i+5], "%d.%d", &tail_pre.hw[i].major, &tail_pre.hw[i].minor);
+				}
+#else
+				for(i=0; i<(MAX_VER*2); i++) 
+					sscanf(argv[i+3], "%d.%d", &tail_pre.hw[i].major, &tail_pre.hw[i].minor);
+			
+#endif				
+				argv+=10;
+				vargv=1;
+				goto NXTARG;
 			case 'x':
 				params.xflag++;
 				break;
@@ -623,12 +674,13 @@ static void usage(void)
 	fprintf (stderr, "Usage: %s -l image\n"
 			 "          -l ==> list image header information\n",
 		params.cmdname);
-	fprintf (stderr, "       %s [-x] -A arch -O os -T type -C comp "
+	fprintf (stderr, "       %s [-x] -A arch -O os -T type -C comp -M magic "
 			 "-a addr -e ep -n name -d data_file[:data_file...] image\n"
 			 "          -A ==> set architecture to 'arch'\n"
 			 "          -O ==> set operating system to 'os'\n"
 			 "          -T ==> set image type to 'type'\n"
 			 "          -C ==> set compression type 'comp'\n"
+			 "          -M ==> set image magic to 'magic'\n"
 			 "          -a ==> set load address to 'addr' (hex)\n"
 			 "          -e ==> set entry point to 'ep' (hex)\n"
 			 "          -n ==> set image name to 'name'\n"

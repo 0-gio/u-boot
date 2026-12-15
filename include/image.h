@@ -17,7 +17,6 @@
 #define __IMAGE_H__
 
 #include "compiler.h"
-#include <asm/byteorder.h>
 
 /* Define this to avoid #ifdefs later on */
 struct lmb;
@@ -43,6 +42,10 @@ struct lmb;
 #define IMAGE_INDENT_STRING	"   "
 
 #endif /* USE_HOSTCC */
+
+#ifndef ulong
+#define ulong unsigned long
+#endif
 
 #if defined(CONFIG_FIT)
 #include <hash.h>
@@ -253,19 +256,63 @@ struct lmb;
  * Legacy format image header,
  * all data in network byte order (aka natural aka bigendian).
  */
-typedef struct image_header {
-	__be32		ih_magic;	/* Image Header Magic Number	*/
-	__be32		ih_hcrc;	/* Image Header CRC Checksum	*/
-	__be32		ih_time;	/* Image Creation Timestamp	*/
-	__be32		ih_size;	/* Image Data Size		*/
-	__be32		ih_load;	/* Data	 Load  Address		*/
-	__be32		ih_ep;		/* Entry Point Address		*/
-	__be32		ih_dcrc;	/* Image Data CRC Checksum	*/
+
+// ASUS_EXT
+#define MAX_STRING 12
+#ifdef TRX_NEW	
+#define MAX_VER 5
+#else
+#define MAX_VER 4
+#endif 
+
+/* If hw[i].kernel == ROOTFS_OFFSET_MAGIC,
+ * rootfilesystem offset (uImage header size + kernel size)
+ * can be calculated by following equation:
+ * (hw[i].minor << 16) | (hw[i+1].major << 8) | (hw[i+1].minor)
+ */
+
+#define ROOTFS_OFFSET_MAGIC	0xA9	/* Occupy two version_t		*/
+
+typedef struct {
+	uint8_t major;
+	uint8_t minor; 
+} version_t;
+
+typedef struct {
+	version_t kernel;
+	version_t fs;
+	char	  productid[MAX_STRING];
+#ifdef TRX_NEW	
+	uint16_t  sn;
+	uint16_t  en;
+	uint8_t   pkey;
+	uint8_t   key;
+	version_t hw[MAX_VER];
+#else	
+	version_t hw[MAX_VER*2];	
+#endif	
+} TAIL;
+// ASUS_EXT
+ 
+ typedef struct image_header {
+	uint32_t	ih_magic;	/* Image Header Magic Number	*/
+	uint32_t	ih_hcrc;	/* Image Header CRC Checksum	*/
+	uint32_t	ih_time;	/* Image Creation Timestamp	*/
+	uint32_t	ih_size;	/* Image Data Size		*/
+	uint32_t	ih_load;	/* Data	 Load  Address		*/
+	uint32_t	ih_ep;		/* Entry Point Address		*/
+	uint32_t	ih_dcrc;	/* Image Data CRC Checksum	*/
 	uint8_t		ih_os;		/* Operating System		*/
 	uint8_t		ih_arch;	/* CPU architecture		*/
 	uint8_t		ih_type;	/* Image Type			*/
 	uint8_t		ih_comp;	/* Compression Type		*/
-	uint8_t		ih_name[IH_NMLEN];	/* Image Name		*/
+// ASUS_EXT	
+	//uint8_t		ih_name[IH_NMLEN];	/* Image Name		*/
+	union {
+		uint8_t		ih_name[IH_NMLEN];	/* Image Name		*/
+		TAIL		tail;		/* ASUS firmware infomation	*/
+	} u;
+// ASUS_EXT	
 } image_header_t;
 
 typedef struct image_info {
@@ -551,7 +598,7 @@ image_get_hdr_b(comp)		/* image_get_comp */
 
 static inline char *image_get_name(const image_header_t *hdr)
 {
-	return (char *)hdr->ih_name;
+	return (char *)hdr->u.ih_name;
 }
 
 static inline uint32_t image_get_data_size(const image_header_t *hdr)
