@@ -13,12 +13,26 @@
 #include <mmc.h>
 #include <sdhci.h>
 
+#if defined(CONFIG_FIXED_SDHCI_ALIGNED_BUFFER)
+void *aligned_buffer = (void *)CONFIG_FIXED_SDHCI_ALIGNED_BUFFER;
+#else
 void *aligned_buffer;
+#endif
+
+#define CACHE_LINE_SIZE	(CONFIG_SYS_CACHELINE_SIZE)
+
+__weak void sdhci_bus_pwr_off(struct sdhci_host *host)
+{
+	return;
+}
 
 static void sdhci_reset(struct sdhci_host *host, u8 mask)
 {
 	unsigned long timeout;
 
+	if (mask & SDHCI_RESET_ALL) {
+		sdhci_bus_pwr_off(host);
+	}
 	/* Wait max 100 ms */
 	timeout = 100;
 	sdhci_writeb(host, mask, SDHCI_SOFTWARE_RESET);
@@ -62,6 +76,111 @@ static void sdhci_transfer_pio(struct sdhci_host *host, struct mmc_data *data)
 			sdhci_writel(host, *(u32 *)offs, SDHCI_BUFFER);
 	}
 }
+
+#ifdef CONFIG_MMC_ADMA
+static struct adma_desc *sdhci_prepare_descriptors(void *data, uint32_t len)
+{
+	struct adma_desc *list;
+	uint32_t list_len = 0;
+	uint32_t remain = 0;
+	uint32_t i;
+	uint32_t table_len = 0;
+
+	if (len <= SDHCI_ADMA_DESC_LINE_SZ) {
+		list = (struct adma_desc *)memalign(CACHE_LINE_SIZE,
+				sizeof(struct adma_desc));
+
+		if (!list) {
+			printf("Error allocating memory\n");
+			assert(0);
+		} else {
+			list[0].addr = (uint32_t)data;
+			list[0].len = (len < SDHCI_ADMA_DESC_LINE_SZ) ? len :
+				(SDHCI_ADMA_DESC_LINE_SZ & 0xffff);
+			list[0].tran_att = SDHCI_ADMA_TRANS_VALID |
+				SDHCI_ADMA_TRANS_DATA | SDHCI_ADMA_TRANS_END;
+
+#if !defined(CONFIG_SYS_DCACHE_OFF)
+			flush_cache((unsigned long)list,
+				    sizeof(struct adma_desc));
+#endif
+		}
+	} else {
+		list_len = len / SDHCI_ADMA_DESC_LINE_SZ;
+		remain = len - (list_len * SDHCI_ADMA_DESC_LINE_SZ);
+
+		if (remain)
+			list_len++;
+
+		table_len = (list_len * sizeof(struct adma_desc));
+
+		list = (struct adma_desc *) memalign( CACHE_LINE_SIZE, table_len);
+
+		if (!list) {
+			printf("Allocating memory failed\n");
+			assert(0);
+		} else {
+			memset((void *)list, 0, table_len);
+
+			for (i = 0; i < (list_len - 1); i++) {
+				list[i].addr = (uint32_t)data;
+				list[i].len = (SDHCI_ADMA_DESC_LINE_SZ & 0xffff);
+				list[i].tran_att = SDHCI_ADMA_TRANS_VALID |
+					SDHCI_ADMA_TRANS_DATA;
+				data += SDHCI_ADMA_DESC_LINE_SZ;
+				len -= SDHCI_ADMA_DESC_LINE_SZ;
+			}
+
+			list[list_len - 1].addr = (uint32_t)data;
+			list[list_len - 1].len = (len < SDHCI_ADMA_DESC_LINE_SZ)
+				? len : (SDHCI_ADMA_DESC_LINE_SZ & 0xffff);
+			list[list_len - 1].tran_att = SDHCI_ADMA_TRANS_VALID |
+				SDHCI_ADMA_TRANS_DATA
+				| SDHCI_ADMA_TRANS_END;
+
+#if !defined(CONFIG_SYS_DCACHE_OFF)
+			flush_cache((unsigned long)list, table_len);
+#endif
+		}
+	}
+
+
+	return list;
+}
+
+struct adma_desc *sdhci_adma_transfer(struct sdhci_host *host, struct mmc_data *data)
+{
+	uint32_t sz;
+	void *dataptr;
+	struct adma_desc *adma_addr;
+
+	dataptr = data->dest;
+
+	if (data->blocksize)
+		sz = data->blocks * data->blocksize;
+	else
+		sz = data->blocks * SDHCI_MMC_BLK_SZ;
+
+	/* Prepare adma descriptors */
+	adma_addr = sdhci_prepare_descriptors(dataptr, sz);
+
+	/* Write adma address to adma register */
+	sdhci_writel(host, (uint32_t) adma_addr, SDHCI_ADM_ADDR_REG);
+
+	/* Write the block size */
+	if (data->blocksize)
+		sdhci_writew(host, data->blocksize, SDHCI_BLOCK_SIZE);
+	else
+		sdhci_writew(host, SDHCI_MMC_BLK_SZ, SDHCI_BLOCK_SIZE);
+
+	/*
+	 * Write block count in block count register
+	 */
+	sdhci_writew(host, data->blocks, SDHCI_BLOCK_COUNT);
+
+	return adma_addr;
+}
+#endif
 
 static int sdhci_transfer_data(struct sdhci_host *host, struct mmc_data *data,
 				unsigned int start_addr)
@@ -120,11 +239,11 @@ static int sdhci_transfer_data(struct sdhci_host *host, struct mmc_data *data,
  * in board config file.
  */
 #ifndef CONFIG_SDHCI_CMD_MAX_TIMEOUT
-#define CONFIG_SDHCI_CMD_MAX_TIMEOUT		3200
+#define CONFIG_SDHCI_CMD_MAX_TIMEOUT		5000
 #endif
-#define CONFIG_SDHCI_CMD_DEFAULT_TIMEOUT	100
+#define CONFIG_SDHCI_CMD_DEFAULT_TIMEOUT	1000
 
-int sdhci_send_command(struct mmc *mmc, struct mmc_cmd *cmd,
+static int sdhci_send_command(struct mmc *mmc, struct mmc_cmd *cmd,
 		       struct mmc_data *data)
 {
 	struct sdhci_host *host = mmc->priv;
@@ -133,14 +252,18 @@ int sdhci_send_command(struct mmc *mmc, struct mmc_cmd *cmd,
 	int trans_bytes = 0, is_aligned = 1;
 	u32 mask, flags, mode;
 	unsigned int time = 0, start_addr = 0;
-	unsigned int retry = 10000;
 	int mmc_dev = mmc->block_dev.dev;
+	unsigned start = get_timer(0);
+	struct adma_desc *adma_addr = NULL;
 
 	/* Timeout unit - ms */
 	static unsigned int cmd_timeout = CONFIG_SDHCI_CMD_DEFAULT_TIMEOUT;
 
 	sdhci_writel(host, SDHCI_INT_ALL_MASK, SDHCI_INT_STATUS);
-	mask = SDHCI_CMD_INHIBIT | SDHCI_DATA_INHIBIT;
+
+	mask = SDHCI_CMD_INHIBIT;
+	if ((data != NULL) || (cmd->resp_type & MMC_RSP_BUSY))
+		mask |= SDHCI_DATA_INHIBIT;
 
 	/* We shouldn't wait for data inihibit for stop commands, even
 	   though they might use busy signaling */
@@ -192,49 +315,82 @@ int sdhci_send_command(struct mmc *mmc, struct mmc_cmd *cmd,
 		if (data->flags == MMC_DATA_READ)
 			mode |= SDHCI_TRNS_READ;
 
-#ifdef CONFIG_MMC_SDMA
 		if (data->flags == MMC_DATA_READ)
-			start_addr = (unsigned int)data->dest;
+			start_addr = (unsigned long)data->dest;
 		else
-			start_addr = (unsigned int)data->src;
+			start_addr = (unsigned long)data->src;
+#ifdef CONFIG_MMC_SDMA
 		if ((host->quirks & SDHCI_QUIRK_32BIT_DMA_ADDR) &&
 				(start_addr & 0x7) != 0x0) {
 			is_aligned = 0;
-			start_addr = (unsigned int)aligned_buffer;
+			start_addr = (unsigned long)aligned_buffer;
 			if (data->flags != MMC_DATA_READ)
 				memcpy(aligned_buffer, data->src, trans_bytes);
 		}
 
+#if defined(CONFIG_FIXED_SDHCI_ALIGNED_BUFFER)
+		/*
+		 * Always use this bounce-buffer when
+		 * CONFIG_FIXED_SDHCI_ALIGNED_BUFFER is defined
+		 */
+		is_aligned = 0;
+		start_addr = (unsigned long)aligned_buffer;
+		if (data->flags != MMC_DATA_READ)
+			memcpy(aligned_buffer, data->src, trans_bytes);
+#endif
+
 		sdhci_writel(host, start_addr, SDHCI_DMA_ADDRESS);
 		mode |= SDHCI_TRNS_DMA;
+#endif
+
+#ifdef CONFIG_MMC_ADMA
+		mode |= SDHCI_TRNS_DMA;
+		adma_addr = sdhci_adma_transfer(host, data);
 #endif
 		sdhci_writew(host, SDHCI_MAKE_BLKSZ(SDHCI_DEFAULT_BOUNDARY_ARG,
 				data->blocksize),
 				SDHCI_BLOCK_SIZE);
 		sdhci_writew(host, data->blocks, SDHCI_BLOCK_COUNT);
 		sdhci_writew(host, mode, SDHCI_TRANSFER_MODE);
+	} else if (cmd->resp_type & MMC_RSP_BUSY) {
+		sdhci_writeb(host, 0xe, SDHCI_TIMEOUT_CONTROL);
 	}
 
 	sdhci_writel(host, cmd->cmdarg, SDHCI_ARGUMENT);
-#ifdef CONFIG_MMC_SDMA
+#if defined(CONFIG_MMC_SDMA) || (defined(CONFIG_MMC_ADMA) && \
+				!defined(CONFIG_SYS_DCACHE_OFF))
 	flush_cache(start_addr, trans_bytes);
 #endif
+	udelay(5);
+	cmd_timeout = CONFIG_SDHCI_CMD_DEFAULT_TIMEOUT;
 	sdhci_writew(host, SDHCI_MAKE_CMD(cmd->cmdidx, flags), SDHCI_COMMAND);
+	start = get_timer(0);
 	do {
 		stat = sdhci_readl(host, SDHCI_INT_STATUS);
 		if (stat & SDHCI_INT_ERROR)
 			break;
-		if (--retry == 0)
-			break;
+		if (get_timer(start) > cmd_timeout) {
+			if (2 * cmd_timeout <= CONFIG_SDHCI_CMD_MAX_TIMEOUT) {
+			cmd_timeout += cmd_timeout;
+			printf("%s: MMC: %d busy "
+				"timeout increasing to: %u ms.\n",
+				__func__, mmc_dev, cmd_timeout);
+			} else {
+				printf("timeout.\n");
+				ret = TIMEOUT;
+				goto end;
+			}
+		}
 	} while ((stat & mask) != mask);
 
-	if (retry == 0) {
+	if (get_timer(start) >= CONFIG_SDHCI_CMD_MAX_TIMEOUT) {
 		if (host->quirks & SDHCI_QUIRK_BROKEN_R1B)
-			return 0;
+			ret = 0;
 		else {
 			printf("%s: Timeout for status update!\n", __func__);
-			return TIMEOUT;
+			ret = TIMEOUT;
 		}
+		goto end;
 	}
 
 	if ((stat & (SDHCI_INT_ERROR | mask)) == mask) {
@@ -255,23 +411,44 @@ int sdhci_send_command(struct mmc *mmc, struct mmc_cmd *cmd,
 		if ((host->quirks & SDHCI_QUIRK_32BIT_DMA_ADDR) &&
 				!is_aligned && (data->flags == MMC_DATA_READ))
 			memcpy(data->dest, aligned_buffer, trans_bytes);
-		return 0;
+		ret = 0;
+		goto end;
 	}
 
 	sdhci_reset(host, SDHCI_RESET_CMD);
 	sdhci_reset(host, SDHCI_RESET_DATA);
 	if (stat & SDHCI_INT_TIMEOUT)
-		return TIMEOUT;
+		ret = TIMEOUT;
 	else
-		return COMM_ERR;
+		ret = COMM_ERR;
+end:
+	if (adma_addr)
+		free(adma_addr);
+	return ret;
 }
 
 static int sdhci_set_clock(struct mmc *mmc, unsigned int clock)
 {
 	struct sdhci_host *host = mmc->priv;
-	unsigned int div, clk, timeout;
+	unsigned int div, clk, timeout, reg;
 
-	sdhci_writew(host, 0, SDHCI_CLOCK_CONTROL);
+	/* Wait max 20 ms */
+	timeout = 200;
+	while (sdhci_readl(host, SDHCI_PRESENT_STATE) &
+			   (SDHCI_CMD_INHIBIT | SDHCI_DATA_INHIBIT)) {
+		if (timeout == 0) {
+			printf("%s: Timeout to wait cmd & data inhibit\n",
+			       __func__);
+			return -1;
+		}
+
+		timeout--;
+		udelay(100);
+	}
+
+	reg = sdhci_readw(host, SDHCI_CLOCK_CONTROL);
+	reg &= ~SDHCI_CLOCK_CARD_EN;
+	sdhci_writew(host, reg, SDHCI_CLOCK_CONTROL);
 
 	if (clock == 0)
 		return 0;
@@ -355,7 +532,7 @@ static void sdhci_set_power(struct sdhci_host *host, unsigned short power)
 	sdhci_writeb(host, pwr, SDHCI_POWER_CONTROL);
 }
 
-void sdhci_set_ios(struct mmc *mmc)
+static void sdhci_set_ios(struct mmc *mmc)
 {
 	u32 ctrl;
 	struct sdhci_host *host = mmc->priv;
@@ -374,7 +551,8 @@ void sdhci_set_ios(struct mmc *mmc)
 				(host->quirks & SDHCI_QUIRK_USE_WIDE8))
 			ctrl |= SDHCI_CTRL_8BITBUS;
 	} else {
-		if (SDHCI_GET_VERSION(host) >= SDHCI_SPEC_300)
+		if ((SDHCI_GET_VERSION(host) >= SDHCI_SPEC_300) ||
+				(host->quirks & SDHCI_QUIRK_USE_WIDE8))
 			ctrl &= ~SDHCI_CTRL_8BITBUS;
 		if (mmc->bus_width == 4)
 			ctrl |= SDHCI_CTRL_4BITBUS;
@@ -393,7 +571,7 @@ void sdhci_set_ios(struct mmc *mmc)
 	sdhci_writeb(host, ctrl, SDHCI_HOST_CONTROL);
 }
 
-int sdhci_init(struct mmc *mmc)
+static int sdhci_init(struct mmc *mmc)
 {
 	struct sdhci_host *host = mmc->priv;
 
@@ -406,12 +584,12 @@ int sdhci_init(struct mmc *mmc)
 		}
 	}
 
-	sdhci_set_power(host, fls(mmc->cfg->voltages) - 1);
+	sdhci_set_power(host, fls(host->cfg.voltages) - 1);
 
 	if (host->quirks & SDHCI_QUIRK_NO_CD) {
 		unsigned int status;
 
-		sdhci_writel(host, SDHCI_CTRL_CD_TEST_INS | SDHCI_CTRL_CD_TEST,
+		sdhci_writeb(host, SDHCI_CTRL_CD_TEST_INS | SDHCI_CTRL_CD_TEST,
 			SDHCI_HOST_CONTROL);
 
 		status = sdhci_readl(host, SDHCI_PRESENT_STATE);
@@ -430,6 +608,10 @@ int sdhci_init(struct mmc *mmc)
 	return 0;
 }
 
+__weak void mmc_iopad_config(struct sdhci_host *host)
+{
+	return;
+}
 
 static const struct mmc_ops sdhci_ops = {
 	.send_cmd	= sdhci_send_command,
@@ -490,8 +672,11 @@ int add_sdhci(struct sdhci_host *host, u32 max_clk, u32 min_clk)
 
 	if (host->quirks & SDHCI_QUIRK_BROKEN_VOLTAGE)
 		host->cfg.voltages |= host->voltages;
-
-	host->cfg.host_caps = MMC_MODE_HS | MMC_MODE_HS_52MHz | MMC_MODE_4BIT;
+#ifdef CONFIG_MMC_FORCE_CAP_4BIT_BUSWIDTH
+        host->cfg.host_caps = MMC_MODE_HS | MMC_MODE_HS_52MHz | MMC_MODE_4BIT;
+#else
+        host->cfg.host_caps = MMC_MODE_HS | MMC_MODE_HS_52MHz | MMC_MODE_8BIT;
+#endif
 	if (SDHCI_GET_VERSION(host) >= SDHCI_SPEC_300) {
 		if (caps & SDHCI_CAN_DO_8BIT)
 			host->cfg.host_caps |= MMC_MODE_8BIT;
@@ -503,11 +688,17 @@ int add_sdhci(struct sdhci_host *host, u32 max_clk, u32 min_clk)
 
 	sdhci_reset(host, SDHCI_RESET_ALL);
 
+	mmc_iopad_config(host);
+
 	host->mmc = mmc_create(&host->cfg, host);
 	if (host->mmc == NULL) {
 		printf("%s: mmc create fail!\n", __func__);
 		return -1;
 	}
+
+	host->dev_num = host->mmc->block_dev.dev;
+        host->mmc->has_init = 0;
+        host->mmc->init_in_progress = 0;
 
 	return 0;
 }

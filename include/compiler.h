@@ -58,11 +58,6 @@ typedef uint8_t __u8;
 typedef uint16_t __u16;
 typedef uint32_t __u32;
 typedef unsigned int uint;
-typedef uint64_t __u64;
-#ifndef linux
-typedef int __kernel_daddr_t;
-typedef unsigned int __kernel_ino_t;
-#endif
 
 #define uswap_16(x) \
 	((((x) & 0xff00) >> 8) | \
@@ -117,6 +112,14 @@ typedef unsigned int __kernel_ino_t;
 
 #else /* !USE_HOSTCC */
 
+#ifdef CONFIG_USE_STDINT
+/* Provided by gcc. */
+#include <stdint.h>
+#else
+/* Type for `void *' pointers. */
+typedef unsigned long int uintptr_t;
+#endif
+
 #include <linux/string.h>
 #include <linux/types.h>
 #include <asm/byteorder.h>
@@ -132,9 +135,6 @@ typedef unsigned int __kernel_ino_t;
  */
 #define __WORDSIZE	32
 #endif
-
-/* Type for `void *' pointers. */
-typedef unsigned long int uintptr_t;
 
 #endif /* USE_HOSTCC */
 

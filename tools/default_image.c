@@ -15,6 +15,8 @@
  */
 
 #include "imagetool.h"
+#include "mkimage.h"
+
 #include <image.h>
 #include <u-boot/crc.h>
 
@@ -53,9 +55,8 @@ static int image_verify_header(unsigned char *ptr, int image_size,
 	memcpy(hdr, ptr, sizeof(image_header_t));
 
 	if (be32_to_cpu(hdr->ih_magic) != IH_MAGIC) {
-		fprintf(stderr,
-			"%s: Bad Magic Number: \"%s\" is no valid image\n",
-			params->cmdname, params->imagefile);
+		debug("%s: Bad Magic Number: \"%s\" is no valid image\n",
+		      params->cmdname, params->imagefile);
 		return -FDT_ERR_BADMAGIC;
 	}
 
@@ -66,9 +67,8 @@ static int image_verify_header(unsigned char *ptr, int image_size,
 	hdr->ih_hcrc = cpu_to_be32(0);	/* clear for re-calculation */
 
 	if (crc32(0, data, len) != checksum) {
-		fprintf(stderr,
-			"%s: ERROR: \"%s\" has bad header checksum!\n",
-			params->cmdname, params->imagefile);
+		debug("%s: ERROR: \"%s\" has bad header checksum!\n",
+		      params->cmdname, params->imagefile);
 		return -FDT_ERR_BADSTATE;
 	}
 
@@ -77,36 +77,20 @@ static int image_verify_header(unsigned char *ptr, int image_size,
 
 	checksum = be32_to_cpu(hdr->ih_dcrc);
 	if (crc32(0, data, len) != checksum) {
-		fprintf(stderr,
-			"%s: ERROR: \"%s\" has corrupted data!\n",
-			params->cmdname, params->imagefile);
+		debug("%s: ERROR: \"%s\" has corrupted data!\n",
+		      params->cmdname, params->imagefile);
 		return -FDT_ERR_BADSTRUCTURE;
 	}
 	return 0;
 }
 
-TAIL tail_pre;
-uint32_t rfs_offset;
-int vargv;
-static void image_set_header(char *ptr, struct stat *sbuf, int ifd,
+static void image_set_header(void *ptr, struct stat *sbuf, int ifd,
 				struct image_tool_params *params)
 {
 	uint32_t checksum;
 	char *source_date_epoch;
-	struct tm *time_universal;
 	time_t time;
 
-	// ASUS_EXT
-#ifdef TRX_NEW
-	//char *sn = NULL, *en = NULL;
-	//char tmp[10];
-	uint8_t lrand = 0;
-	uint8_t rrand = 0;
-	uint32_t linux_offset = 0;
-	uint32_t rootfs_offset = 0;
-#endif	
-
-	
 	image_header_t * hdr = (image_header_t *)ptr;
 
 	checksum = crc32(0,
@@ -118,20 +102,17 @@ static void image_set_header(char *ptr, struct stat *sbuf, int ifd,
 	if (source_date_epoch != NULL) {
 		time = (time_t) strtol(source_date_epoch, NULL, 10);
 
-		time_universal = gmtime(&time);
-		if (time_universal == NULL) {
+		if (gmtime(&time) == NULL) {
 			fprintf(stderr, "%s: SOURCE_DATE_EPOCH is not valid\n",
 				__func__);
 			time = 0;
-		} else {
-			time = mktime(time_universal);
 		}
 	} else {
 		time = sbuf->st_mtime;
 	}
 
 	/* Build new header */
-	image_set_magic(hdr, params->magic);
+	image_set_magic(hdr, IH_MAGIC);
 	image_set_time(hdr, time);
 	image_set_size(hdr, sbuf->st_size - sizeof(image_header_t));
 	image_set_load(hdr, params->addr);
@@ -141,65 +122,8 @@ static void image_set_header(char *ptr, struct stat *sbuf, int ifd,
 	image_set_arch(hdr, params->arch);
 	image_set_type(hdr, params->type);
 	image_set_comp(hdr, params->comp);
-	//image_set_name(hdr, params->imagename);
 
-	if(vargv==0)
-	{
-		image_set_name(hdr, params->imagename);
-	}
-	else
-	{
-		strncpy((char *)tail_pre.productid, params->imagename, MAX_STRING);
-
-#ifdef TRX_NEW
-		linux_offset = rfs_offset / 2 ;  
-		lrand = *(ptr + linux_offset); //get kernel data
-	//printf("rfs_offset = %02x  lrand = %02x linux_offset=%02x\n", rfs_offset, lrand, linux_offset);	
-		rootfs_offset =  rfs_offset + ((sbuf->st_size  - rfs_offset) / 2 );
-		rrand = *(ptr + rootfs_offset);	//get rootfs data
-	//printf("rfs_offset = %02x  rrand = %02x  hdr->ih_size = %02x rootfs_offset=%02x\n", rfs_offset, rrand, sbuf->st_size - sizeof(image_header_t), rootfs_offset);		
-	
-	tail_pre.pkey = lrand; 
-
-	if (rrand== 0x0)
-		tail_pre.key = 0xfd + lrand % 3;
-	else
-		tail_pre.key = 0xff - rrand + lrand;
-
-	//printf ("Pkey:         %02x\n", tail_pre.pkey);
-	//printf ("Key:          %02x\n", tail_pre.key);     
-#endif	
-		tail_pre.hw[0].major = lrand + rrand;
-		tail_pre.hw[0].minor = lrand + 0xa1;
-		tail_pre.hw[1].major = 2 * lrand + rrand;
-		tail_pre.hw[1].minor = lrand + 0xb2;
-		tail_pre.hw[2].major = 3 * lrand + rrand;
-		tail_pre.hw[2].minor = lrand + 0xc3;
-
-		memcpy(&hdr->u.tail, &tail_pre, sizeof(TAIL));
-
-		if (rfs_offset) {
-#ifdef TRX_NEW	
-
-			version_t *v1 = &hdr->u.tail.hw[MAX_VER - 2], *v2 = v1+1;
-#else
-			version_t *v1 = &hdr->u.tail.hw[MAX_VER*2 - 2], *v2 = v1+1;
-#endif			
-			union {
-				uint32_t rfs_offset_net_endian;
-				uint8_t p[4];
-			} u;
-			u.rfs_offset_net_endian = htonl(rfs_offset);
-
-			if (v1->major || v1->minor || v2->major || v2->minor)
-				printf("Hardware Compatible List: %d.%d and %d.%d are override by rootfilesystem offset.\n",
-					v1->major, v1->minor, v2->major, v2->minor);
-			v1->major = ROOTFS_OFFSET_MAGIC;
-			v1->minor = u.p[1];
-			v2->major = u.p[2];
-			v2->minor = u.p[3];
-		}
-	}	
+	image_set_name(hdr, params->imagename);
 
 	checksum = crc32(0, (const unsigned char *)hdr,
 				sizeof(image_header_t));
@@ -207,33 +131,7 @@ static void image_set_header(char *ptr, struct stat *sbuf, int ifd,
 	image_set_hcrc(hdr, checksum);
 }
 
-static int image_save_datafile(struct image_tool_params *params,
-			       ulong file_data, ulong file_len)
-{
-	int dfd;
-	const char *datafile = params->outfile;
-
-	dfd = open(datafile, O_RDWR | O_CREAT | O_TRUNC | O_BINARY,
-		   S_IRUSR | S_IWUSR);
-	if (dfd < 0) {
-		fprintf(stderr, "%s: Can't open \"%s\": %s\n",
-			params->cmdname, datafile, strerror(errno));
-		return -1;
-	}
-
-	if (write(dfd, (void *)file_data, file_len) != (ssize_t)file_len) {
-		fprintf(stderr, "%s: Write error on \"%s\": %s\n",
-			params->cmdname, datafile, strerror(errno));
-		close(dfd);
-		return -1;
-	}
-
-	close(dfd);
-
-	return 0;
-}
-
-static int image_extract_datafile(void *ptr, struct image_tool_params *params)
+static int image_extract_subimage(void *ptr, struct image_tool_params *params)
 {
 	const image_header_t *hdr = (const image_header_t *)ptr;
 	ulong file_data;
@@ -260,25 +158,23 @@ static int image_extract_datafile(void *ptr, struct image_tool_params *params)
 	}
 
 	/* save the "data file" into the file system */
-	return image_save_datafile(params, file_data, file_len);
+	return imagetool_save_subimage(params->outfile, file_data, file_len);
 }
 
 /*
  * Default image type parameters definition
  */
-static struct image_type_params defimage_params = {
-	.name = "Default Image support",
-	.header_size = sizeof(image_header_t),
-	.hdr = (void*)&header,
-	.check_image_type = image_check_image_types,
-	.verify_header = image_verify_header,
-	.print_header = image_print_contents,
-	.set_header = image_set_header,
-	.extract_datafile = image_extract_datafile,
-	.check_params = image_check_params,
-};
-
-void init_default_image_type(void)
-{
-	register_image_type(&defimage_params);
-}
+U_BOOT_IMAGE_TYPE(
+	defimage,
+	"Default Image support",
+	sizeof(image_header_t),
+	(void *)&header,
+	image_check_params,
+	image_verify_header,
+	image_print_contents,
+	image_set_header,
+	image_extract_subimage,
+	image_check_image_types,
+	NULL,
+	NULL
+);

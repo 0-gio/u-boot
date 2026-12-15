@@ -10,6 +10,7 @@
 #include <common.h>
 #include <autoboot.h>
 #include <cli.h>
+#include <console.h>
 #include <version.h>
 
 DECLARE_GLOBAL_DATA_PTR;
@@ -52,6 +53,8 @@ static void run_preboot_environment_command(void)
 #endif /* CONFIG_PREBOOT */
 }
 
+void board_gpio_init(void);
+void set_boot_led(int state);
 /* We come here after U-Boot is initialised and ready to process commands */
 void main_loop(void)
 {
@@ -75,14 +78,17 @@ void main_loop(void)
 	run_preboot_environment_command();
 
 #if defined(CONFIG_UPDATE_TFTP)
-	update_tftp(0UL);
+	update_tftp(0UL, NULL, NULL);
 #endif /* CONFIG_UPDATE_TFTP */
+
+	board_gpio_init();
+	set_boot_led(0);//ALL_LED_BLINK
 
 	s = bootdelay_process();
 	if (cli_process_fdt(&s))
 		cli_secure_boot_cmd(s);
 
 	autoboot_command(s);
-
+	set_boot_led(1);//LOOP_IN_BOOT
 	cli_loop();
 }
