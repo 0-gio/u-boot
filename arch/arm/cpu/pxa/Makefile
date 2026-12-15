@@ -33,6 +33,7 @@ COBJS-$(CONFIG_CPU_PXA27X)	= pxa2xx.o
 COBJS-y	+= cpuinfo.o
 
 COBJS	= $(COBJS-y)
+COBJS	+= pxafb.o
 COBJS	+= timer.o
 COBJS	+= usb.o
 

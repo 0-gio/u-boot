@@ -217,15 +217,16 @@ void __attribute__((unused)) dummy(void)
 #include <_exports.h>
 }
 
-#include <asm/sections.h>
+extern unsigned long __bss_start, _end;
 
 void app_startup(char * const *argv)
 {
-	char *cp = __bss_start;
+	unsigned char * cp = (unsigned char *) &__bss_start;
 
 	/* Zero out BSS */
-	while (cp < _end)
+	while (cp < (unsigned char *)&_end) {
 		*cp++ = 0;
+	}
 
 #if defined(CONFIG_X86)
 	/* x86 does not have a dedicated register for passing global_data */

@@ -30,8 +30,6 @@
 #include <common.h>
 #include <command.h>
 #include <galileo/memory.h>
-#include <serial.h>
-#include <linux/compiler.h>
 
 #if (defined CONFIG_SYS_INIT_CHAN1) || (defined CONFIG_SYS_INIT_CHAN2)
 #include <ns16550.h>
@@ -50,7 +48,7 @@ const NS16550_t COM_PORTS[] = { (NS16550_t) CONFIG_SYS_NS16550_COM1,
 
 #ifdef CONFIG_MPSC
 
-static int evb64260_serial_init(void)
+int serial_init (void)
 {
 #if (defined CONFIG_SYS_INIT_CHAN1) || (defined CONFIG_SYS_INIT_CHAN2)
 	int clock_divisor = CONFIG_SYS_NS16550_CLK / 16 / gd->baudrate;
@@ -68,7 +66,8 @@ static int evb64260_serial_init(void)
 	return (0);
 }
 
-static void evb64260_serial_putc(const char c)
+void
+serial_putc(const char c)
 {
 	if (c == '\n')
 		mpsc_putchar('\r');
@@ -76,24 +75,27 @@ static void evb64260_serial_putc(const char c)
 	mpsc_putchar(c);
 }
 
-static int evb64260_serial_getc(void)
+int
+serial_getc(void)
 {
 	return mpsc_getchar();
 }
 
-static int evb64260_serial_tstc(void)
+int
+serial_tstc(void)
 {
 	return mpsc_test_char();
 }
 
-static void evb64260_serial_setbrg(void)
+void
+serial_setbrg (void)
 {
 	galbrg_set_baudrate(CONFIG_MPSC_PORT, gd->baudrate);
 }
 
 #else /* ! CONFIG_MPSC */
 
-static int evb64260_serial_init(void)
+int serial_init (void)
 {
 	int clock_divisor = CONFIG_SYS_NS16550_CLK / 16 / gd->baudrate;
 
@@ -107,7 +109,8 @@ static int evb64260_serial_init(void)
 	return (0);
 }
 
-static void evb64260_serial_putc(const char c)
+void
+serial_putc(const char c)
 {
 	if (c == '\n')
 		NS16550_putc(COM_PORTS[CONFIG_SYS_DUART_CHAN], '\r');
@@ -115,17 +118,20 @@ static void evb64260_serial_putc(const char c)
 	NS16550_putc(COM_PORTS[CONFIG_SYS_DUART_CHAN], c);
 }
 
-static int evb64260_serial_getc(void)
+int
+serial_getc(void)
 {
 	return NS16550_getc(COM_PORTS[CONFIG_SYS_DUART_CHAN]);
 }
 
-static int evb64260_serial_tstc(void)
+int
+serial_tstc(void)
 {
 	return NS16550_tstc(COM_PORTS[CONFIG_SYS_DUART_CHAN]);
 }
 
-static void evb64260_serial_setbrg(void)
+void
+serial_setbrg (void)
 {
 	int clock_divisor = CONFIG_SYS_NS16550_CLK / 16 / gd->baudrate;
 
@@ -139,25 +145,12 @@ static void evb64260_serial_setbrg(void)
 
 #endif /* CONFIG_MPSC */
 
-static struct serial_device evb64260_serial_drv = {
-	.name	= "evb64260_serial",
-	.start	= evb64260_serial_init,
-	.stop	= NULL,
-	.setbrg	= evb64260_serial_setbrg,
-	.putc	= evb64260_serial_putc,
-	.puts	= default_serial_puts,
-	.getc	= evb64260_serial_getc,
-	.tstc	= evb64260_serial_tstc,
-};
-
-void evb64260_serial_initialize(void)
+void
+serial_puts (const char *s)
 {
-	serial_register(&evb64260_serial_drv);
-}
-
-__weak struct serial_device *default_serial_console(void)
-{
-	return &evb64260_serial_drv;
+	while (*s) {
+		serial_putc (*s++);
+	}
 }
 
 #if defined(CONFIG_CMD_KGDB)

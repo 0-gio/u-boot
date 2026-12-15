@@ -3,7 +3,7 @@
  * (C) Copyright 2000-2003
  * Wolfgang Denk, DENX Software Engineering, wd@denx.de.
  *
- * Copyright (C) 2004-2007, 2012 Freescale Semiconductor, Inc.
+ * Copyright (C) 2004-2007 Freescale Semiconductor, Inc.
  * TsiChung Liew (Tsi-Chung.Liew@freescale.com)
  *
  * See file CREDITS for list of people who contributed to this
@@ -31,17 +31,14 @@
 #include <netdev.h>
 
 #include <asm/immap.h>
-#include <asm/io.h>
 
 DECLARE_GLOBAL_DATA_PTR;
 
 int do_reset(cmd_tbl_t *cmdtp, int flag, int argc, char * const argv[])
 {
-	rcm_t *rcm = (rcm_t *) (MMAP_RCM);
+	volatile rcm_t *rcm = (rcm_t *) (MMAP_RCM);
 	udelay(1000);
-	out_8(&rcm->rcr, RCM_RCR_FRCRSTOUT);
-	udelay(10000);
-	setbits_8(&rcm->rcr, RCM_RCR_SOFTRST);
+	rcm->rcr |= RCM_RCR_SOFTRST;
 
 	/* we don't return! */
 	return 0;
@@ -49,14 +46,14 @@ int do_reset(cmd_tbl_t *cmdtp, int flag, int argc, char * const argv[])
 
 int checkcpu(void)
 {
-	ccm_t *ccm = (ccm_t *) MMAP_CCM;
+	volatile ccm_t *ccm = (ccm_t *) MMAP_CCM;
 	u16 msk;
 	u16 id = 0;
 	u8 ver;
 
 	puts("CPU:   ");
-	msk = (in_be16(&ccm->cir) >> 6);
-	ver = (in_be16(&ccm->cir) & 0x003f);
+	msk = (ccm->cir >> 6);
+	ver = (ccm->cir & 0x003f);
 	switch (msk) {
 	case 0x48:
 		id = 54455;
@@ -76,21 +73,6 @@ int checkcpu(void)
 	case 0x4f:
 		id = 54450;
 		break;
-	case 0x9F:
-		id = 54410;
-		break;
-	case 0xA0:
-		id = 54415;
-		break;
-	case 0xA1:
-		id = 54416;
-		break;
-	case 0xA2:
-		id = 54417;
-		break;
-	case 0xA3:
-		id = 54418;
-		break;
 	}
 
 	if (id) {
@@ -101,16 +83,16 @@ int checkcpu(void)
 		printf("       CPU CLK %s MHz BUS CLK %s MHz FLB CLK %s MHz\n",
 		       strmhz(buf1, gd->cpu_clk),
 		       strmhz(buf2, gd->bus_clk),
-		       strmhz(buf3, gd->arch.flb_clk));
+		       strmhz(buf3, gd->flb_clk));
 #ifdef CONFIG_PCI
 		printf("       PCI CLK %s MHz INP CLK %s MHz VCO CLK %s MHz\n",
 		       strmhz(buf1, gd->pci_clk),
-		       strmhz(buf2, gd->arch.inp_clk),
-		       strmhz(buf3, gd->arch.vco_clk));
+		       strmhz(buf2, gd->inp_clk),
+		       strmhz(buf3, gd->vco_clk));
 #else
 		printf("       INP CLK %s MHz VCO CLK %s MHz\n",
-		       strmhz(buf1, gd->arch.inp_clk),
-		       strmhz(buf2, gd->arch.vco_clk));
+		       strmhz(buf1, gd->inp_clk),
+		       strmhz(buf2, gd->vco_clk));
 #endif
 	}
 
