@@ -36,8 +36,8 @@
 #include <lmb.h>
 #include <linux/ctype.h>
 #include <asm/byteorder.h>
-#include <asm/io.h>
 #include <linux/compiler.h>
+#include <dni_common.h>
 
 #if defined(CONFIG_CMD_USB)
 #include <usb.h>
@@ -48,6 +48,7 @@
 #endif
 
 #if defined(CONFIG_OF_LIBFDT)
+#include <fdt.h>
 #include <libfdt.h>
 #include <fdt_support.h>
 #endif
@@ -80,20 +81,19 @@ static int image_info(unsigned long addr);
 #include <flash.h>
 #include <mtd/cfi_flash.h>
 extern flash_info_t flash_info[]; /* info for FLASH chips */
-#endif
-
-#if defined(CONFIG_CMD_IMLS) || defined(CONFIG_CMD_IMLS_NAND)
 static int do_imls(cmd_tbl_t *cmdtp, int flag, int argc, char * const argv[]);
 #endif
 
-#include <linux/err.h>
-#include <nand.h>
-
-#if defined(CONFIG_SILENT_CONSOLE) && !defined(CONFIG_SILENT_U_BOOT_ONLY)
+#ifdef CONFIG_SILENT_CONSOLE
 static void fixup_silent_linux(void);
 #endif
 
-static const void *boot_get_kernel(cmd_tbl_t *cmdtp, int flag, int argc,
+static image_header_t *image_get_kernel(ulong img_addr, int verify);
+#if defined(CONFIG_FIT)
+static int fit_check_kernel(const void *fit, int os_noffset, int verify);
+#endif
+
+static void *boot_get_kernel(cmd_tbl_t *cmdtp, int flag, int argc,
 				char * const argv[], bootm_headers_t *images,
 				ulong *os_data, ulong *os_len);
 
@@ -124,9 +124,6 @@ static boot_os_fn do_bootm_rtems;
 #if defined(CONFIG_BOOTM_OSE)
 static boot_os_fn do_bootm_ose;
 #endif
-#if defined(CONFIG_BOOTM_PLAN9)
-static boot_os_fn do_bootm_plan9;
-#endif
 #if defined(CONFIG_CMD_ELF)
 static boot_os_fn do_bootm_vxworks;
 static boot_os_fn do_bootm_qnxelf;
@@ -153,9 +150,6 @@ static boot_os_fn *boot_os[] = {
 #if defined(CONFIG_BOOTM_OSE)
 	[IH_OS_OSE] = do_bootm_ose,
 #endif
-#if defined(CONFIG_BOOTM_PLAN9)
-	[IH_OS_PLAN9] = do_bootm_plan9,
-#endif
 #if defined(CONFIG_CMD_ELF)
 	[IH_OS_VXWORKS] = do_bootm_vxworks,
 	[IH_OS_QNX] = do_bootm_qnxelf,
@@ -168,7 +162,7 @@ static boot_os_fn *boot_os[] = {
 bootm_headers_t images;		/* pointers to os/initrd/fdt images */
 
 /* Allow for arch specific config before we boot */
-static void __arch_preboot_os(void)
+void __arch_preboot_os(void)
 {
 	/* please define platform specific arch_preboot_os() */
 }
@@ -199,8 +193,8 @@ static inline void boot_start_lmb(bootm_headers_t *images) { }
 
 static int bootm_start(cmd_tbl_t *cmdtp, int flag, int argc, char * const argv[])
 {
-	const void *os_hdr;
-	int ret;
+	void		*os_hdr;
+	int		ret;
 
 	memset((void *)&images, 0, sizeof(images));
 	images.verify = getenv_yesno("verify");
@@ -213,6 +207,11 @@ static int bootm_start(cmd_tbl_t *cmdtp, int flag, int argc, char * const argv[]
 	os_hdr = boot_get_kernel(cmdtp, flag, argc, argv,
 			&images, &images.os.image_start, &images.os.image_len);
 	if (images.os.image_len == 0) {
+#if defined(CONFIG_HW29765352P32P4000P512P2X2P2X2P4X4) || \
+	defined(CONFIG_HW29765352P0P4096P512P2X2P2X2P4X4) || \
+	defined(CONFIG_HW29765515P0P4096P512P2X2P2X2P2X2)
+		board_firmware_corrupted_LedSet();
+#endif
 		puts("ERROR: can't get kernel image!\n");
 		return 1;
 	}
@@ -271,7 +270,7 @@ static int bootm_start(cmd_tbl_t *cmdtp, int flag, int argc, char * const argv[]
 #if defined(CONFIG_FIT)
 	} else if (images.fit_uname_os) {
 		ret = fit_image_get_entry(images.fit_hdr_os,
-					  images.fit_noffset_os, &images.ep);
+				images.fit_noffset_os, &images.ep);
 		if (ret) {
 			puts("Can't get entry point property!\n");
 			return 1;
@@ -301,7 +300,7 @@ static int bootm_start(cmd_tbl_t *cmdtp, int flag, int argc, char * const argv[]
 
 #if defined(CONFIG_OF_LIBFDT)
 		/* find flattened device tree */
-		ret = boot_get_fdt(flag, argc, argv, IH_ARCH_DEFAULT, &images,
+		ret = boot_get_fdt(flag, argc, argv, &images,
 				   &images.ft_addr, &images.ft_len);
 		if (ret) {
 			puts("Could not find a valid device tree\n");
@@ -321,7 +320,7 @@ static int bootm_start(cmd_tbl_t *cmdtp, int flag, int argc, char * const argv[]
 #define BOOTM_ERR_RESET		-1
 #define BOOTM_ERR_OVERLAP	-2
 #define BOOTM_ERR_UNIMPLEMENTED	-3
-static int bootm_load_os(image_info_t os, ulong *load_end, int boot_progress)
+int bootm_load_os(image_info_t os, ulong *load_end, int boot_progress)
 {
 	uint8_t comp = os.comp;
 	ulong load = os.load;
@@ -331,15 +330,18 @@ static int bootm_load_os(image_info_t os, ulong *load_end, int boot_progress)
 	ulong image_len = os.image_len;
 	__maybe_unused uint unc_len = CONFIG_SYS_BOOTM_LEN;
 	int no_overlap = 0;
-	void *load_buf, *image_buf;
 #if defined(CONFIG_LZMA) || defined(CONFIG_LZO)
 	int ret;
 #endif /* defined(CONFIG_LZMA) || defined(CONFIG_LZO) */
 
 	const char *type_name = genimg_get_type_name(os.type);
+#if defined(CONFIG_HW29764958P0P128P512P4X4P4X4PCASCADE) || \
+	defined(CONFIG_HW29765257P0P128P256P3X3P4X4)
+	if(os.type == IH_TYPE_FLATDT) {
+		unc_len = CONFIG_DTB_LOAD_MAXLEN;
+	}
+#endif
 
-	load_buf = map_sysmem(load, image_len);
-	image_buf = map_sysmem(image_start, image_len);
 	switch (comp) {
 	case IH_COMP_NONE:
 		if (load == blob_start || load == image_start) {
@@ -347,7 +349,8 @@ static int bootm_load_os(image_info_t os, ulong *load_end, int boot_progress)
 			no_overlap = 1;
 		} else {
 			printf("   Loading %s ... ", type_name);
-			memmove_wd(load_buf, image_buf, image_len, CHUNKSZ);
+			memmove_wd((void *)load, (void *)image_start,
+					image_len, CHUNKSZ);
 		}
 		*load_end = load + image_len;
 		puts("OK\n");
@@ -355,7 +358,8 @@ static int bootm_load_os(image_info_t os, ulong *load_end, int boot_progress)
 #ifdef CONFIG_GZIP
 	case IH_COMP_GZIP:
 		printf("   Uncompressing %s ... ", type_name);
-		if (gunzip(load_buf, unc_len, image_buf, &image_len) != 0) {
+		if (gunzip((void *)load, unc_len,
+				(uchar *)image_start, &image_len) != 0) {
 			puts("GUNZIP: uncompress, out-of-mem or overwrite "
 				"error - must RESET board to recover\n");
 			if (boot_progress)
@@ -374,9 +378,9 @@ static int bootm_load_os(image_info_t os, ulong *load_end, int boot_progress)
 		 * use slower decompression algorithm which requires
 		 * at most 2300 KB of memory.
 		 */
-		int i = BZ2_bzBuffToBuffDecompress(load_buf, &unc_len,
-			image_buf, image_len,
-			CONFIG_SYS_MALLOC_LEN < (4096 * 1024), 0);
+		int i = BZ2_bzBuffToBuffDecompress((char *)load,
+					&unc_len, (char *)image_start, image_len,
+					CONFIG_SYS_MALLOC_LEN < (4096 * 1024), 0);
 		if (i != BZ_OK) {
 			printf("BUNZIP2: uncompress or overwrite error %d "
 				"- must RESET board to recover\n", i);
@@ -393,8 +397,9 @@ static int bootm_load_os(image_info_t os, ulong *load_end, int boot_progress)
 		SizeT lzma_len = unc_len;
 		printf("   Uncompressing %s ... ", type_name);
 
-		ret = lzmaBuffToBuffDecompress(load_buf, &lzma_len,
-					       image_buf, image_len);
+		ret = lzmaBuffToBuffDecompress(
+			(unsigned char *)load, &lzma_len,
+			(unsigned char *)image_start, image_len);
 		unc_len = lzma_len;
 		if (ret != SZ_OK) {
 			printf("LZMA: uncompress or overwrite error %d "
@@ -410,8 +415,9 @@ static int bootm_load_os(image_info_t os, ulong *load_end, int boot_progress)
 	case IH_COMP_LZO:
 		printf("   Uncompressing %s ... ", type_name);
 
-		ret = lzop_decompress(image_buf, image_len, load_buf,
-				      &unc_len);
+		ret = lzop_decompress((const unsigned char *)image_start,
+					  image_len, (unsigned char *)load,
+					  &unc_len);
 		if (ret != LZO_E_OK) {
 			printf("LZO: uncompress or overwrite error %d "
 			      "- must RESET board to recover\n", ret);
@@ -427,12 +433,28 @@ static int bootm_load_os(image_info_t os, ulong *load_end, int boot_progress)
 		printf("Unimplemented compression type %d\n", comp);
 		return BOOTM_ERR_UNIMPLEMENTED;
 	}
-
+#if (CONFIG_IPQ_CACHE_ENABLE == 1)
 	flush_cache(load, (*load_end - load) * sizeof(ulong));
-
+#endif
 	puts("OK\n");
+#if defined(CONFIG_HW29764958P0P128P512P3X3P4X4) || \
+    defined(CONFIG_HW29764958P0P128P512P4X4P4X4PXDSL) || \
+	defined(CONFIG_HW29765265P16P0P256P2X2P2X2) || \
+	defined(CONFIG_HW29765285P16P0P256) || \
+	defined(CONFIG_HW29765285P16P0P128) || \
+	defined(CONFIG_HW29765352P32P4000P512P2X2P2X2P4X4) || \
+	defined(CONFIG_HW29765352P0P4096P512P2X2P2X2P4X4) || \
+	defined(CONFIG_HW29765515P0P4096P512P2X2P2X2P2X2)
 	debug("   kernel loaded at 0x%08lx, end = 0x%08lx\n", load, *load_end);
 	bootstage_mark(BOOTSTAGE_ID_KERNEL_LOADED);
+#endif
+#if defined(CONFIG_HW29764958P0P128P512P4X4P4X4PCASCADE) || \
+	defined(CONFIG_HW29765257P0P128P256P3X3P4X4)
+	debug("   %s loaded at 0x%08lx, end = 0x%08lx\n", type_name, load, *load_end);
+	if(os.type == IH_TYPE_KERNEL) {
+		bootstage_mark(BOOTSTAGE_ID_KERNEL_LOADED);
+	}
+#endif
 
 	if (!no_overlap && (load < blob_end) && (*load_end > blob_start)) {
 		debug("images.os.start = 0x%lX, images.os.end = 0x%lx\n",
@@ -453,7 +475,9 @@ static int bootm_start_standalone(ulong iflag, int argc, char * const argv[])
 
 	/* Don't start if "autostart" is set to "no" */
 	if (((s = getenv("autostart")) != NULL) && (strcmp(s, "no") == 0)) {
-		setenv_hex("filesize", images.os.image_len);
+		char buf[32];
+		sprintf(buf, "%lX", images.os.image_len);
+		setenv("filesize", buf);
 		return 0;
 	}
 	appl = (int (*)(int, char * const []))(ulong)ntohl(images.ep);
@@ -478,7 +502,7 @@ static cmd_tbl_t cmd_bootm_sub[] = {
 	U_BOOT_CMD_MKENT(go, 0, 1, (void *)BOOTM_STATE_OS_GO, "", ""),
 };
 
-static int do_bootm_subcommand(cmd_tbl_t *cmdtp, int flag, int argc,
+int do_bootm_subcommand(cmd_tbl_t *cmdtp, int flag, int argc,
 			char * const argv[])
 {
 	int ret = 0;
@@ -502,8 +526,7 @@ static int do_bootm_subcommand(cmd_tbl_t *cmdtp, int flag, int argc,
 		return CMD_RET_USAGE;
 	}
 
-	if (images.state < BOOTM_STATE_START ||
-	    images.state >= state) {
+	if (images.state >= state) {
 		printf("Trying to execute a command out of order\n");
 		return CMD_RET_USAGE;
 	}
@@ -528,18 +551,21 @@ static int do_bootm_subcommand(cmd_tbl_t *cmdtp, int flag, int argc,
 		case BOOTM_STATE_RAMDISK:
 		{
 			ulong rd_len = images.rd_end - images.rd_start;
+			char str[17];
 
 			ret = boot_ramdisk_high(&images.lmb, images.rd_start,
 				rd_len, &images.initrd_start, &images.initrd_end);
 			if (ret)
 				return ret;
 
-			setenv_hex("initrd_start", images.initrd_start);
-			setenv_hex("initrd_end", images.initrd_end);
+			sprintf(str, "%lx", images.initrd_start);
+			setenv("initrd_start", str);
+			sprintf(str, "%lx", images.initrd_end);
+			setenv("initrd_end", str);
 		}
 			break;
 #endif
-#if defined(CONFIG_OF_LIBFDT) && defined(CONFIG_LMB)
+#if defined(CONFIG_OF_LIBFDT)
 		case BOOTM_STATE_FDT:
 		{
 			boot_fdt_add_mem_rsv_regions(&images.lmb,
@@ -566,13 +592,6 @@ static int do_bootm_subcommand(cmd_tbl_t *cmdtp, int flag, int argc,
 			break;
 		case BOOTM_STATE_OS_GO:
 			disable_interrupts();
-#ifdef CONFIG_NETCONSOLE
-			/*
-			 * Stop the ethernet stack if NetConsole could have
-			 * left it up
-			 */
-			eth_halt();
-#endif
 			arch_preboot_os();
 			boot_fn(BOOTM_STATE_OS_GO, argc, argv, &images);
 			break;
@@ -594,18 +613,12 @@ int do_bootm(cmd_tbl_t *cmdtp, int flag, int argc, char * const argv[])
 #ifdef CONFIG_NEEDS_MANUAL_RELOC
 	static int relocated = 0;
 
+	/* relocate boot function table */
 	if (!relocated) {
 		int i;
-
-		/* relocate boot function table */
 		for (i = 0; i < ARRAY_SIZE(boot_os); i++)
 			if (boot_os[i] != NULL)
 				boot_os[i] += gd->reloc_off;
-
-		/* relocate names of sub-command table */
-		for (i = 0; i < ARRAY_SIZE(cmd_bootm_sub); i++)
-			cmd_bootm_sub[i].name += gd->reloc_off;
-
 		relocated = 1;
 	}
 #endif
@@ -636,11 +649,6 @@ int do_bootm(cmd_tbl_t *cmdtp, int flag, int argc, char * const argv[])
 	 * recover from any failures any more...
 	 */
 	iflag = disable_interrupts();
-
-#ifdef CONFIG_NETCONSOLE
-	/* Stop the ethernet stack if NetConsole could have left it up */
-	eth_halt();
-#endif
 
 #if defined(CONFIG_CMD_USB)
 	/*
@@ -695,7 +703,7 @@ int do_bootm(cmd_tbl_t *cmdtp, int flag, int argc, char * const argv[])
 
 	bootstage_mark(BOOTSTAGE_ID_CHECK_BOOT_OS);
 
-#if defined(CONFIG_SILENT_CONSOLE) && !defined(CONFIG_SILENT_U_BOOT_ONLY)
+#ifdef CONFIG_SILENT_CONSOLE
 	if (images.os.os == IH_OS_LINUX)
 		fixup_silent_linux();
 #endif
@@ -755,9 +763,11 @@ static image_header_t *image_get_kernel(ulong img_addr, int verify)
 {
 	image_header_t *hdr = (image_header_t *)img_addr;
 
-	if (!image_check_magic(hdr)) {
+	if (!board_model_id_match_open_source_id() &&
+	    !image_check_magic(hdr)) {
 		puts("Bad Magic Number\n");
 		bootstage_error(BOOTSTAGE_ID_CHECK_MAGIC);
+		StartTftpServerToRecoveFirmware();
 		return NULL;
 	}
 	bootstage_mark(BOOTSTAGE_ID_CHECK_HEADER);
@@ -765,6 +775,7 @@ static image_header_t *image_get_kernel(ulong img_addr, int verify)
 	if (!image_check_hcrc(hdr)) {
 		puts("Bad Header Checksum\n");
 		bootstage_error(BOOTSTAGE_ID_CHECK_HEADER);
+		StartTftpServerToRecoveFirmware();
 		return NULL;
 	}
 
@@ -776,19 +787,70 @@ static image_header_t *image_get_kernel(ulong img_addr, int verify)
 		if (!image_check_dcrc(hdr)) {
 			printf("Bad Data CRC\n");
 			bootstage_error(BOOTSTAGE_ID_CHECK_CHECKSUM);
+			StartTftpServerToRecoveFirmware();
 			return NULL;
 		}
 		puts("OK\n");
 	}
 	bootstage_mark(BOOTSTAGE_ID_CHECK_ARCH);
 
+#ifndef CONFIG_IPQ_FIRMWARE
 	if (!image_check_target_arch(hdr)) {
 		printf("Unsupported Architecture 0x%x\n", image_get_arch(hdr));
 		bootstage_error(BOOTSTAGE_ID_CHECK_ARCH);
 		return NULL;
 	}
+#endif
 	return hdr;
 }
+
+/**
+ * fit_check_kernel - verify FIT format kernel subimage
+ * @fit_hdr: pointer to the FIT image header
+ * os_noffset: kernel subimage node offset within FIT image
+ * @verify: data CRC verification flag
+ *
+ * fit_check_kernel() verifies integrity of the kernel subimage and from
+ * specified FIT image.
+ *
+ * returns:
+ *     1, on success
+ *     0, on failure
+ */
+#if defined(CONFIG_FIT)
+static int fit_check_kernel(const void *fit, int os_noffset, int verify)
+{
+	fit_image_print(fit, os_noffset, "   ");
+
+	if (verify) {
+		puts("   Verifying Hash Integrity ... ");
+		if (!fit_image_check_hashes(fit, os_noffset)) {
+			puts("Bad Data Hash\n");
+			bootstage_error(BOOTSTAGE_ID_FIT_CHECK_HASH);
+			return 0;
+		}
+		puts("OK\n");
+	}
+	bootstage_mark(BOOTSTAGE_ID_FIT_CHECK_ARCH);
+
+	if (!fit_image_check_target_arch(fit, os_noffset)) {
+		puts("Unsupported Architecture\n");
+		bootstage_error(BOOTSTAGE_ID_FIT_CHECK_ARCH);
+		return 0;
+	}
+
+	bootstage_mark(BOOTSTAGE_ID_FIT_CHECK_KERNEL);
+	if (!fit_image_check_type(fit, os_noffset, IH_TYPE_KERNEL) &&
+	    !fit_image_check_type(fit, os_noffset, IH_TYPE_KERNEL_NOLOAD)) {
+		puts("Not a kernel image\n");
+		bootstage_error(BOOTSTAGE_ID_FIT_CHECK_KERNEL);
+		return 0;
+	}
+
+	bootstage_mark(BOOTSTAGE_ID_FIT_CHECKED);
+	return 1;
+}
+#endif /* CONFIG_FIT */
 
 /**
  * boot_get_kernel - find kernel image
@@ -802,16 +864,19 @@ static image_header_t *image_get_kernel(ulong img_addr, int verify)
  *     pointer to image header if valid image was found, plus kernel start
  *     address and length, otherwise NULL
  */
-static const void *boot_get_kernel(cmd_tbl_t *cmdtp, int flag, int argc,
+static void *boot_get_kernel(cmd_tbl_t *cmdtp, int flag, int argc,
 		char * const argv[], bootm_headers_t *images, ulong *os_data,
 		ulong *os_len)
 {
 	image_header_t	*hdr;
 	ulong		img_addr;
-	const void *buf;
 #if defined(CONFIG_FIT)
+	void		*fit_hdr;
 	const char	*fit_uname_config = NULL;
 	const char	*fit_uname_kernel = NULL;
+	const void	*data;
+	size_t		len;
+	int		cfg_noffset;
 	int		os_noffset;
 #endif
 
@@ -842,11 +907,12 @@ static const void *boot_get_kernel(cmd_tbl_t *cmdtp, int flag, int argc,
 
 	/* check image type, for FIT images get FIT kernel node */
 	*os_data = *os_len = 0;
-	buf = map_sysmem(img_addr, 0);
-	switch (genimg_get_format(buf)) {
+	switch (genimg_get_format((void *)img_addr)) {
 	case IMAGE_FORMAT_LEGACY:
+#ifndef CONFIG_IPQ_FIRMWARE
 		printf("## Booting kernel from Legacy Image at %08lx ...\n",
 				img_addr);
+#endif
 		hdr = image_get_kernel(img_addr, images->verify);
 		if (!hdr)
 			return NULL;
@@ -856,6 +922,9 @@ static const void *boot_get_kernel(cmd_tbl_t *cmdtp, int flag, int argc,
 		switch (image_get_type(hdr)) {
 		case IH_TYPE_KERNEL:
 		case IH_TYPE_KERNEL_NOLOAD:
+#ifdef CONFIG_IPQ_FIRMWARE
+                case IH_TYPE_FIRMWARE:
+#endif
 			*os_data = image_get_data(hdr);
 			*os_len = image_get_data_size(hdr);
 			break;
@@ -888,22 +957,80 @@ static const void *boot_get_kernel(cmd_tbl_t *cmdtp, int flag, int argc,
 		break;
 #if defined(CONFIG_FIT)
 	case IMAGE_FORMAT_FIT:
-		os_noffset = fit_image_load(images, FIT_KERNEL_PROP,
-				img_addr,
-				&fit_uname_kernel, fit_uname_config,
-				IH_ARCH_DEFAULT, IH_TYPE_KERNEL,
-				BOOTSTAGE_ID_FIT_KERNEL_START,
-				FIT_LOAD_IGNORED, os_data, os_len);
-		if (os_noffset < 0)
+		fit_hdr = (void *)img_addr;
+		printf("## Booting kernel from FIT Image at %08lx ...\n",
+				img_addr);
+
+		if (!fit_check_format(fit_hdr)) {
+			puts("Bad FIT kernel image format!\n");
+			bootstage_error(BOOTSTAGE_ID_FIT_FORMAT);
+			return NULL;
+		}
+		bootstage_mark(BOOTSTAGE_ID_FIT_FORMAT);
+
+		if (!fit_uname_kernel) {
+			/*
+			 * no kernel image node unit name, try to get config
+			 * node first. If config unit node name is NULL
+			 * fit_conf_get_node() will try to find default config
+			 * node
+			 */
+			bootstage_mark(BOOTSTAGE_ID_FIT_NO_UNIT_NAME);
+			cfg_noffset = fit_conf_get_node(fit_hdr,
+							fit_uname_config);
+			if (cfg_noffset < 0) {
+				bootstage_error(BOOTSTAGE_ID_FIT_NO_UNIT_NAME);
+				return NULL;
+			}
+			/* save configuration uname provided in the first
+			 * bootm argument
+			 */
+			images->fit_uname_cfg = fdt_get_name(fit_hdr,
+								cfg_noffset,
+								NULL);
+			printf("   Using '%s' configuration\n",
+				images->fit_uname_cfg);
+			bootstage_mark(BOOTSTAGE_ID_FIT_CONFIG);
+
+			os_noffset = fit_conf_get_kernel_node(fit_hdr,
+								cfg_noffset);
+			fit_uname_kernel = fit_get_name(fit_hdr, os_noffset,
+							NULL);
+		} else {
+			/* get kernel component image node offset */
+			bootstage_mark(BOOTSTAGE_ID_FIT_UNIT_NAME);
+			os_noffset = fit_image_get_node(fit_hdr,
+							fit_uname_kernel);
+		}
+		if (os_noffset < 0) {
+			bootstage_error(BOOTSTAGE_ID_FIT_CONFIG);
+			return NULL;
+		}
+
+		printf("   Trying '%s' kernel subimage\n", fit_uname_kernel);
+
+		bootstage_mark(BOOTSTAGE_ID_FIT_CHECK_SUBIMAGE);
+		if (!fit_check_kernel(fit_hdr, os_noffset, images->verify))
 			return NULL;
 
-		images->fit_hdr_os = map_sysmem(img_addr, 0);
+		/* get kernel image data address and length */
+		if (fit_image_get_data(fit_hdr, os_noffset, &data, &len)) {
+			puts("Could not find kernel subimage data!\n");
+			bootstage_error(BOOTSTAGE_ID_FIT_KERNEL_INFO_ERR);
+			return NULL;
+		}
+		bootstage_mark(BOOTSTAGE_ID_FIT_KERNEL_INFO);
+
+		*os_len = len;
+		*os_data = (ulong)data;
+		images->fit_hdr_os = fit_hdr;
 		images->fit_uname_os = fit_uname_kernel;
 		images->fit_noffset_os = os_noffset;
 		break;
 #endif
 	default:
 		printf("Wrong Image Format for %s command\n", cmdtp->name);
+		StartTftpServerToRecoveFirmware();
 		bootstage_error(BOOTSTAGE_ID_FIT_KERNEL_INFO);
 		return NULL;
 	}
@@ -911,11 +1038,12 @@ static const void *boot_get_kernel(cmd_tbl_t *cmdtp, int flag, int argc,
 	debug("   kernel data at 0x%08lx, len = 0x%08lx (%ld)\n",
 			*os_data, *os_len, *os_len);
 
-	return buf;
+	return (void *)img_addr;
 }
 
-#ifdef CONFIG_SYS_LONGHELP
-static char bootm_help_text[] =
+U_BOOT_CMD(
+	bootm,	CONFIG_SYS_MAXARGS,	1,	do_bootm,
+	"boot application image from memory",
 	"[addr [arg ...]]\n    - boot application image stored in memory\n"
 	"\tpassing arguments 'arg ...'; when booting a Linux kernel,\n"
 	"\t'arg' can be the address of an initrd image\n"
@@ -939,7 +1067,7 @@ static char bootm_help_text[] =
 	"issued in the order below (it's ok to not issue all sub-commands):\n"
 	"\tstart [addr [arg ...]]\n"
 	"\tloados  - load OS image\n"
-#if defined(CONFIG_SYS_BOOT_RAMDISK_HIGH)
+#if defined(CONFIG_PPC) || defined(CONFIG_M68K) || defined(CONFIG_SPARC)
 	"\tramdisk - relocate initrd, set env initrd_start/initrd_end\n"
 #endif
 #if defined(CONFIG_OF_LIBFDT)
@@ -948,12 +1076,7 @@ static char bootm_help_text[] =
 	"\tcmdline - OS specific command line processing/setup\n"
 	"\tbdt     - OS specific bd_t processing\n"
 	"\tprep    - OS specific prep before relocation or go\n"
-	"\tgo      - start OS";
-#endif
-
-U_BOOT_CMD(
-	bootm,	CONFIG_SYS_MAXARGS,	1,	do_bootm,
-	"boot application image from memory", bootm_help_text
+	"\tgo      - start OS"
 );
 
 /*******************************************************************/
@@ -989,7 +1112,7 @@ U_BOOT_CMD(
 /* iminfo - print header info for a requested image */
 /*******************************************************************/
 #if defined(CONFIG_CMD_IMI)
-static int do_iminfo(cmd_tbl_t *cmdtp, int flag, int argc, char * const argv[])
+int do_iminfo(cmd_tbl_t *cmdtp, int flag, int argc, char * const argv[])
 {
 	int	arg;
 	ulong	addr;
@@ -1046,7 +1169,7 @@ static int image_info(ulong addr)
 
 		fit_print_contents(hdr);
 
-		if (!fit_all_image_verify(hdr)) {
+		if (!fit_all_image_check_hashes(hdr)) {
 			puts("Bad hash in FIT image!\n");
 			return 1;
 		}
@@ -1076,7 +1199,7 @@ U_BOOT_CMD(
 /* imls - list all images found in flash */
 /*******************************************************************/
 #if defined(CONFIG_CMD_IMLS)
-static int do_imls_nor(void)
+int do_imls(cmd_tbl_t *cmdtp, int flag, int argc, char * const argv[])
 {
 	flash_info_t *info;
 	int i, j;
@@ -1125,161 +1248,6 @@ next_sector:		;
 		}
 next_bank:	;
 	}
-	return 0;
-}
-#endif
-
-#if defined(CONFIG_CMD_IMLS_NAND)
-static int nand_imls_legacyimage(nand_info_t *nand, int nand_dev, loff_t off,
-		size_t len)
-{
-	void *imgdata;
-	int ret;
-
-	imgdata = malloc(len);
-	if (!imgdata) {
-		printf("May be a Legacy Image at NAND device %d offset %08llX:\n",
-				nand_dev, off);
-		printf("   Low memory(cannot allocate memory for image)\n");
-		return -ENOMEM;
-	}
-
-	ret = nand_read_skip_bad(nand, off, &len,
-			imgdata);
-	if (ret < 0 && ret != -EUCLEAN) {
-		free(imgdata);
-		return ret;
-	}
-
-	if (!image_check_hcrc(imgdata)) {
-		free(imgdata);
-		return 0;
-	}
-
-	printf("Legacy Image at NAND device %d offset %08llX:\n",
-			nand_dev, off);
-	image_print_contents(imgdata);
-
-	puts("   Verifying Checksum ... ");
-	if (!image_check_dcrc(imgdata))
-		puts("Bad Data CRC\n");
-	else
-		puts("OK\n");
-
-	free(imgdata);
-
-	return 0;
-}
-
-static int nand_imls_fitimage(nand_info_t *nand, int nand_dev, loff_t off,
-		size_t len)
-{
-	void *imgdata;
-	int ret;
-
-	imgdata = malloc(len);
-	if (!imgdata) {
-		printf("May be a FIT Image at NAND device %d offset %08llX:\n",
-				nand_dev, off);
-		printf("   Low memory(cannot allocate memory for image)\n");
-		return -ENOMEM;
-	}
-
-	ret = nand_read_skip_bad(nand, off, &len,
-			imgdata);
-	if (ret < 0 && ret != -EUCLEAN) {
-		free(imgdata);
-		return ret;
-	}
-
-	if (!fit_check_format(imgdata)) {
-		free(imgdata);
-		return 0;
-	}
-
-	printf("FIT Image at NAND device %d offset %08llX:\n", nand_dev, off);
-
-	fit_print_contents(imgdata);
-	free(imgdata);
-
-	return 0;
-}
-
-static int do_imls_nand(void)
-{
-	nand_info_t *nand;
-	int nand_dev = nand_curr_device;
-	size_t len;
-	loff_t off;
-	u32 buffer[16];
-
-	if (nand_dev < 0 || nand_dev >= CONFIG_SYS_MAX_NAND_DEVICE) {
-		puts("\nNo NAND devices available\n");
-		return -ENODEV;
-	}
-
-	printf("\n");
-
-	for (nand_dev = 0; nand_dev < CONFIG_SYS_MAX_NAND_DEVICE; nand_dev++) {
-		nand = &nand_info[nand_dev];
-		if (!nand->name || !nand->size)
-			continue;
-
-		for (off = 0; off < nand->size; off += nand->erasesize) {
-			const image_header_t *header;
-			int ret;
-
-			if (nand_block_isbad(nand, off))
-				continue;
-
-			len = sizeof(buffer);
-
-			ret = nand_read(nand, off, &len, (u8 *)buffer);
-			if (ret < 0 && ret != -EUCLEAN) {
-				printf("NAND read error %d at offset %08llX\n",
-						ret, off);
-				continue;
-			}
-
-			switch (genimg_get_format(buffer)) {
-			case IMAGE_FORMAT_LEGACY:
-				header = (const image_header_t *)buffer;
-
-				len = image_get_image_size(header);
-				nand_imls_legacyimage(nand, nand_dev, off, len);
-				break;
-#if defined(CONFIG_FIT)
-			case IMAGE_FORMAT_FIT:
-				len = fit_get_size(buffer);
-				nand_imls_fitimage(nand, nand_dev, off, len);
-				break;
-#endif
-			}
-		}
-	}
-
-	return 0;
-}
-#endif
-
-#if defined(CONFIG_CMD_IMLS) || defined(CONFIG_CMD_IMLS_NAND)
-static int do_imls(cmd_tbl_t *cmdtp, int flag, int argc, char * const argv[])
-{
-	int ret_nor = 0, ret_nand = 0;
-
-#if defined(CONFIG_CMD_IMLS)
-	ret_nor = do_imls_nor();
-#endif
-
-#if defined(CONFIG_CMD_IMLS_NAND)
-	ret_nand = do_imls_nand();
-#endif
-
-	if (ret_nor)
-		return ret_nor;
-
-	if (ret_nand)
-		return ret_nand;
 
 	return (0);
 }
@@ -1288,23 +1256,18 @@ U_BOOT_CMD(
 	imls,	1,		1,	do_imls,
 	"list all images found in flash",
 	"\n"
-	"    - Prints information about all images found at sector/block\n"
-	"      boundaries in nor/nand flash."
+	"    - Prints information about all images found at sector\n"
+	"      boundaries in flash."
 );
 #endif
 
 /*******************************************************************/
 /* helper routines */
 /*******************************************************************/
-#if defined(CONFIG_SILENT_CONSOLE) && !defined(CONFIG_SILENT_U_BOOT_ONLY)
-
-#define CONSOLE_ARG     "console="
-#define CONSOLE_ARG_LEN (sizeof(CONSOLE_ARG) - 1)
-
+#ifdef CONFIG_SILENT_CONSOLE
 static void fixup_silent_linux(void)
 {
-	char *buf;
-	const char *env_val;
+	char buf[256], *start, *end;
 	char *cmdline = getenv("bootargs");
 
 	/* Only fix cmdline when requested */
@@ -1312,37 +1275,25 @@ static void fixup_silent_linux(void)
 		return;
 
 	debug("before silent fix-up: %s\n", cmdline);
-	if (cmdline && (cmdline[0] != '\0')) {
-		char *start = strstr(cmdline, CONSOLE_ARG);
-
-		/* Allocate space for maximum possible new command line */
-		buf = malloc(strlen(cmdline) + 1 + CONSOLE_ARG_LEN + 1);
-		if (!buf) {
-			debug("%s: out of memory\n", __func__);
-			return;
-		}
-
+	if (cmdline) {
+		start = strstr(cmdline, "console=");
 		if (start) {
-			char *end = strchr(start, ' ');
-			int num_start_bytes = start - cmdline + CONSOLE_ARG_LEN;
-
-			strncpy(buf, cmdline, num_start_bytes);
+			end = strchr(start, ' ');
+			strncpy(buf, cmdline, (start - cmdline + 8));
 			if (end)
-				strcpy(buf + num_start_bytes, end);
+				strcpy(buf + (start - cmdline + 8), end);
 			else
-				buf[num_start_bytes] = '\0';
+				buf[start - cmdline + 8] = '\0';
 		} else {
-			sprintf(buf, "%s %s", cmdline, CONSOLE_ARG);
+			strcpy(buf, cmdline);
+			strcat(buf, " console=");
 		}
-		env_val = buf;
 	} else {
-		buf = NULL;
-		env_val = CONSOLE_ARG;
+		strcpy(buf, "console=");
 	}
 
-	setenv("bootargs", env_val);
-	debug("after silent fix-up: %s\n", env_val);
-	free(buf);
+	setenv("bootargs", buf);
+	debug("after silent fix-up: %s\n", buf);
 }
 #endif /* CONFIG_SILENT_CONSOLE */
 
@@ -1528,39 +1479,6 @@ static int do_bootm_ose(int flag, int argc, char * const argv[],
 }
 #endif /* CONFIG_BOOTM_OSE */
 
-#if defined(CONFIG_BOOTM_PLAN9)
-static int do_bootm_plan9(int flag, int argc, char * const argv[],
-			   bootm_headers_t *images)
-{
-	void (*entry_point)(void);
-
-	if ((flag != 0) && (flag != BOOTM_STATE_OS_GO))
-		return 1;
-
-#if defined(CONFIG_FIT)
-	if (!images->legacy_hdr_valid) {
-		fit_unsupported_reset("Plan 9");
-		return 1;
-	}
-#endif
-
-	entry_point = (void (*)(void))images->ep;
-
-	printf("## Transferring control to Plan 9 (at address %08lx) ...\n",
-		(ulong)entry_point);
-
-	bootstage_mark(BOOTSTAGE_ID_RUN_OS);
-
-	/*
-	 * Plan 9 Parameters:
-	 *   None
-	 */
-	(*entry_point)();
-
-	return 1;
-}
-#endif /* CONFIG_BOOTM_PLAN9 */
-
 #if defined(CONFIG_CMD_ELF)
 static int do_bootm_vxworks(int flag, int argc, char * const argv[],
 			     bootm_headers_t *images)
@@ -1694,7 +1612,7 @@ static int bootz_start(cmd_tbl_t *cmdtp, int flag, int argc,
 
 #if defined(CONFIG_OF_LIBFDT)
 	/* find flattened device tree */
-	ret = boot_get_fdt(flag, argc, argv, IH_ARCH_DEFAULT, images,
+	ret = boot_get_fdt(flag, argc, argv, images,
 			   &images->ft_addr, &images->ft_len);
 	if (ret) {
 		puts("Could not find a valid device tree\n");
@@ -1721,11 +1639,6 @@ static int do_bootz(cmd_tbl_t *cmdtp, int flag, int argc, char * const argv[])
 	 */
 	disable_interrupts();
 
-#ifdef CONFIG_NETCONSOLE
-	/* Stop the ethernet stack if NetConsole could have left it up */
-	eth_halt();
-#endif
-
 #if defined(CONFIG_CMD_USB)
 	/*
 	 * turn off USB to prevent the host controller from writing to the
@@ -1739,7 +1652,7 @@ static int do_bootz(cmd_tbl_t *cmdtp, int flag, int argc, char * const argv[])
 	usb_stop();
 #endif
 
-#if defined(CONFIG_SILENT_CONSOLE) && !defined(CONFIG_SILENT_U_BOOT_ONLY)
+#ifdef CONFIG_SILENT_CONSOLE
 	fixup_silent_linux();
 #endif
 	arch_preboot_os();
@@ -1753,8 +1666,9 @@ static int do_bootz(cmd_tbl_t *cmdtp, int flag, int argc, char * const argv[])
 	return 1;
 }
 
-#ifdef CONFIG_SYS_LONGHELP
-static char bootz_help_text[] =
+U_BOOT_CMD(
+	bootz,	CONFIG_SYS_MAXARGS,	1,	do_bootz,
+	"boot Linux zImage image from memory",
 	"[addr [initrd[:size]] [fdt]]\n"
 	"    - boot Linux zImage stored in memory\n"
 	"\tThe argument 'initrd' is optional and specifies the address\n"
@@ -1767,11 +1681,5 @@ static char bootz_help_text[] =
 	"\tuse a '-' for the second argument. If you do not pass a third\n"
 	"\ta bd_info struct will be passed instead\n"
 #endif
-	"";
-#endif
-
-U_BOOT_CMD(
-	bootz,	CONFIG_SYS_MAXARGS,	1,	do_bootz,
-	"boot Linux zImage image from memory", bootz_help_text
 );
 #endif	/* CONFIG_CMD_BOOTZ */

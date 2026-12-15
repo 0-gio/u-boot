@@ -36,9 +36,13 @@
 #include <asm/system.h>
 #include <asm/cache.h>
 #include <asm/armv7.h>
-#include <linux/compiler.h>
 
-void __weak cpu_cache_initialization(void){}
+void save_boot_params_default(u32 r0, u32 r1, u32 r2, u32 r3)
+{
+}
+
+void save_boot_params(u32 r0, u32 r1, u32 r2, u32 r3)
+	__attribute__((weak, alias("save_boot_params_default")));
 
 int cleanup_before_linux(void)
 {
@@ -77,10 +81,7 @@ int cleanup_before_linux(void)
 	 */
 	invalidate_dcache_all();
 
-	/*
-	 * Some CPU need more cache attention before starting the kernel.
-	 */
-	cpu_cache_initialization();
+	clear_l2cache_err();
 
 	return 0;
 }

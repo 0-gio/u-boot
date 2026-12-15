@@ -768,18 +768,22 @@ int mem_test_walk (void)
 /*********************************************************************/
 int testdram (void)
 {
+	char *s;
 	int rundata    = 0;
 	int runaddress = 0;
 	int runwalk    = 0;
 
 #ifdef CONFIG_SYS_DRAM_TEST_DATA
-	rundata = getenv_yesno("testdramdata") == 1;
+	s = getenv ("testdramdata");
+	rundata = (s && (*s == 'y')) ? 1 : 0;
 #endif
 #ifdef CONFIG_SYS_DRAM_TEST_ADDRESS
-	runaddress = getenv_yesno("testdramaddress") == 1;
+	s = getenv ("testdramaddress");
+	runaddress = (s && (*s == 'y')) ? 1 : 0;
 #endif
 #ifdef CONFIG_SYS_DRAM_TEST_WALK
-	runwalk = getenv_yesno("testdramwalk") == 1;
+	s = getenv ("testdramwalk");
+	runwalk = (s && (*s == 'y')) ? 1 : 0;
 #endif
 
 	if ((rundata == 1) || (runaddress == 1) || (runwalk == 1))

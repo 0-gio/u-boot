@@ -28,14 +28,20 @@
 #include <asm/arch/sys_proto.h>
 #include <asm/io.h>
 #include <nand.h>
-#include <power/pmic.h>
+#include <pmic.h>
 #include <fsl_pmic.h>
 #include <asm/gpio.h>
 #include "qong_fpga.h"
 #include <watchdog.h>
-#include <errno.h>
 
 DECLARE_GLOBAL_DATA_PTR;
+
+#ifdef CONFIG_HW_WATCHDOG
+void hw_watchdog_reset(void)
+{
+	mxc_hw_watchdog_reset();
+}
+#endif
 
 int dram_init(void)
 {
@@ -166,22 +172,17 @@ int board_late_init(void)
 {
 	u32 val;
 	struct pmic *p;
-	int ret;
 
-	ret = pmic_init(I2C_PMIC);
-	if (ret)
-		return ret;
+	pmic_init();
+	p = get_pmic();
 
-	p = pmic_get("FSL_PMIC");
-	if (!p)
-		return -ENODEV;
 	/* Enable RTC battery */
 	pmic_reg_read(p, REG_POWER_CTL0, &val);
 	pmic_reg_write(p, REG_POWER_CTL0, val | COINCHEN);
 	pmic_reg_write(p, REG_INT_STATUS1, RTCRSTI);
 
 #ifdef CONFIG_HW_WATCHDOG
-	hw_watchdog_init();
+	mxc_hw_watchdog_enable();
 #endif
 
 	return 0;

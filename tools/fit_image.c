@@ -1,4 +1,5 @@
 /*
+ * (C) Copyright 2014 The Linux Foundation. All rights reserved.
  * (C) Copyright 2008 Semihalf
  *
  * (C) Copyright 2000-2004
@@ -27,6 +28,7 @@
  * MA 02111-1307 USA
  */
 
+#include "imagetool.h"
 #include "mkimage.h"
 #include <image.h>
 #include <u-boot/crc.h>
@@ -34,7 +36,7 @@
 static image_header_t header;
 
 static int fit_verify_header (unsigned char *ptr, int image_size,
-			struct mkimage_params *params)
+			struct image_tool_params *params)
 {
 	return fdt_check_header ((void *)ptr);
 }
@@ -45,48 +47,6 @@ static int fit_check_image_types (uint8_t type)
 		return EXIT_SUCCESS;
 	else
 		return EXIT_FAILURE;
-}
-
-int mmap_fdt(struct mkimage_params *params, const char *fname, void **blobp,
-		struct stat *sbuf)
-{
-	void *ptr;
-	int fd;
-
-	/* Load FIT blob into memory (we need to write hashes/signatures) */
-	fd = open(fname, O_RDWR | O_BINARY);
-
-	if (fd < 0) {
-		fprintf(stderr, "%s: Can't open %s: %s\n",
-			params->cmdname, fname, strerror(errno));
-		unlink(fname);
-		return -1;
-	}
-
-	if (fstat(fd, sbuf) < 0) {
-		fprintf(stderr, "%s: Can't stat %s: %s\n",
-			params->cmdname, fname, strerror(errno));
-		unlink(fname);
-		return -1;
-	}
-
-	ptr = mmap(0, sbuf->st_size, PROT_READ|PROT_WRITE, MAP_SHARED, fd, 0);
-	if (ptr == MAP_FAILED) {
-		fprintf(stderr, "%s: Can't read %s: %s\n",
-			params->cmdname, fname, strerror(errno));
-		unlink(fname);
-		return -1;
-	}
-
-	/* check if ptr has a valid blob */
-	if (fdt_check_header(ptr)) {
-		fprintf(stderr, "%s: Invalid FIT blob\n", params->cmdname);
-		unlink(fname);
-		return -1;
-	}
-
-	*blobp = ptr;
-	return fd;
 }
 
 /**
@@ -101,13 +61,13 @@ int mmap_fdt(struct mkimage_params *params, const char *fname, void **blobp,
  * returns:
  *     only on success, otherwise calls exit (EXIT_FAILURE);
  */
-static int fit_handle_file (struct mkimage_params *params)
+static int fit_handle_file (struct image_tool_params *params)
 {
 	char tmpfile[MKIMAGE_MAX_TMPFILE_LEN];
 	char cmd[MKIMAGE_MAX_DTC_CMDLINE_LEN];
 	int tfd;
 	struct stat sbuf;
-	void *ptr;
+	unsigned char *ptr;
 
 	/* Flattened Image Tree (FIT) format  handling */
 	debug ("FIT format handling\n");
@@ -122,32 +82,64 @@ static int fit_handle_file (struct mkimage_params *params)
 	}
 	sprintf (tmpfile, "%s%s", params->imagefile, MKIMAGE_TMPFILE_SUFFIX);
 
-	/* dtc -I dts -O dtb -p 500 datafile > tmpfile */
+	/* dtc -I dts -O -p 200 datafile > tmpfile */
 	sprintf (cmd, "%s %s %s > %s",
 		MKIMAGE_DTC, params->dtc, params->datafile, tmpfile);
 	debug ("Trying to execute \"%s\"\n", cmd);
 	if (system (cmd) == -1) {
 		fprintf (stderr, "%s: system(%s) failed: %s\n",
 				params->cmdname, cmd, strerror(errno));
-		goto err_system;
+		unlink (tmpfile);
+		return (EXIT_FAILURE);
 	}
 
-	tfd = mmap_fdt(params, tmpfile, &ptr, &sbuf);
-	if (tfd < 0)
-		goto err_mmap;
+	/* load FIT blob into memory */
+	tfd = open (tmpfile, O_RDWR|O_BINARY);
+
+	if (tfd < 0) {
+		fprintf (stderr, "%s: Can't open %s: %s\n",
+				params->cmdname, tmpfile, strerror(errno));
+		unlink (tmpfile);
+		return (EXIT_FAILURE);
+	}
+
+	if (fstat (tfd, &sbuf) < 0) {
+		fprintf (stderr, "%s: Can't stat %s: %s\n",
+				params->cmdname, tmpfile, strerror(errno));
+		unlink (tmpfile);
+		return (EXIT_FAILURE);
+	}
+
+	ptr = mmap (0, sbuf.st_size, PROT_READ|PROT_WRITE, MAP_SHARED,
+				tfd, 0);
+	if (ptr == MAP_FAILED) {
+		fprintf (stderr, "%s: Can't read %s: %s\n",
+				params->cmdname, tmpfile, strerror(errno));
+		unlink (tmpfile);
+		return (EXIT_FAILURE);
+	}
+
+	/* check if ptr has a valid blob */
+	if (fdt_check_header (ptr)) {
+		fprintf (stderr, "%s: Invalid FIT blob\n", params->cmdname);
+		unlink (tmpfile);
+		return (EXIT_FAILURE);
+	}
 
 	/* set hashes for images in the blob */
-	if (fit_add_verification_data(ptr)) {
+	if (fit_set_hashes (ptr)) {
 		fprintf (stderr, "%s Can't add hashes to FIT blob",
 				params->cmdname);
-		goto err_add_hashes;
+		unlink (tmpfile);
+		return (EXIT_FAILURE);
 	}
 
 	/* add a timestamp at offset 0 i.e., root  */
 	if (fit_set_timestamp (ptr, 0, sbuf.st_mtime)) {
 		fprintf (stderr, "%s: Can't add image timestamp\n",
 				params->cmdname);
-		goto err_add_timestamp;
+		unlink (tmpfile);
+		return (EXIT_FAILURE);
 	}
 	debug ("Added timestamp successfully\n");
 
@@ -163,17 +155,94 @@ static int fit_handle_file (struct mkimage_params *params)
 		return (EXIT_FAILURE);
 	}
 	return (EXIT_SUCCESS);
-
-err_add_timestamp:
-err_add_hashes:
-	munmap(ptr, sbuf.st_size);
-err_mmap:
-err_system:
-	unlink(tmpfile);
-	return -1;
 }
 
-static int fit_check_params (struct mkimage_params *params)
+static int fit_save_datafile (struct image_tool_params *params,
+				const void *file_data, size_t file_size)
+{
+	int dfd;
+	const char *datafile = params->outfile;
+
+	dfd = open(datafile, O_RDWR | O_CREAT | O_TRUNC | O_BINARY,
+		   S_IRUSR | S_IWUSR);
+	if (dfd < 0) {
+		fprintf(stderr, "%s: Can't open \"%s\": %s\n",
+			params->cmdname, datafile, strerror(errno));
+		return (EXIT_FAILURE);
+	}
+
+	if (write(dfd, (void *)file_data, file_size) != (ssize_t)file_size) {
+		fprintf(stderr, "%s: Write error on \"%s\": %s\n",
+			params->cmdname, datafile, strerror(errno));
+		close(dfd);
+		return (EXIT_FAILURE);
+	}
+
+	close(dfd);
+
+	return (EXIT_SUCCESS);
+}
+
+static int fit_extract_datafile (void *ptr, struct image_tool_params *params)
+{
+	const void *fit = (const void *) ptr;
+	int images_noffset, noffset, ndepth;
+	const void *file_data = NULL;
+	size_t file_size;
+
+	images_noffset = fdt_path_offset(fit, FIT_IMAGES_PATH);
+
+	/* check if ptr has a valid blob */
+	if (fdt_check_header (fit)) {
+		fprintf (stderr, "%s: Invalid FIT blob\n", params->cmdname);
+		unlink (params->imagefile);
+		return (EXIT_FAILURE);
+	}
+
+	ndepth = 0;
+	noffset = fdt_next_node(fit, images_noffset, &ndepth);
+	while (noffset >= 0 && ndepth > 0) {
+		const char *name = fdt_get_name(fit, noffset, NULL);
+
+		if (ndepth != 1)
+			goto next_node;
+
+		if (strcmp(params->datafile, name)) {
+			/* This is not the image you're looking for... */
+			goto next_node;
+		}
+
+		if (!fit_image_check_hashes(fit, noffset)) {
+			fprintf(stderr,
+				"%s: Invalid hash in image %s, aborting\n",
+				params->cmdname, params->datafile);
+			unlink (params->imagefile);
+			return (EXIT_FAILURE);
+		}
+
+		if (fit_image_get_data(fit, noffset, &file_data, &file_size)) {
+			fprintf(stderr,
+				"%s: Can't read data in image %s, aborting\n",
+				params->cmdname, params->datafile);
+			unlink(params->imagefile);
+			return (EXIT_FAILURE);
+		}
+
+		break;
+next_node:
+		noffset = fdt_next_node(fit, noffset, &ndepth);
+	}
+
+	if (!file_data) {
+		fprintf(stderr, "%s: Can't find image name %s\n",
+			params->cmdname, params->datafile);
+		return (EXIT_FAILURE);
+	}
+
+	return fit_save_datafile(params, file_data, file_size);
+}
+
+static int fit_check_params (struct image_tool_params *params)
 {
 	return	((params->dflag && (params->fflag || params->lflag)) ||
 		(params->fflag && (params->dflag || params->lflag)) ||
@@ -189,10 +258,11 @@ static struct image_type_params fitimage_params = {
 	.check_image_type = fit_check_image_types,
 	.fflag_handle = fit_handle_file,
 	.set_header = NULL,	/* FIT images use DTB header */
+	.extract_datafile = fit_extract_datafile,
 	.check_params = fit_check_params,
 };
 
 void init_fit_image_type (void)
 {
-	mkimage_register (&fitimage_params);
+	register_image_type (&fitimage_params);
 }

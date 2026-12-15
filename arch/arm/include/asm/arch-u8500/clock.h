@@ -64,6 +64,9 @@ struct prcmu {
 
 extern void u8500_clock_enable(int periph, int kern, int cluster);
 
-void db8500_clocks_init(void);
+static inline void u8500_prcmu_enable(unsigned int *reg)
+{
+	writel(readl(reg) | (1 << 8), reg);
+}
 
 #endif /* __ASM_ARCH_CLOCK */
