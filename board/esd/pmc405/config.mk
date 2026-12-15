@@ -21,4 +21,8 @@
 # MA 02111-1307 USA
 #
 
-TEXT_BASE = 0xFFF80000
+#
+# esd PMC405 boards
+#
+
+TEXT_BASE = 0xFFFC0000

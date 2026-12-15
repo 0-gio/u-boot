@@ -25,13 +25,13 @@
  * Global routines used for VCMA9
  *****************************************************************************/
 
-#include <asm/arch/s3c24x0_cpu.h>
+#include <s3c2410.h>
 
 extern int  mem_test(unsigned long start, unsigned long ramsize,int mode);
 
 void print_vcma9_info(void);
 
-#if defined(CONFIG_CMD_NAND)
+#if (CONFIG_COMMANDS & CFG_CMD_NAND)
 typedef enum {
 	NFCE_LOW,
 	NFCE_HIGH
@@ -39,14 +39,14 @@ typedef enum {
 
 static inline void NF_Conf(u16 conf)
 {
-	struct s3c2410_nand * const nand = s3c2410_get_base_nand();
+	S3C2410_NAND * const nand = S3C2410_GetBase_NAND();
 
 	nand->NFCONF = conf;
 }
 
 static inline void NF_Cmd(u8 cmd)
 {
-	struct s3c2410_nand * const nand = s3c2410_get_base_nand();
+	S3C2410_NAND * const nand = S3C2410_GetBase_NAND();
 
 	nand->NFCMD = cmd;
 }
@@ -59,14 +59,14 @@ static inline void NF_CmdW(u8 cmd)
 
 static inline void NF_Addr(u8 addr)
 {
-	struct s3c2410_nand * const nand = s3c2410_get_base_nand();
+	S3C2410_NAND * const nand = S3C2410_GetBase_NAND();
 
 	nand->NFADDR = addr;
 }
 
 static inline void NF_SetCE(NFCE_STATE s)
 {
-	struct s3c2410_nand * const nand = s3c2410_get_base_nand();
+	S3C2410_NAND * const nand = S3C2410_GetBase_NAND();
 
 	switch (s) {
 		case NFCE_LOW:
@@ -81,35 +81,35 @@ static inline void NF_SetCE(NFCE_STATE s)
 
 static inline void NF_WaitRB(void)
 {
-	struct s3c2410_nand * const nand = s3c2410_get_base_nand();
+	S3C2410_NAND * const nand = S3C2410_GetBase_NAND();
 
 	while (!(nand->NFSTAT & (1<<0)));
 }
 
 static inline void NF_Write(u8 data)
 {
-	struct s3c2410_nand * const nand = s3c2410_get_base_nand();
+	S3C2410_NAND * const nand = S3C2410_GetBase_NAND();
 
 	nand->NFDATA = data;
 }
 
 static inline u8 NF_Read(void)
 {
-	struct s3c2410_nand * const nand = s3c2410_get_base_nand();
+	S3C2410_NAND * const nand = S3C2410_GetBase_NAND();
 
 	return(nand->NFDATA);
 }
 
 static inline void NF_Init_ECC(void)
 {
-	struct s3c2410_nand * const nand = s3c2410_get_base_nand();
+	S3C2410_NAND * const nand = S3C2410_GetBase_NAND();
 
 	nand->NFCONF |= (1<<12);
 }
 
 static inline u32 NF_Read_ECC(void)
 {
-	struct s3c2410_nand * const nand = s3c2410_get_base_nand();
+	S3C2410_NAND * const nand = S3C2410_GetBase_NAND();
 
 	return(nand->NFECC);
 }
@@ -118,17 +118,17 @@ static inline u32 NF_Read_ECC(void)
 
 /* VCMA9 PLD regsiters */
 typedef struct {
-	u8	ID;
-	u8	NIC;
-	u8	CAN;
-	u8	MISC;
-	u8	GPCD;
-	u8	BOARD;
-	u8	SDRAM;
+	S3C24X0_REG8	ID;
+	S3C24X0_REG8	NIC;
+	S3C24X0_REG8	CAN;
+	S3C24X0_REG8	MISC;
+	S3C24X0_REG8	GPCD;
+	S3C24X0_REG8	BOARD;
+	S3C24X0_REG8	SDRAM;
 } /*__attribute__((__packed__))*/ VCMA9_PLD;
 
 #define VCMA9_PLD_BASE	0x2C000100
-static inline VCMA9_PLD *VCMA9_get_base_PLD(void)
+static inline VCMA9_PLD * const VCMA9_GetBase_PLD(void)
 {
 	return (VCMA9_PLD * const)VCMA9_PLD_BASE;
 }

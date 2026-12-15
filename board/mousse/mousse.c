@@ -28,9 +28,7 @@
 
 #include <common.h>
 #include <mpc824x.h>
-#include <netdev.h>
 #include <asm/processor.h>
-#include <timestamp.h>
 
 #include "mousse.h"
 #include "m48t59y.h"
@@ -43,7 +41,7 @@ int checkboard (void)
 	char buf[32];
 
 	puts ("Board: MOUSSE MPC8240/KAHLUA - CHRP (MAP B)\n");
-	printf ("Built: %s at %s\n", U_BOOT_DATE, U_BOOT_TIME);
+	printf ("Built: %s at %s\n", __DATE__, __TIME__);
 	printf ("MPLD:  Revision %d\n", SYS_REVID_GET ());
 	printf ("Local Bus:  %s MHz\n", strmhz (buf, busfreq));
 
@@ -57,9 +55,9 @@ int checkflash (void)
 	return 0;
 }
 
-phys_size_t initdram (int board_type)
+long int initdram (int board_type)
 {
-	return CONFIG_SYS_RAM_SIZE;
+	return CFG_RAM_SIZE;
 }
 
 
@@ -85,9 +83,4 @@ int misc_init_f (void)
 	printf ("RTC:   M48T589 TOD/NVRAM (%d) bytes\n", TOD_NVRAM_SIZE);
 	get_tod ();
 	return 0;
-}
-
-int board_eth_init(bd_t *bis)
-{
-	return pci_eth_init(bis);
 }

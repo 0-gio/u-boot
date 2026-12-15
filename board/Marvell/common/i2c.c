@@ -26,7 +26,6 @@
 #include <common.h>
 #include <mpc8xx.h>
 #include <malloc.h>
-#include <i2c.h>
 #include "../include/mv_gen_reg.h"
 #include "../include/core.h"
 
@@ -43,13 +42,13 @@
 
 /* Assuming that there is only one master on the bus (us) */
 
-void i2c_init (int speed, int slaveaddr)
+static void i2c_init (int speed, int slaveaddr)
 {
 	unsigned int n, m, freq, margin, power;
 	unsigned int actualN = 0, actualM = 0;
 	unsigned int control, status;
 	unsigned int minMargin = 0xffffffff;
-	unsigned int tclk = CONFIG_SYS_TCLK;
+	unsigned int tclk = CFG_TCLK;
 	unsigned int i2cFreq = speed;	/* 100000 max. Fast mode not supported */
 
 	DP (puts ("i2c_init\n"));
@@ -368,17 +367,16 @@ i2c_set_dev_offset (uchar dev_addr, unsigned int offset, int ten_bit,
 	return 0;		/* sucessful completion */
 }
 
-int
+uchar
 i2c_read (uchar dev_addr, unsigned int offset, int alen, uchar * data,
 	  int len)
 {
 	uchar status = 0;
-	unsigned int i2cFreq = CONFIG_SYS_I2C_SPEED;
+	unsigned int i2cFreq = CFG_I2C_SPEED;
 
 	DP (puts ("i2c_read\n"));
 
-	/* set the i2c frequency */
-	i2c_init (i2cFreq, CONFIG_SYS_I2C_SLAVE);
+	i2c_init (i2cFreq, 0);	/* set the i2c frequency */
 
 	status = i2c_start ();
 
@@ -398,8 +396,7 @@ i2c_read (uchar dev_addr, unsigned int offset, int alen, uchar * data,
 		return status;
 	}
 
-	/* set the i2c frequency again */
-	i2c_init (i2cFreq, CONFIG_SYS_I2C_SLAVE);
+	i2c_init (i2cFreq, 0);	/* set the i2c frequency again */
 
 	status = i2c_start ();
 	if (status) {
@@ -445,17 +442,16 @@ void i2c_stop (void)
 /* */
 /* returns 0 = succesful */
 /*         anything but zero is failure */
-int
+uchar
 i2c_write (uchar dev_addr, unsigned int offset, int alen, uchar * data,
 	   int len)
 {
 	uchar status = 0;
-	unsigned int i2cFreq = CONFIG_SYS_I2C_SPEED;
+	unsigned int i2cFreq = CFG_I2C_SPEED;
 
 	DP (puts ("i2c_write\n"));
 
-	/* set the i2c frequency */
-	i2c_init (i2cFreq, CONFIG_SYS_I2C_SLAVE);
+	i2c_init (i2cFreq, 0);	/* set the i2c frequency */
 
 	status = i2c_start ();	/* send a start bit */
 
@@ -504,12 +500,11 @@ int i2c_probe (uchar chip)
 	unsigned int i2c_status;
 #endif
 	uchar status = 0;
-	unsigned int i2cFreq = CONFIG_SYS_I2C_SPEED;
+	unsigned int i2cFreq = CFG_I2C_SPEED;
 
 	DP (puts ("i2c_probe\n"));
 
-	/* set the i2c frequency */
-	i2c_init (i2cFreq, CONFIG_SYS_I2C_SLAVE);
+	i2c_init (i2cFreq, 0);	/* set the i2c frequency */
 
 	status = i2c_start ();	/* send a start bit */
 

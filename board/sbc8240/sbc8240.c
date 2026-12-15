@@ -28,7 +28,6 @@
 #include <mpc824x.h>
 #include <asm/processor.h>
 #include <pci.h>
-#include <netdev.h>
 
 DECLARE_GLOBAL_DATA_PTR;
 
@@ -46,14 +45,14 @@ int checkboard (void)
 	return 0;
 }
 
-phys_size_t initdram(int board_type)
+long int initdram(int board_type)
 {
 	long size;
 	long new_bank0_end;
 	long mear1;
 	long emear1;
 
-	size = get_ram_size(CONFIG_SYS_SDRAM_BASE, CONFIG_SYS_MAX_RAM_SIZE);
+	size = get_ram_size(CFG_SDRAM_BASE, CFG_MAX_RAM_SIZE);
 
 	new_bank0_end = size - 1;
 	mear1 = mpc824x_mpc107_getreg(MEAR1);
@@ -97,15 +96,10 @@ void pci_init_board(void)
 /* ------------------------------------------------------------------------- */
 int misc_init_r (void)
 {
-#ifdef CONFIG_SYS_LED_BASE
-	*((unsigned char *) (CONFIG_SYS_LED_BASE)) = 0xFF;
-#endif /* CONFIG_SYS_LED_BASE */
+#ifdef CFG_LED_BASE
+	*((unsigned char *) (CFG_LED_BASE)) = 0xFF;
+#endif /* CFG_LED_BASE */
 
 	return (0);
 }
 #endif /* CONFIG_MISC_INIT_R */
-
-int board_eth_init(bd_t *bis)
-{
-	return pci_eth_init(bis);
-}

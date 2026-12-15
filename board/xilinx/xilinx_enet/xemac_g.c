@@ -43,7 +43,7 @@
 *
 *******************************************************************/
 
-#include <config.h>
+#include "xparameters.h"
 #include "xemac.h"
 
 /*

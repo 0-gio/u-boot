@@ -1,7 +1,4 @@
 #
-# (C) Copyright 2006
-# Wolfgang Denk, DENX Software Engineering, wd@denx.de.
-#
 # (C) Copyright 2000
 # Murray Jensen <Murray.Jensen@csiro.au>
 #
@@ -28,46 +25,45 @@ include $(TOPDIR)/config.mk
 
 BINS	= gdbsend gdbcont
 
-COBJS	= gdbsend.o gdbcont.o error.o remote.o serial.o
-
-HOSTOBJS := $(addprefix $(obj),$(COBJS))
-HOSTSRCS := $(COBJS:.o=.c)
-BINS	:= $(addprefix $(obj),$(BINS))
+OBJS	= gdbsend.o gdbcont.o error.o remote.o serial.o
 
 #
 # Use native tools and options
 #
-HOSTCPPFLAGS = -I$(BFD_ROOT_DIR)/include
+CPPFLAGS   = -I$(BFD_ROOT_DIR)/include
+CFLAGS     = $(HOST_CFLAGS) -O $(CPPFLAGS)
+CC	   = $(HOSTCC)
+MAKEDEPEND = makedepend
 
 HOSTOS := $(shell uname -s | sed -e 's/\([Cc][Yy][Gg][Ww][Ii][Nn]\).*/cygwin/')
 
 ifeq ($(HOSTOS),cygwin)
 
 all:
-$(obj).depend:
+.depend:
 
 else	# ! CYGWIN
 
-all:	$(obj).depend $(BINS)
+all:	$(BINS)
 
-$(obj)gdbsend:	$(obj)gdbsend.o $(obj)error.o $(obj)remote.o $(obj)serial.o
-		$(HOSTCC) $(HOSTCFLAGS) $(HOSTLDFLAGS) -o $@ $^
+gdbsend:	gdbsend.o error.o remote.o serial.o
+		$(CC) $(CFLAGS) $(HOST_LDFLAGS) -o $@ $^
 
-$(obj)gdbcont:	$(obj)gdbcont.o $(obj)error.o $(obj)remote.o $(obj)serial.o
-		$(HOSTCC) $(HOSTCFLAGS) $(HOSTLDFLAGS) -o $@ $^
+gdbcont:	gdbcont.o error.o remote.o serial.o
+		$(CC) $(CFLAGS) $(HOST_LDFLAGS) -o $@ $^
 
 clean:
-	rm -f $(HOSTOBJS)
+	rm -f $(OBJS)
 
 distclean:	clean
-	rm -f $(BINS) $(obj)core $(obj)*.bak $(obj).depend
+	rm -f $(BINS) core *.bak .depend
 
 #########################################################################
 
-# defines $(obj).depend target
-include $(SRCTREE)/rules.mk
+.depend:	Makefile $(OBJS:.o=.c)
+		$(CC) -M $(CPPFLAGS) -I../include $(OBJS:.o=.c) > $@
 
-sinclude $(obj).depend
+-include .depend
 
 #########################################################################
 

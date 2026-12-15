@@ -27,7 +27,147 @@
 
 #include <common.h>
 #include <command.h>
+
+#ifdef CONFIG_ATH_NAND_BR
+#include <nand.h>
+#endif
+
+#if 0
+#ifndef COMPRESSED_UBOOT
+#if (CONFIG_COMMANDS & CFG_CMD_MII)
 #include <miiphy.h>
+
+#ifdef CONFIG_TERSE_MII
+/*
+ * Display values from last command.
+ */
+uint last_op;
+uint last_addr;
+uint last_data;
+uint last_reg;
+
+/*
+ * MII device/info/read/write
+ *
+ * Syntax:
+ *  mii device {devname}
+ *  mii info   {addr}
+ *  mii read   {addr} {reg}
+ *  mii write  {addr} {reg} {data}
+ */
+int do_mii (cmd_tbl_t * cmdtp, int flag, int argc, char *argv[])
+{
+	char		op;
+	unsigned char	addr, reg;
+	unsigned short	data;
+	int		rcode = 0;
+	char		*devname;
+
+#if defined(CONFIG_8xx) || defined(CONFIG_MCF52x2)
+	mii_init ();
+#endif
+
+	/*
+	 * We use the last specified parameters, unless new ones are
+	 * entered.
+	 */
+	op   = last_op;
+	addr = last_addr;
+	data = last_data;
+	reg  = last_reg;
+
+	if ((flag & CMD_FLAG_REPEAT) == 0) {
+		op = argv[1][0];
+		if (argc >= 3)
+			addr = simple_strtoul (argv[2], NULL, 16);
+		if (argc >= 4)
+			reg  = simple_strtoul (argv[3], NULL, 16);
+		if (argc >= 5)
+			data = simple_strtoul (argv[4], NULL, 16);
+	}
+
+	/* use current device */
+	devname = miiphy_get_current_dev();
+
+	/*
+	 * check device/read/write/list.
+	 */
+	if (op == 'i') {
+		unsigned char j, start, end;
+		unsigned int oui;
+		unsigned char model;
+		unsigned char rev;
+
+		/*
+		 * Look for any and all PHYs.  Valid addresses are 0..31.
+		 */
+		if (argc >= 3) {
+			start = addr; end = addr + 1;
+		} else {
+			start = 0; end = 31;
+		}
+
+		for (j = start; j < end; j++) {
+			if (miiphy_info (devname, j, &oui, &model, &rev) == 0) {
+				printf ("PHY 0x%02X: "
+					"OUI = 0x%04X, "
+					"Model = 0x%02X, "
+					"Rev = 0x%02X, "
+					"%3dbaseT, %s\n",
+					j, oui, model, rev,
+					miiphy_speed (devname, j),
+					(miiphy_duplex (devname, j) == FULL)
+						? "FDX" : "HDX");
+			} else {
+				puts ("Error reading info from the PHY\n");
+			}
+		}
+	} else if (op == 'r') {
+		if (miiphy_read (devname, addr, reg, &data) != 0) {
+			puts ("Error reading from the PHY\n");
+			rcode = 1;
+		} else {
+			printf ("%04X\n", data & 0x0000FFFF);
+		}
+	} else if (op == 'w') {
+		if (miiphy_write (devname, addr, reg, data) != 0) {
+			puts ("Error writing to the PHY\n");
+			rcode = 1;
+		}
+	} else if (op == 'd') {
+		if (argc == 2)
+			miiphy_listdev ();
+		else
+			miiphy_set_current_dev (argv[2]);
+	} else {
+		printf ("Usage:\n%s\n", cmdtp->usage);
+		return 1;
+	}
+
+	/*
+	 * Save the parameters for repeats.
+	 */
+	last_op = op;
+	last_addr = addr;
+	last_data = data;
+	last_reg = reg;
+
+	return rcode;
+}
+
+/***************************************************/
+
+U_BOOT_CMD(
+	mii,	5,	1,	do_mii,
+	"mii     - MII utility commands\n",
+	"device                     - list available devices\n"
+	"mii device <devname>           - set current device\n"
+	"mii info   <addr>              - display MII PHY info\n"
+	"mii read   <addr> <reg>        - read  MII PHY <addr> register <reg>\n"
+	"mii write  <addr> <reg> <data> - write MII PHY <addr> register <reg>\n"
+);
+
+#else /* ! CONFIG_TERSE_MII ================================================= */
 
 typedef struct _MII_reg_desc_t {
 	ushort regno;
@@ -301,12 +441,7 @@ int do_mii (cmd_tbl_t * cmdtp, int flag, int argc, char *argv[])
 	int		rcode = 0;
 	char		*devname;
 
-	if (argc < 2) {
-		cmd_usage(cmdtp);
-		return 1;
-	}
-
-#if defined(CONFIG_MII_INIT)
+#ifdef CONFIG_8xx
 	mii_init ();
 #endif
 
@@ -364,13 +499,13 @@ int do_mii (cmd_tbl_t * cmdtp, int flag, int argc, char *argv[])
 					"OUI = 0x%04X, "
 					"Model = 0x%02X, "
 					"Rev = 0x%02X, "
-					"%3dbase%s, %s\n",
+					"%3dbaseT, %s\n",
 					j, oui, model, rev,
 					miiphy_speed (devname, j),
-					miiphy_is_1000base_x (devname, j)
-						? "X" : "T",
 					(miiphy_duplex (devname, j) == FULL)
 						? "FDX" : "HDX");
+			} else {
+				puts ("Error reading info from the PHY\n");
 			}
 		}
 	} else if (op[0] == 'r') {
@@ -431,7 +566,7 @@ int do_mii (cmd_tbl_t * cmdtp, int flag, int argc, char *argv[])
 		else
 			miiphy_set_current_dev (argv[2]);
 	} else {
-		cmd_usage(cmdtp);
+		printf("Usage:\n%s\n", cmdtp->usage);
 		return 1;
 	}
 
@@ -453,12 +588,283 @@ int do_mii (cmd_tbl_t * cmdtp, int flag, int argc, char *argv[])
 
 U_BOOT_CMD(
 	mii,	5,	1,	do_mii,
-	"MII utility commands",
+	"mii     - MII utility commands\n",
 	"device                     - list available devices\n"
 	"mii device <devname>           - set current device\n"
 	"mii info   <addr>              - display MII PHY info\n"
 	"mii read   <addr> <reg>        - read  MII PHY <addr> register <reg>\n"
 	"mii write  <addr> <reg> <data> - write MII PHY <addr> register <reg>\n"
 	"mii dump   <addr> <reg>        - pretty-print <addr> <reg> (0-5 only)\n"
-	"Addr and/or reg may be ranges, e.g. 2-7."
+	"Addr and/or reg may be ranges, e.g. 2-7.\n"
 );
+
+#endif /* CONFIG_TERSE_MII */
+#endif /* CFG_CMD_MII */
+#endif /* #ifndef COMPRESSED_UBOOT */
+#endif
+
+#ifdef BOARDCAL
+extern flash_info_t flash_info[];	/* info for FLASH chips */
+
+/**********************************************************************************
+** do_mac_setting
+**
+** This is the executable portion of the progmac command.  This will process the
+** MAC address strings, and program them into the appropriate flash sector..
+**
+*/
+#ifdef CONFIG_ATH_NAND_BR
+
+#define ATH_NAND_NAND_PART              "ath-nand"
+
+
+unsigned long long
+ath_nand_get_cal_offset(const char *ba)
+{
+        char *mtdparts, ch, *pn, *end;
+        unsigned long long off = 0, size;
+
+        mtdparts = strstr(ba, ATH_NAND_NAND_PART);
+        if (!mtdparts) {
+                goto bad;
+        }
+        mtdparts = strstr(mtdparts, ":");
+        if (!mtdparts) {
+                goto bad;
+        }
+        end = strstr(mtdparts, " ");
+        if (!end) {
+                end = mtdparts + strlen(mtdparts);
+        }
+
+        for (;mtdparts && mtdparts < end;) {
+                mtdparts ++;
+                size = simple_strtoul(mtdparts, &mtdparts, 0);
+                ch = *mtdparts;
+                switch (ch) {
+                case 'g': case 'G': size = size * 1024;
+                case 'm': case 'M': size = size * 1024;
+                case 'k': case 'K': size = size * 1024;
+                }
+                pn = mtdparts + 2;
+                if (strncmp(pn, ATH_CAL_NAND_PARTITION,
+                        sizeof(ATH_CAL_NAND_PARTITION) - 1) == 0) {
+                        return off;
+                }
+                off += size;
+                mtdparts = strstr(mtdparts, ",");
+        }
+
+bad:
+        return ATH_CAL_OFF_INVAL;
+}
+
+/**********************************************************************************
+** do_mac_setting
+**
+** This is the executable portion of the progmac command.  This will process the
+** MAC address strings, and program them into the appropriate flash sector..
+**
+*/
+
+int do_mac (cmd_tbl_t * cmdtp, int flag, int argc, char *argv[])
+{
+	char    sectorBuff[256*1024];
+	int     serno;
+	int     product_id;
+	int     ret;
+	ulong   off, size;
+	nand_info_t *nand;
+		
+	/* 
+	 * caldata partition is of 128k 
+	 *
+	 */
+	nand = &nand_info[nand_curr_device];
+	size = nand->erasesize;
+	/*
+	 * Argv[1] contains the value string.  Convert to binary, and
+	 * program the values in flash
+	 */
+
+	serno = simple_strtoul(argv[1],0,10);
+
+	/*
+	 * If the serial number is less than 0, or greater than
+	 * 0x1fff, it's out of range
+	 */
+
+	if(serno < 0 || serno > 0x1fff) {
+		printf("Serno out of range\n",serno);
+		return 1;
+	}
+
+    if (argc > 2) {
+        product_id = simple_strtoul(argv[2], 0, 10);
+    } else {
+        product_id = ATHEROS_PRODUCT_ID;
+    } 
+
+	if(product_id < 0 || product_id > 0x7ff) {
+		printf("product id out of range %d\n", product_id);
+		return 1;
+	}
+
+	/*
+	 * Create the 24 bit number that composes the lower 3 bytes of
+	 * the MAC address
+	 */
+
+	serno = 0xFFFFFF & ( (product_id << 13) | (serno & 0x1fff));
+
+	/*
+	 * Get the Offset of Caldata partition
+	 */
+	off = ath_nand_get_cal_offset(getenv("bootargs"));
+	if(off == ATH_CAL_OFF_INVAL) {
+		printf("Invalid CAL offset \n");
+		return 1;
+	}
+	
+         
+	/*
+	 * Get the values from flash, and program into the MAC address
+	 * registers
+	 */
+	ret = nand_read(nand, (loff_t)off, &size, (u_char *)sectorBuff);
+	printf(" %d bytes %s: %s\n", size,
+		       "read", ret ? "ERROR" : "OK");
+	if(ret != 0 ) {
+		return 1;
+	}
+	
+	/*
+	 * Set the first and second values
+	 */
+
+	sectorBuff[0] = 0x00;
+	sectorBuff[1] = 0x03;
+	sectorBuff[2] = 0x7f;
+
+	sectorBuff[3] = 0xFF & (serno >> 16);
+	sectorBuff[4] = 0xFF & (serno >> 8);
+	sectorBuff[5] = 0xFF &  serno;
+
+	/*
+	 * Increment by 1 for the second MAC address
+	 */
+
+	serno++;
+	memcpy(&sectorBuff[6],&sectorBuff[0],3);
+	sectorBuff[9]  = 0xFF & (serno >> 16);
+	sectorBuff[10] = 0xFF & (serno >> 8);
+	sectorBuff[11] = 0xFF &  serno;
+	
+	ret = nand_erase(nand,(loff_t)off, size);
+	printf(" %d bytes %s: %s\n", size,
+		       "erase", ret ? "ERROR" : "OK");
+
+	if(ret != 0 ) {
+		return 1;
+	}
+
+	ret = nand_write(nand, (loff_t)off, &size, (u_char *)sectorBuff);
+	printf(" %d bytes %s: %s\n", size,
+		       "write", ret ? "ERROR" : "OK");
+	if(ret != 0 ) {
+		return 1;
+	}
+
+	return 0;
+}
+#else /*CONFIG_ATH_NAND_BR */
+
+int do_mac (cmd_tbl_t * cmdtp, int flag, int argc, char *argv[])
+{
+	char    sectorBuff[CFG_FLASH_SECTOR_SIZE];
+	int     serno;
+	int     product_id;
+
+	/*
+	 * Argv[1] contains the value string.  Convert to binary, and
+	 * program the values in flash
+	 */
+
+	serno = simple_strtoul(argv[1],0,10);
+
+	/*
+	 * If the serial number is less than 0, or greater than
+	 * 0x1fff, it's out of range
+	 */
+
+	if(serno < 0 || serno > 0x1fff) {
+		printf("Serno out of range\n",serno);
+		return 1;
+	}
+
+    if (argc > 2) {
+        product_id = simple_strtoul(argv[2], 0, 10);
+    } else {
+        product_id = ATHEROS_PRODUCT_ID;
+    } 
+
+	if(product_id < 0 || product_id > 0x7ff) {
+		printf("product id out of range %d\n", product_id);
+		return 1;
+	}
+
+	/*
+	 * Create the 24 bit number that composes the lower 3 bytes of
+	 * the MAC address
+	 */
+
+	serno = 0xFFFFFF & ( (product_id << 13) | (serno & 0x1fff));
+
+	/*
+	 * Get the values from flash, and program into the MAC address
+	 * registers
+	 */
+
+	memcpy(sectorBuff,(void *)BOARDCAL, CFG_FLASH_SECTOR_SIZE);
+
+	/*
+	 * Set the first and second values
+	 */
+
+	sectorBuff[0] = 0x00;
+	sectorBuff[1] = 0x03;
+	sectorBuff[2] = 0x7f;
+
+	sectorBuff[3] = 0xFF & (serno >> 16);
+	sectorBuff[4] = 0xFF & (serno >> 8);
+	sectorBuff[5] = 0xFF &  serno;
+
+	/*
+	 * Increment by 1 for the second MAC address
+	 */
+
+	serno++;
+	memcpy(&sectorBuff[6],&sectorBuff[0],3);
+	sectorBuff[9]  = 0xFF & (serno >> 16);
+	sectorBuff[10] = 0xFF & (serno >> 8);
+	sectorBuff[11] = 0xFF &  serno;
+
+	flash_erase(flash_info,CAL_SECTOR,CAL_SECTOR);
+	write_buff(flash_info,sectorBuff, BOARDCAL, CFG_FLASH_SECTOR_SIZE);
+
+	return 0;
+}
+#endif /*CONFIG_ATH_NAND_BR */
+
+U_BOOT_CMD(
+    progmac, 3, 0, do_mac,
+    "progmac - Set ethernet MAC addresses\n",
+    "progmac <serno> [<product_id>] - Program the MAC addresses\n"
+    "                <serno> is the value of the last\n"
+    "                4 digits (decimal) of the serial number.\n"
+    "                Optional parameter <product_id> specifies\n"
+    "                the board's product ID (decimal)\n"
+);
+
+#endif /* BOARDCAL */
+
