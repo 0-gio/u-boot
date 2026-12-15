@@ -35,9 +35,6 @@
 
 #include <common.h>
 #include <command.h>
-#include <serial.h>
-#include <linux/compiler.h>
-
 #include "../../Marvell/include/memory.h"
 #include "serial.h"
 
@@ -45,14 +42,14 @@
 
 DECLARE_GLOBAL_DATA_PTR;
 
-static int cpci750_serial_init(void)
+int serial_init (void)
 {
 	mpsc_init (gd->baudrate);
 
 	return (0);
 }
 
-static void cpci750_serial_putc(const char c)
+void serial_putc (const char c)
 {
 	if (c == '\n')
 		mpsc_putchar ('\r');
@@ -60,40 +57,27 @@ static void cpci750_serial_putc(const char c)
 	mpsc_putchar (c);
 }
 
-static int cpci750_serial_getc(void)
+int serial_getc (void)
 {
 	return mpsc_getchar ();
 }
 
-static int cpci750_serial_tstc(void)
+int serial_tstc (void)
 {
 	return mpsc_test_char ();
 }
 
-static void cpci750_serial_setbrg(void)
+void serial_setbrg (void)
 {
 	galbrg_set_baudrate (CONFIG_MPSC_PORT, gd->baudrate);
 }
 
-static struct serial_device cpci750_serial_drv = {
-	.name	= "cpci750_serial",
-	.start	= cpci750_serial_init,
-	.stop	= NULL,
-	.setbrg	= cpci750_serial_setbrg,
-	.putc	= cpci750_serial_putc,
-	.puts	= default_serial_puts,
-	.getc	= cpci750_serial_getc,
-	.tstc	= cpci750_serial_tstc,
-};
 
-void cpci750_serial_initialize(void)
+void serial_puts (const char *s)
 {
-	serial_register(&cpci750_serial_drv);
-}
-
-__weak struct serial_device *default_serial_console(void)
-{
-	return &cpci750_serial_drv;
+	while (*s) {
+		serial_putc (*s++);
+	}
 }
 
 #if defined(CONFIG_CMD_KGDB)

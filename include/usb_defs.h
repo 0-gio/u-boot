@@ -80,6 +80,25 @@
 #define USB_DIR_OUT           0
 #define USB_DIR_IN            0x80
 
+/*
+ * bmRequestType: USB Device Requests, table 9.2 USB 2.0 spec.
+ * (shifted) direction/type/recipient.
+ */
+#define DeviceRequest \
+	((USB_DIR_IN | USB_TYPE_STANDARD | USB_RECIP_DEVICE) << 8)
+
+#define DeviceOutRequest \
+	((USB_DIR_OUT | USB_TYPE_STANDARD | USB_RECIP_DEVICE) << 8)
+
+#define InterfaceRequest \
+	((USB_DIR_IN | USB_TYPE_STANDARD | USB_RECIP_INTERFACE) << 8)
+
+#define EndpointRequest \
+	((USB_DIR_IN | USB_TYPE_STANDARD | USB_RECIP_INTERFACE) << 8)
+
+#define EndpointOutRequest \
+	((USB_DIR_OUT | USB_TYPE_STANDARD | USB_RECIP_INTERFACE) << 8)
+
 /* Descriptor types */
 #define USB_DT_DEVICE        0x01
 #define USB_DT_CONFIG        0x02
@@ -150,18 +169,6 @@
 #define USB_REQ_SET_IDLE            0x0A
 #define USB_REQ_SET_PROTOCOL        0x0B
 
-/* Device features */
-#define USB_FEAT_HALT               0x00
-#define USB_FEAT_WAKEUP             0x01
-#define USB_FEAT_TEST               0x02
-
-/* Test modes */
-#define USB_TEST_MODE_J             0x01
-#define USB_TEST_MODE_K             0x02
-#define USB_TEST_MODE_SE0_NAK       0x03
-#define USB_TEST_MODE_PACKET        0x04
-#define USB_TEST_MODE_FORCE_ENABLE  0x05
-
 
 /* "pipe" definitions */
 
@@ -220,7 +227,6 @@
 #define USB_PORT_FEAT_C_SUSPEND      18
 #define USB_PORT_FEAT_C_OVER_CURRENT 19
 #define USB_PORT_FEAT_C_RESET        20
-#define USB_PORT_FEAT_TEST           21
 
 /*
  * Changes to Port feature numbers for Super speed,

@@ -37,9 +37,9 @@ SECTIONS
 {
 	.text      :
 	{
-		__start = .;
-		arch/arm/cpu/armv7/start.o	(.text*)
-		*(.text*)
+	__start = .;
+	  arch/arm/cpu/armv7/start.o	(.text)
+	  *(.text*)
 	} >.sram
 
 	. = ALIGN(4);
@@ -47,7 +47,6 @@ SECTIONS
 
 	. = ALIGN(4);
 	.data : { *(SORT_BY_ALIGNMENT(.data*)) } >.sram
-
 	. = ALIGN(4);
 	__image_copy_end = .;
 	_end = .;
@@ -58,6 +57,6 @@ SECTIONS
 		__bss_start = .;
 		*(.bss*)
 		. = ALIGN(4);
-		__bss_end = .;
+		__bss_end__ = .;
 	} >.sdram
 }

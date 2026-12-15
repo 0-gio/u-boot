@@ -1,4 +1,7 @@
 #
+# Copyright (c) 2013 The Linux Foundation. All rights reserved.
+# Based on Makefile from U-Boot v2013.01
+#
 # (C) Copyright 2012 The Chromium Authors
 #
 # See file CREDITS for list of people who contributed to this
@@ -24,7 +27,8 @@ include $(TOPDIR)/config.mk
 
 LIB	= $(obj)libtest.o
 
-COBJS-$(CONFIG_SANDBOX) += command_ut.o
+COBJS-y += munit.o
+COBJS-$(CONFIG_CMD_NAND_UT) += nand_ut.o
 
 COBJS	:= $(sort $(COBJS-y))
 SRCS	:= $(COBJS:.o=.c)

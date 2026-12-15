@@ -62,11 +62,9 @@ SECTIONS
   PROVIDE (edata = .);
 
   . = .;
-
-  . = ALIGN(4);
-  .u_boot_list : {
-	KEEP(*(SORT(.u_boot_list*)));
-  }
+  __u_boot_cmd_start = .;
+  .u_boot_cmd : { *(.u_boot_cmd) }
+  __u_boot_cmd_end = .;
 
 
   . = .;
@@ -89,7 +87,7 @@ SECTIONS
    *(COMMON)
    . = ALIGN(4);
   }
-  __bss_end = . ;
+  __bss_end__ = . ;
   PROVIDE (end = .);
 }
 ENTRY(_start)

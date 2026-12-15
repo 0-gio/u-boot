@@ -19,8 +19,6 @@
 
 #include <common.h>
 #include <asm/arch/imx-regs.h>
-#include <serial.h>
-#include <linux/compiler.h>
 
 #if defined CONFIG_IMX_SERIAL1
 #define UART_BASE IMX_UART1_BASE
@@ -52,7 +50,7 @@ struct imx_serial {
 
 DECLARE_GLOBAL_DATA_PTR;
 
-static void imx_serial_setbrg(void)
+void serial_setbrg (void)
 {
 	serial_init();
 }
@@ -64,7 +62,7 @@ extern void imx_gpio_mode(int gpio_mode);
  * are always 8 data bits, no parity, 1 stop bit, no start bits.
  *
  */
-static int imx_serial_init(void)
+int serial_init (void)
 {
 	volatile struct imx_serial* base = (struct imx_serial *)UART_BASE;
 	unsigned int ufcr_rfdiv;
@@ -165,7 +163,7 @@ static int imx_serial_init(void)
  * otherwise. When the function is successful, the character read is
  * written into its argument c.
  */
-static int imx_serial_getc(void)
+int serial_getc (void)
 {
 	volatile struct imx_serial* base = (struct imx_serial *)UART_BASE;
 	unsigned char ch;
@@ -187,7 +185,7 @@ int hwflow_onoff(int on)
 /*
  * Output a single byte to the serial port.
  */
-static void imx_serial_putc(const char c)
+void serial_putc (const char c)
 {
 	volatile struct imx_serial* base = (struct imx_serial *)UART_BASE;
 
@@ -204,7 +202,7 @@ static void imx_serial_putc(const char c)
 /*
  * Test whether a character is in the RX buffer
  */
-static int imx_serial_tstc(void)
+int serial_tstc (void)
 {
 	volatile struct imx_serial* base = (struct imx_serial *)UART_BASE;
 
@@ -214,23 +212,10 @@ static int imx_serial_tstc(void)
 	return 1;
 }
 
-static struct serial_device imx_serial_drv = {
-	.name	= "imx_serial",
-	.start	= imx_serial_init,
-	.stop	= NULL,
-	.setbrg	= imx_serial_setbrg,
-	.putc	= imx_serial_putc,
-	.puts	= default_serial_puts,
-	.getc	= imx_serial_getc,
-	.tstc	= imx_serial_tstc,
-};
-
-void imx_serial_initialize(void)
+void
+serial_puts (const char *s)
 {
-	serial_register(&imx_serial_drv);
-}
-
-__weak struct serial_device *default_serial_console(void)
-{
-	return &imx_serial_drv;
+	while (*s) {
+		serial_putc (*s++);
+	}
 }

@@ -309,7 +309,7 @@ void x86emu_single_step(void)
 		case 'P':
 			noDecode = (noDecode) ? 0 : 1;
 			printk("Toggled decoding to %s\n",
-			       (noDecode) ? "false" : "true");
+			       (noDecode) ? "FALSE" : "TRUE");
 			break;
 		case 't':
 		case 0:
