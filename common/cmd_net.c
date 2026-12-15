@@ -27,16 +27,11 @@
 #include <common.h>
 #include <command.h>
 #include <net.h>
-#include "recovery.h"
 
 #if (CONFIG_COMMANDS & CFG_CMD_NET)
 
 
 extern int do_bootm (cmd_tbl_t *, int, int, char *[]);
-
-#ifdef FIRMWARE_RECOVERY
-extern ushort fw_recovery;
-#endif
 
 static int netboot_common (proto_t, cmd_tbl_t *, int , char *[]);
 #if 0
@@ -190,7 +185,7 @@ netboot_common (proto_t proto, cmd_tbl_t *cmdtp, int argc, char *argv[])
 
 		break;
 
-	default: printf ("Usage(%d):\n%s\n", argc, cmdtp->usage);
+	default: printf ("Usage:\n%s\n", cmdtp->usage);
 		return 1;
 	}
 

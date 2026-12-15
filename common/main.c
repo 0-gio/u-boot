@@ -437,9 +437,7 @@ void main_loop (void)
 	unsigned int original_product_id = 0;	
 	unsigned int original_product_ver = 0;	
 	unsigned int recovery_product_id = 0;
-	unsigned int recovery_product_ver = 0;
-	unsigned long file_size = 0;
-	extern ushort fw_recovery;
+	unsigned int recovery_product_ver = 0;	
 	char cmdBuff[MAX_CMD_LEN] = {0};
 
 	ath_auto_gpio_init();
@@ -451,7 +449,6 @@ void main_loop (void)
 		
 		/* wait for ethernet config done. by HouXB, 28Apr11 */
 		udelay(2000*1000);
-		fw_recovery = 1;
 
 		memset(cmdBuff, 0, MAX_CMD_LEN);
 		sprintf(cmdBuff, "setenv serverip %s", SERVER_IP);		
@@ -462,7 +459,7 @@ void main_loop (void)
 		run_command(cmdBuff, 0);
 
 		memset(cmdBuff, 0, MAX_CMD_LEN);
-		sprintf(cmdBuff, "tftp 0x80060000 %s", FIRMWARE_RECOVERY_NAME);	
+		sprintf(cmdBuff, "tftp 80060000 %s", FIRMWARE_RECOVERY_NAME);	
 		run_command(cmdBuff, 0);
 
 		memcpy(&original_product_id, ORG_PRODUCT_ID_POS, PRODUCT_ID_VER_LEN);
@@ -480,37 +477,7 @@ void main_loop (void)
 			 && (original_product_ver== recovery_product_ver))
 		{
 			printf("auto update firmware: product id verify sucess!\n");
-			s = getenv("filesize");
-
-			if (s)
-			{
-				file_size = simple_strtoul(s, NULL, 16);
-			}
-			printf("Firmware recovery: product id verify sucess!\n");
-			printf("Firmware recovery: FLASH_SIZE = %d filesize = 0x%x.\n", FLASH_SIZE, file_size);
-			/* Add 16M flash support, by fwz 131226 */
-			if (FLASH_SIZE == 8)
-			{
-				if (file_size == 0x7c0000)
-				{
-					run_command("erase 0x9f020000 +7c0000; cp.b 0x80060000 0x9f020000 7c0000", 0);
-				}
-				else if (file_size == 0x7e0200)
-				{
-					run_command("erase 0x9f020000 +7c0000; cp.b 0x80080200 0x9f020000 7c0000", 0);
-				}
-			}
-			else if (FLASH_SIZE == 16)
-			{
-				if (file_size == 0xf80000)
-				{
-					run_command("erase 0x9f020000 +f80000; cp.b 0x80060000 0x9f020000 f80000", 0);
-				}
-				else if (file_size == 0xfa0200)
-				{
-					run_command("erase 0x9f020000 +f80000; cp.b 0x80080200 0x9f020000 f80000", 0);
-				}
-			}	
+			run_command("erase 9f020000 +7c0000; cp.b 80060000 9f020000 7c0000", 0);
 			do_reset (NULL, 0, 0, NULL);
 		}
 		else

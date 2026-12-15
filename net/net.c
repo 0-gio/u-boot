@@ -90,8 +90,6 @@
 #include "sntp.h"
 #endif
 
-#include "recovery.h"
-
 #if (CONFIG_COMMANDS & CFG_CMD_NET)
 
 DECLARE_GLOBAL_DATA_PTR;
@@ -625,13 +623,6 @@ startAgainHandler(uchar * pkt, unsigned dest, unsigned src, unsigned len)
 
 void NetStartAgain (void)
 {
-#ifdef FIRMWARE_RECOVERY
-	extern ushort fw_recovery;
-
-	if(fw_recovery != 0)
-		return;
-#endif
-
 	char *nretry;
 	int noretry = 0, once = 0;
 

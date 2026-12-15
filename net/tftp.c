@@ -9,24 +9,17 @@
 #include <net.h>
 #include "tftp.h"
 #include "bootp.h"
-#include "recovery.h"
 
 #undef	ET_DEBUG
 
 #if (CONFIG_COMMANDS & CFG_CMD_NET)
 
 #define WELL_KNOWN_PORT	69		/* Well known TFTP port #		*/
-/* Reduce the time waiting tftp to 10 seconds, due to TIB_LSRW_13235, by fwz 131209 */
-#ifdef  FIRMWARE_RECOVERY
-#define TIMEOUT			3		/* Seconds to timeout for a lost pkt	*/
-#define TIMEOUT_COUNT 	2
-#else
 #define TIMEOUT		5		/* Seconds to timeout for a lost pkt	*/
 #ifndef	CONFIG_NET_RETRY_COUNT
 # define TIMEOUT_COUNT	10		/* # of timeouts before giving up  */
 #else
 # define TIMEOUT_COUNT  (CONFIG_NET_RETRY_COUNT * 2)
-#endif
 #endif
 					/* (for checking the image size)	*/
 #define HASHES_PER_LINE	65		/* Number of "loading" hashes per line	*/
@@ -274,8 +267,6 @@ TftpHandler (uchar * pkt, unsigned dest, unsigned src, unsigned len)
 
 		TftpLastBlock = TftpBlock;
 		NetSetTimeout (TIMEOUT * CFG_HZ, TftpTimeout);
-		if(TftpTimeoutCount)
-			TftpTimeoutCount = 0;
 
 		store_block (TftpBlock - 1, pkt + 2, len);
 
@@ -304,22 +295,11 @@ TftpHandler (uchar * pkt, unsigned dest, unsigned src, unsigned len)
 	}
 }
 
-extern int do_bootm (cmd_tbl_t *cmdtp, int flag, int argc, char *argv[]);
- 
-#ifdef FIRMWARE_RECOVERY
-extern ushort fw_recovery;
-#endif
 
 static void
 TftpTimeout (void)
 {
 	if (++TftpTimeoutCount > TIMEOUT_COUNT) {
-#ifdef FIRMWARE_RECOVERY
-		if(fw_recovery) {
-			load_addr = simple_strtoul("9f020000", NULL, 16);
-			do_bootm(NULL, 0, 0, NULL);
-		}
-#endif
 		puts ("\nRetry count exceeded; starting again\n");
 		NetStartAgain ();
 	} else {

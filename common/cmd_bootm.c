@@ -34,7 +34,6 @@
 #include <LzmaWrapper.h>
 #include <environment.h>
 #include <asm/byteorder.h>
-#include "recovery.h"
 
 #ifdef CONFIG_OF_FLAT_TREE
 #include <ft_build.h>
@@ -151,9 +150,6 @@ extern void lynxkdi_boot( image_header_t * );
 image_header_t header;
 
 ulong load_addr = CFG_LOAD_ADDR;		/* Default Load Address */
-#ifdef FIRMWARE_RECOVERY
-ushort fw_recovery = 0;
-#endif
 
 //#define CONFIG_LZMA 1 without LZMA support, commented by tiger 20091123
 #if 0	/* changed by lqm, 18Jan08 we use tp-tag */
@@ -540,13 +536,13 @@ int do_bootm (cmd_tbl_t *cmdtp, int flag, int argc, char *argv[])
 	ulong	iflag;
 	ulong	addr;
 	ulong	data, len, checksum;
+	ulong	kernelTextAddr, kernelEntryPoint, kernelLen;
 	ulong  *len_ptr;
 	uint	unc_len = CFG_BOOTM_LEN;
 	int	i, verify = 0;
 	char	*name, *s;
 	int	(*appl)(int, char *[]);
 	image_header_t *hdr = &header;
-    LINUX_FILE_TAG *fileTag;		// by lqm, 17Sep07
 
 	if (argc < 2) {
 		addr = load_addr;
@@ -557,16 +553,17 @@ int do_bootm (cmd_tbl_t *cmdtp, int flag, int argc, char *argv[])
 	SHOW_BOOT_PROGRESS (1);
 	printf ("## Booting image at %08lx ...\n", addr);
 
-    fileTag = (LINUX_FILE_TAG *) addr;
-/*    
-    printf("---- fileTag = %08x\n", fileTag);
-    printf("\t text base = %08x\n", fileTag->kernelTextAddr);
-    printf("\t entry point = %08x\n", fileTag->kernelEntryPoint);
-*/
-	fake_image_header(hdr, fileTag->kernelTextAddr, fileTag->kernelEntryPoint, fileTag->kernelLen);
+    name = (char *) addr;
 
-	data = addr + TAG_LEN;
+	kernelTextAddr = *(ulong *)(name+116);
+	kernelEntryPoint = *(ulong *)(name+120);
+	kernelLen = *(ulong *)(name+132);
+
+	fake_image_header(hdr, kernelTextAddr, kernelEntryPoint, kernelLen);
+
+	data = addr + 512;
 	len  = ntohl(hdr->ih_size);
+
 	/* TODO: ¼ì²éfileTag µÄmagic numberºÍchecksum */
 	SHOW_BOOT_PROGRESS (2);
 
