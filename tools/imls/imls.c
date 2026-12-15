@@ -37,8 +37,7 @@
 #include <mtd/mtd-user.h>
 #endif
 
-#include <u-boot-sha1.h>
-#include <fdt.h>
+#include <sha1.h>
 #include <libfdt.h>
 #include <fdt_support.h>
 #include <image.h>

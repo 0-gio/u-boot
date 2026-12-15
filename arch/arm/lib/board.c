@@ -40,6 +40,7 @@
 
 #include <common.h>
 #include <command.h>
+#include <environment.h>
 #include <malloc.h>
 #include <stdio_dev.h>
 #include <version.h>
@@ -52,16 +53,10 @@
 #include <fdtdec.h>
 #include <post.h>
 #include <logbuff.h>
+#include <asm/sections.h>
 
 #ifdef CONFIG_BITBANGMII
 #include <miiphy.h>
-#endif
-
-#ifdef CONFIG_DRIVER_SMC91111
-#include "../drivers/net/smc91111.h"
-#endif
-#ifdef CONFIG_DRIVER_LAN91C96
-#include "../drivers/net/lan91c96.h"
 #endif
 
 DECLARE_GLOBAL_DATA_PTR;
@@ -78,42 +73,29 @@ extern void dataflash_print_info(void);
 #include <i2c.h>
 #endif
 
-static int factory_default = 0;
-extern ulong timeStart;
-extern ulong timeDelta;
-
-extern thand_f *timeHandler;
-
-void start_tftp_recovery_mode()
-{
-    board_power_led(0);
-    printf("\b\b\b\b\b\b\b\b\b\b\b\b\b\b\b\b\b\b");
-    StartTftpServerToRecoveFirmware ();/*Enter recovery mode when press reset button to upgrade mode*/
-}
-
 /************************************************************************
  * Coloured LED functionality
  ************************************************************************
  * May be supplied by boards if desired
  */
-void __coloured_LED_init(void) {}
+inline void __coloured_LED_init(void) {}
 void coloured_LED_init(void)
 	__attribute__((weak, alias("__coloured_LED_init")));
-void __red_led_on(void) {}
+inline void __red_led_on(void) {}
 void red_led_on(void) __attribute__((weak, alias("__red_led_on")));
-void __red_led_off(void) {}
+inline void __red_led_off(void) {}
 void red_led_off(void) __attribute__((weak, alias("__red_led_off")));
-void __green_led_on(void) {}
+inline void __green_led_on(void) {}
 void green_led_on(void) __attribute__((weak, alias("__green_led_on")));
-void __green_led_off(void) {}
+inline void __green_led_off(void) {}
 void green_led_off(void) __attribute__((weak, alias("__green_led_off")));
-void __yellow_led_on(void) {}
+inline void __yellow_led_on(void) {}
 void yellow_led_on(void) __attribute__((weak, alias("__yellow_led_on")));
-void __yellow_led_off(void) {}
+inline void __yellow_led_off(void) {}
 void yellow_led_off(void) __attribute__((weak, alias("__yellow_led_off")));
-void __blue_led_on(void) {}
+inline void __blue_led_on(void) {}
 void blue_led_on(void) __attribute__((weak, alias("__blue_led_on")));
-void __blue_led_off(void) {}
+inline void __blue_led_off(void) {}
 void blue_led_off(void) __attribute__((weak, alias("__blue_led_off")));
 
 /*
@@ -244,16 +226,34 @@ int __arch_cpu_init(void)
 int arch_cpu_init(void)
 	__attribute__((weak, alias("__arch_cpu_init")));
 
+int __power_init_board(void)
+{
+	return 0;
+}
+int power_init_board(void)
+	__attribute__((weak, alias("__power_init_board")));
+
+	/* Record the board_init_f() bootstage (after arch_cpu_init()) */
+static int mark_bootstage(void)
+{
+	bootstage_mark_name(BOOTSTAGE_ID_START_UBOOT_F, "board_init_f");
+
+	return 0;
+}
+
 init_fnc_t *init_sequence[] = {
 	arch_cpu_init,		/* basic arch cpu dependent setup */
-
-#if defined(CONFIG_BOARD_EARLY_INIT_F)
-	board_early_init_f,
-#endif
+	mark_bootstage,
 #ifdef CONFIG_OF_CONTROL
 	fdtdec_check_fdt,
 #endif
+#if defined(CONFIG_BOARD_EARLY_INIT_F)
+	board_early_init_f,
+#endif
 	timer_init,		/* initialize timer */
+#ifdef CONFIG_BOARD_POSTCLK_INIT
+	board_postclk_init,
+#endif
 #ifdef CONFIG_FSL_ESDHC
 	get_clocks,
 #endif
@@ -284,13 +284,8 @@ void board_init_f(ulong bootflag)
 #ifdef CONFIG_PRAM
 	ulong reg;
 #endif
-
-	bootstage_mark_name(BOOTSTAGE_ID_START_UBOOT_F, "board_init_f");
-
-	/* Pointer is writable since we allocated a register for it */
-	gd = (gd_t *) ((CONFIG_SYS_INIT_SP_ADDR) & ~0x07);
-	/* compiler optimization barrier needed for GCC >= 3.4 */
-	__asm__ __volatile__("": : :"memory");
+	void *new_fdt = NULL;
+	size_t fdt_size = 0;
 
 	memset((void *)gd, 0, sizeof(gd_t));
 
@@ -339,30 +334,7 @@ void board_init_f(ulong bootflag)
 	gd->ram_size -= CONFIG_SYS_MEM_TOP_HIDE;
 #endif
 
-#if defined(CONFIG_HW29765265P16P0P256P2X2P2X2) || \
-    defined(CONFIG_HW29765285P16P0P256) || \
-    defined(CONFIG_HW29765285P16P0P128) || \
-	defined(CONFIG_HW29765352P32P4000P512P2X2P2X2P4X4) || \
-	defined(CONFIG_HW29765352P0P4096P512P2X2P2X2P4X4) || \
-	defined(CONFIG_HW29765515P0P4096P512P2X2P2X2P2X2) || \
-	defined(CONFIG_HW29765619P0P256P512P2X2P2X2P4X4) || \
-	defined(CONFIG_HW29765641P0P256P512P2X2P2X2P2X2) || \
-	defined(CONFIG_HW29765641P0P128P512P2X2P2X2P2X2) || \
-	defined(CONFIG_HW29765352P32P0P512P2X2P2X2P4X4)
-	addr= _TEXT_BASE;
-#endif
-#if defined(CONFIG_HW29764958P0P128P512P3X3P4X4) || \
-    defined(CONFIG_HW29764958P0P128P512P4X4P4X4PCASCADE) || \
-    defined(CONFIG_HW29764958P0P256P512P4X4P4X4PCASCADE) || \
-    defined(CONFIG_HW29765257P0P128P256P3X3P4X4) || \
-    defined(CONFIG_HW29764958P0P128P512P4X4P4X4PXDSL)
 	addr = CONFIG_SYS_SDRAM_BASE + gd->ram_size;
-#endif
-
-#ifdef CONFIG_IPQ_APPSBL_DLOAD
-	/* We reserve 2MB of memory when built with crashdump enabled */
-	gd->ram_size -= (2 * 1024 * 1024);
-#endif
 
 #ifdef CONFIG_LOGBUFFER
 #ifndef CONFIG_ALT_LB_ADDR
@@ -384,13 +356,14 @@ void board_init_f(ulong bootflag)
 
 #if !(defined(CONFIG_SYS_ICACHE_OFF) && defined(CONFIG_SYS_DCACHE_OFF))
 	/* reserve TLB table */
-	addr -= (4096 * 4);
+	gd->arch.tlb_size = 4096 * 4;
+	addr -= gd->arch.tlb_size;
 
 	/* round down to next 64 kB limit */
 	addr &= ~(0x10000 - 1);
 
-	gd->tlb_addr = addr;
-	debug("TLB table at: %08lx\n", addr);
+	gd->arch.tlb_addr = addr;
+	debug("TLB table from %08lx to %08lx\n", addr, addr + gd->arch.tlb_size);
 #endif
 
 	/* round down to next 4 kB limit */
@@ -407,11 +380,6 @@ void board_init_f(ulong bootflag)
 #endif /* CONFIG_FB_ADDR */
 #endif /* CONFIG_LCD */
 
-#if defined(CONFIG_HW29764958P0P128P512P3X3P4X4) || \
-    defined(CONFIG_HW29764958P0P128P512P4X4P4X4PCASCADE) || \
-    defined(CONFIG_HW29764958P0P256P512P4X4P4X4PCASCADE) || \
-    defined(CONFIG_HW29765257P0P128P256P3X3P4X4) || \
-    defined(CONFIG_HW29764958P0P128P512P4X4P4X4PXDSL)
 	/*
 	 * reserve memory for U-Boot code, data & bss
 	 * round down to next 4 kB limit
@@ -420,7 +388,6 @@ void board_init_f(ulong bootflag)
 	addr &= ~(4096 - 1);
 
 	debug("Reserving %ldk for U-Boot at: %08lx\n", gd->mon_len >> 10, addr);
-#endif
 
 #ifndef CONFIG_SPL_BUILD
 	/*
@@ -447,6 +414,22 @@ void board_init_f(ulong bootflag)
 	id = (gd_t *) addr_sp;
 	debug("Reserving %zu Bytes for Global Data at: %08lx\n",
 			sizeof (gd_t), addr_sp);
+
+#if defined(CONFIG_OF_SEPARATE) && defined(CONFIG_OF_CONTROL)
+	/*
+	 * If the device tree is sitting immediate above our image then we
+	 * must relocate it. If it is embedded in the data section, then it
+	 * will be relocated with other data.
+	 */
+	if (gd->fdt_blob) {
+		fdt_size = ALIGN(fdt_totalsize(gd->fdt_blob) + 0x1000, 32);
+
+		addr_sp -= fdt_size;
+		new_fdt = (void *)addr_sp;
+		debug("Reserving %zu Bytes for FDT at: %08lx\n",
+		      fdt_size, addr_sp);
+	}
+#endif
 
 	/* setup stackpointer for exeptions */
 	gd->irq_sp = addr_sp;
@@ -477,55 +460,15 @@ void board_init_f(ulong bootflag)
 	dram_init_banksize();
 	display_dram_config();	/* and display it */
 
-#if defined(CONFIG_HW29765265P16P0P256P2X2P2X2) || \
-    defined(CONFIG_HW29765285P16P0P256) || \
-    defined(CONFIG_HW29765285P16P0P128) || \
-	defined(CONFIG_HW29765352P32P4000P512P2X2P2X2P4X4) || \
-	defined(CONFIG_HW29765352P0P4096P512P2X2P2X2P4X4) || \
-	defined(CONFIG_HW29765515P0P4096P512P2X2P2X2P2X2) || \
-	defined(CONFIG_HW29765619P0P256P512P2X2P2X2P4X4) || \
-	defined(CONFIG_HW29765641P0P256P512P2X2P2X2P2X2) || \
-	defined(CONFIG_HW29765641P0P128P512P2X2P2X2P2X2) || \
-	defined(CONFIG_HW29765352P32P0P512P2X2P2X2P4X4)
-	gd->malloc_end = addr;
-	gd->relocaddr = _TEXT_BASE;
-	gd->start_addr_sp = addr_sp;
-	gd->reloc_off = 0;
-#endif
-#if defined(CONFIG_HW29764958P0P128P512P3X3P4X4) || \
-    defined(CONFIG_HW29764958P0P128P512P4X4P4X4PCASCADE) || \
-    defined(CONFIG_HW29764958P0P256P512P4X4P4X4PCASCADE) || \
-    defined(CONFIG_HW29765257P0P128P256P3X3P4X4) || \
-    defined(CONFIG_HW29764958P0P128P512P4X4P4X4PXDSL)
 	gd->relocaddr = addr;
 	gd->start_addr_sp = addr_sp;
 	gd->reloc_off = addr - _TEXT_BASE;
-#endif
-
 	debug("relocation Offset is: %08lx\n", gd->reloc_off);
+	if (new_fdt) {
+		memcpy(new_fdt, gd->fdt_blob, fdt_size);
+		gd->fdt_blob = new_fdt;
+	}
 	memcpy(id, (void *)gd, sizeof(gd_t));
-
-#if defined(CONFIG_HW29765265P16P0P256P2X2P2X2) || \
-    defined(CONFIG_HW29765285P16P0P256) || \
-    defined(CONFIG_HW29765285P16P0P128) || \
-	defined(CONFIG_HW29765352P32P4000P512P2X2P2X2P4X4) || \
-	defined(CONFIG_HW29765352P0P4096P512P2X2P2X2P4X4) || \
-	defined(CONFIG_HW29765515P0P4096P512P2X2P2X2P2X2) || \
-	defined(CONFIG_HW29765619P0P256P512P2X2P2X2P4X4) || \
-	defined(CONFIG_HW29765641P0P256P512P2X2P2X2P2X2) || \
-	defined(CONFIG_HW29765641P0P128P512P2X2P2X2P2X2) || \
-	defined(CONFIG_HW29765352P32P0P512P2X2P2X2P4X4)
-	relocate_code(addr_sp, id, _TEXT_BASE);
-#endif
-#if defined(CONFIG_HW29764958P0P128P512P3X3P4X4) || \
-    defined(CONFIG_HW29764958P0P128P512P4X4P4X4PCASCADE) || \
-    defined(CONFIG_HW29764958P0P256P512P4X4P4X4PCASCADE) || \
-    defined(CONFIG_HW29765257P0P128P256P3X3P4X4) || \
-    defined(CONFIG_HW29764958P0P128P512P4X4P4X4PXDSL)
-	relocate_code(addr_sp, id, addr);
-#endif
-
-	/* NOTREACHED - relocate_code() does not return */
 }
 
 #if !defined(CONFIG_SYS_NO_FLASH)
@@ -533,7 +476,38 @@ static char *failed = "*** failed ***\n";
 #endif
 
 /*
- ************************************************************************
+ * Tell if it's OK to load the environment early in boot.
+ *
+ * If CONFIG_OF_CONFIG is defined, we'll check with the FDT to see
+ * if this is OK (defaulting to saying it's not OK).
+ *
+ * NOTE: Loading the environment early can be a bad idea if security is
+ *       important, since no verification is done on the environment.
+ *
+ * @return 0 if environment should not be loaded, !=0 if it is ok to load
+ */
+static int should_load_env(void)
+{
+#ifdef CONFIG_OF_CONTROL
+	return fdtdec_get_config_int(gd->fdt_blob, "load-environment", 1);
+#elif defined CONFIG_DELAY_ENVIRONMENT
+	return 0;
+#else
+	return 1;
+#endif
+}
+
+#if defined(CONFIG_DISPLAY_BOARDINFO_LATE) && defined(CONFIG_OF_CONTROL)
+static void display_fdt_model(const void *blob)
+{
+	const char *model;
+
+	model = (char *)fdt_getprop(blob, 0, "model", NULL);
+	printf("Model: %s\n", model ? model : "<unknown>");
+}
+#endif
+
+/************************************************************************
  *
  * This is the next part if the initialization sequence: we are now
  * running from RAM and have a "normal" C environment, i. e. global
@@ -549,8 +523,6 @@ void board_init_r(gd_t *id, ulong dest_addr)
 #if !defined(CONFIG_SYS_NO_FLASH)
 	ulong flash_size;
 #endif
-
-	gd = id;
 
 	gd->flags |= GD_FLG_RELOC;	/* tell others: relocation done */
 	bootstage_mark_name(BOOTSTAGE_ID_START_UBOOT_R, "board_init_r");
@@ -571,9 +543,7 @@ void board_init_r(gd_t *id, ulong dest_addr)
 #ifdef CONFIG_CLOCKS
 	set_cpu_clk_info(); /* Setup clock information */
 #endif
-#ifdef CONFIG_SERIAL_MULTI
 	serial_initialize();
-#endif
 
 	debug("Now running in RAM - U-Boot at: %08lx\n", dest_addr);
 
@@ -585,16 +555,13 @@ void board_init_r(gd_t *id, ulong dest_addr)
 #endif
 
 	/* The Malloc area is immediately below the monitor copy in DRAM */
-#ifdef CONFIG_IPQ40XX_XIP
-	malloc_start = gd->malloc_end - TOTAL_MALLOC_LEN;
-#else
 	malloc_start = dest_addr - TOTAL_MALLOC_LEN;
-#endif
 	mem_malloc_init (malloc_start, TOTAL_MALLOC_LEN);
 
 #ifdef CONFIG_ARCH_EARLY_INIT_R
 	arch_early_init_r();
 #endif
+	power_init_board();
 
 #if !defined(CONFIG_SYS_NO_FLASH)
 	puts("Flash: ");
@@ -602,15 +569,13 @@ void board_init_r(gd_t *id, ulong dest_addr)
 	flash_size = flash_init();
 	if (flash_size > 0) {
 # ifdef CONFIG_SYS_FLASH_CHECKSUM
-		char *s = getenv("flashchecksum");
-
 		print_size(flash_size, "");
 		/*
 		 * Compute and print flash CRC if flashchecksum is set to 'y'
 		 *
 		 * NOTE: Maybe we should add some WATCHDOG_RESET()? XXX
 		 */
-		if (s && (*s == 'y')) {
+		if (getenv_yesno("flashchecksum") == 1) {
 			printf("  CRC: %08X", crc32(0,
 				(const unsigned char *) CONFIG_SYS_FLASH_BASE,
 				flash_size));
@@ -635,8 +600,8 @@ void board_init_r(gd_t *id, ulong dest_addr)
 #endif
 
 #ifdef CONFIG_GENERIC_MMC
-       puts("MMC:   ");
-       mmc_initialize(gd->bd);
+	puts("MMC:   ");
+	mmc_initialize(gd->bd);
 #endif
 
 #ifdef CONFIG_HAS_DATAFLASH
@@ -645,7 +610,10 @@ void board_init_r(gd_t *id, ulong dest_addr)
 #endif
 
 	/* initialize environment */
-	env_relocate();
+	if (should_load_env())
+		env_relocate();
+	else
+		set_default_env(NULL);
 
 #if defined(CONFIG_CMD_PCI) || defined(CONFIG_PCI)
 	arm_pci_init();
@@ -662,6 +630,15 @@ void board_init_r(gd_t *id, ulong dest_addr)
 
 	console_init_r();	/* fully init console as a device */
 
+#ifdef CONFIG_DISPLAY_BOARDINFO_LATE
+# ifdef CONFIG_OF_CONTROL
+	/* Put this here so it appears on the LCD, now it is ready */
+	display_fdt_model(gd->fdt_blob);
+# else
+	checkboard();
+# endif
+#endif
+
 #if defined(CONFIG_ARCH_MISC_INIT)
 	/* miscellaneous arch dependent initialisations */
 	arch_misc_init();
@@ -676,16 +653,6 @@ void board_init_r(gd_t *id, ulong dest_addr)
 	/* enable exceptions */
 	enable_interrupts();
 
-	/* Perform network card initialisation if necessary */
-#if defined(CONFIG_DRIVER_SMC91111) || defined (CONFIG_DRIVER_LAN91C96)
-	/* XXX: this needs to be moved to board init */
-	if (getenv("ethaddr")) {
-		uchar enetaddr[6];
-		eth_getenv_enetaddr("ethaddr", enetaddr);
-		smc_set_mac_addr(enetaddr);
-	}
-#endif /* CONFIG_DRIVER_SMC91111 || CONFIG_DRIVER_LAN91C96 */
-
 	/* Initialize from environment */
 	load_addr = getenv_ulong("loadaddr", 16, load_addr);
 
@@ -697,10 +664,8 @@ void board_init_r(gd_t *id, ulong dest_addr)
 	bb_miiphy_init();
 #endif
 #if defined(CONFIG_CMD_NET)
-#if !defined(CONFIG_IPQ_ETH_INIT_DEFER)
 	puts("Net:   ");
 	eth_initialize(gd->bd);
-#endif
 #if defined(CONFIG_RESET_PHY_R)
 	debug("Reset Ethernet PHY\n");
 	reset_phy();
@@ -736,74 +701,8 @@ void board_init_r(gd_t *id, ulong dest_addr)
 
 	/* main_loop() can return to retry autoboot, if so just run it again. */
 	for (;;) {
-#if defined(CONFIG_HW29765619P0P256P512P2X2P2X2P4X4)
-		int wireless_nmrp = 0;
-		if(board_reset_button_is_press() && board_wps_button_is_press()) {
-			printf("enable wireless nmrp !\n");
-			wireless_nmrp = 1;
-			board_wireless_nmrp_led(0);
-			while (board_reset_button_is_press() || board_wps_button_is_press())
-				udelay(10000);
-			goto next1;
-		}
-#endif
-		int i,j;
-
-		NetSetTimeout (CONFIG_SYS_HZ/10,board_reset_default_LedSet);
-		for (j = 0;j < 12; j++) {
-			if(j >= 5) {
-				if( (j % 2) ==1)
-					printf("Factory Reset Mode\b\b\b\b\b\b\b\b\b\b\b\b\b\b\b\b\b\b");
-				else
-					printf("                  \b\b\b\b\b\b\b\b\b\b\b\b\b\b\b\b\b\b");
-
-				factory_default = 1;
-			}
-			/*each cycle delay 1 s (100 * 10000 us)*/
-			for (i = 0;i< 100;i++) {
-				//reset button isn't pressed
-				if(!board_reset_button_is_press())
-				{
-					goto next;
-				}
-				/*first cycle power on test led*/
-				if(!i)
-				{
-					board_test_led(0);
-				}
-
-				if(j >= 5) {
-					if (timeHandler && ((get_timer(0) - timeStart) > timeDelta)) {
-						thand_f *x;
-						x = timeHandler;
-						timeHandler = (thand_f *)0;
-						(*x)();
-					}
-				}
-				udelay(10000);
-			}
-		}
-		factory_default = 0;
-		start_tftp_recovery_mode();
-next:
-		if(!factory_default)
-			goto Normal;
-
-		board_reset_default();
-#if defined(CONFIG_HW29765619P0P256P512P2X2P2X2P4X4)
-next1:
-		if (wireless_nmrp)
-			run_command("setenv bootargs ${bootargs} nmrp=1", 0);
-#endif
-Normal:
 		main_loop();
 	}
 
 	/* NOTREACHED - no way out of command loop except booting */
-}
-
-void hang(void)
-{
-	puts("### ERROR ### Please RESET the board ###\n");
-	for (;;);
 }

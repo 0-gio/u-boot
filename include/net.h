@@ -102,7 +102,15 @@ extern int eth_register(struct eth_device* dev);/* Register network device */
 extern int eth_unregister(struct eth_device *dev);/* Remove network device */
 extern void eth_try_another(int first_restart);	/* Change the device */
 extern void eth_set_current(void);		/* set nterface to ethcur var */
-extern struct eth_device *eth_get_dev(void);	/* get the current device MAC */
+
+/* get the current device MAC */
+extern struct eth_device *eth_current;
+
+static inline __attribute__((always_inline))
+struct eth_device *eth_get_dev(void)
+{
+	return eth_current;
+}
 extern struct eth_device *eth_get_dev_by_name(const char *devname);
 extern struct eth_device *eth_get_dev_by_index(int index); /* get dev @ index */
 extern int eth_get_dev_index(void);		/* get the device index */
@@ -150,6 +158,19 @@ extern void (*push_packet)(void *packet, int length);
 extern int eth_rx(void);			/* Check for received packets */
 extern void eth_halt(void);			/* stop SCC */
 extern char *eth_get_name(void);		/* get name of current device */
+
+/* Set active state */
+static inline __attribute__((always_inline)) int eth_init_state_only(bd_t *bis)
+{
+	eth_get_dev()->state = ETH_STATE_ACTIVE;
+
+	return 0;
+}
+/* Set passive state */
+static inline __attribute__((always_inline)) void eth_halt_state_only(void)
+{
+	eth_get_dev()->state = ETH_STATE_PASSIVE;
+}
 
 /*
  * Set the hardware address for an ethernet interface based on 'eth%daddr'
@@ -221,8 +242,6 @@ struct vlan_ethernet_hdr {
 #define PROT_ARP	0x0806		/* IP ARP protocol		*/
 #define PROT_RARP	0x8035		/* IP ARP protocol		*/
 #define PROT_VLAN	0x8100		/* IEEE 802.1q protocol		*/
-
-#define PROT_NMRP       0x0912
 
 #define IPPROTO_ICMP	 1	/* Internet Control Message Protocol	*/
 #define IPPROTO_UDP	17	/* User Datagram Protocol		*/
@@ -416,39 +435,9 @@ extern ushort		NetOurNativeVLAN;	/* Our Native VLAN */
 
 extern int		NetRestartWrap;		/* Tried all network devices */
 
-extern uchar NetOurTftpIP[4];
-extern int NetRunTftpServer;
-extern uchar TftpClientEther[6];    /* TFTP Client enet address      */
-extern IPaddr_t TftpClientIP;       /* Client IP addr (0 = unknown)  */
-extern void StartTftpServerToRecoveFirmware(void);
-extern void UpgradeFirmwareFromNmrpServer(void);
-extern void CheckNmrpAliveTimerExpire(int send_nmrp_alive);
-extern void ResetTftpServer(void);
-
-#define IP_ADDR_LEN 4
-typedef struct{
-        ushort type;
-
-        ushort len;
-        uchar value;
-}NMRP_OPT;
-typedef struct {
-        ushort reserved;
-        uchar code;
-        uchar id;
-        ushort length;
-        NMRP_OPT opt;
-}nmrp_t;
-extern int NmrpState;
-extern IPaddr_t NmrpClientIP;
-extern uchar NmrpClientEther[6];
-extern uchar NmrpServerEther[6];
-#define NMRP_HDR_LEN (sizeof(nmrp_t) - sizeof(NMRP_OPT))
-#define MIN_ETHER_NMRP_LEN (sizeof(struct ethernet_hdr) + NMRP_HDR_LEN)
-
 enum proto_t {
 	BOOTP, RARP, ARP, TFTPGET, DHCP, PING, DNS, NFS, CDP, NETCONS, SNTP,
-	TFTPSRV, TFTPPUT, LINKLOCAL, NMRP, SHORT_PING
+	TFTPSRV, TFTPPUT, LINKLOCAL
 };
 
 /* from net/net.c */
@@ -529,10 +518,10 @@ enum net_loop_state {
 	NETLOOP_SUCCESS,
 	NETLOOP_FAIL
 };
+extern enum net_loop_state net_state;
+
 static inline void net_set_state(enum net_loop_state state)
 {
-	extern enum net_loop_state net_state;
-
 	debug_cond(DEBUG_INT_STATE, "--- NetState set to %d\n", state);
 	net_state = state;
 }
@@ -561,8 +550,29 @@ extern void NetReceive(uchar *, int);
 
 #ifdef CONFIG_NETCONSOLE
 void NcStart(void);
-int nc_input_packet(uchar *pkt, unsigned dest, unsigned src, unsigned len);
+int nc_input_packet(uchar *pkt, IPaddr_t src_ip, unsigned dest_port,
+	unsigned src_port, unsigned len);
 #endif
+
+static inline __attribute__((always_inline)) int eth_is_on_demand_init(void)
+{
+#ifdef CONFIG_NETCONSOLE
+	extern enum proto_t net_loop_last_protocol;
+
+	return net_loop_last_protocol != NETCONS;
+#else
+	return 1;
+#endif
+}
+
+static inline void eth_set_last_protocol(int protocol)
+{
+#ifdef CONFIG_NETCONSOLE
+	extern enum proto_t net_loop_last_protocol;
+
+	net_loop_last_protocol = protocol;
+#endif
+}
 
 /*
  * Check if autoload is enabled. If so, use either NFS or TFTP to download
@@ -684,6 +694,9 @@ extern void copy_filename(char *dst, const char *src, int size);
 
 /* get a random source port */
 extern unsigned int random_port(void);
+
+/* Update U-Boot over TFTP */
+extern int update_tftp(ulong addr);
 
 /**********************************************************************/
 

@@ -2,7 +2,7 @@
 /envcrc
 /gen_eth_addr
 /img2srec
-/dumpimage
+/kwboot
 /mkenvimage
 /mkimage
 /mpc86x_clk
@@ -17,3 +17,4 @@
 /env/fw_printenv
 /gdb/gdbcont
 /gdb/gdbsend
+/kernel-doc/docproc
