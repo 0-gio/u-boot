@@ -34,20 +34,14 @@
 #define __IMAGE_H__
 
 #include "compiler.h"
-#include <tail.h>
-
-/* Define this to avoid #ifdefs later on */
-struct lmb;
 
 #ifdef USE_HOSTCC
+#include <sys/types.h>
 
 /* new uImage format support enabled on host */
 #define CONFIG_FIT		1
 #define CONFIG_OF_LIBFDT	1
 #define CONFIG_FIT_VERBOSE	1 /* enable fit_format_{error,warning}() */
-
-#define IMAGE_ENABLE_IGNORE	0
-#define IMAGE_INDENT_STRING	""
 
 #else
 
@@ -55,74 +49,14 @@ struct lmb;
 #include <asm/u-boot.h>
 #include <command.h>
 
-/* Take notice of the 'ignore' property for hashes */
-#define IMAGE_ENABLE_IGNORE	1
-#define IMAGE_INDENT_STRING	"   "
-
 #endif /* USE_HOSTCC */
 
-#ifndef ulong
-#define ulong unsigned long
-#endif
-
 #if defined(CONFIG_FIT)
+#include <fdt.h>
 #include <libfdt.h>
 #include <fdt_support.h>
-# ifdef CONFIG_SPL_BUILD
-#  ifdef CONFIG_SPL_CRC32_SUPPORT
-#   define IMAGE_ENABLE_CRC32	1
-#  endif
-#  ifdef CONFIG_SPL_MD5_SUPPORT
-#   define IMAGE_ENABLE_MD5	1
-#  endif
-#  ifdef CONFIG_SPL_SHA1_SUPPORT
-#   define IMAGE_ENABLE_SHA1	1
-#  endif
-# else
-#  define CONFIG_CRC32		/* FIT images need CRC32 support */
-#  define CONFIG_MD5		/* and MD5 */
-#  define CONFIG_SHA1		/* and SHA1 */
-#  define IMAGE_ENABLE_CRC32	1
-#  define IMAGE_ENABLE_MD5	1
-#  define IMAGE_ENABLE_SHA1	1
-# endif
-
-#ifndef IMAGE_ENABLE_CRC32
-#define IMAGE_ENABLE_CRC32	0
-#endif
-
-#ifndef IMAGE_ENABLE_MD5
-#define IMAGE_ENABLE_MD5	0
-#endif
-
-#ifndef IMAGE_ENABLE_SHA1
-#define IMAGE_ENABLE_SHA1	0
-#endif
-
-#endif /* CONFIG_FIT */
-
-#ifdef CONFIG_SYS_BOOT_RAMDISK_HIGH
-# define IMAGE_ENABLE_RAMDISK_HIGH	1
-#else
-# define IMAGE_ENABLE_RAMDISK_HIGH	0
-#endif
-
-#ifdef CONFIG_OF_LIBFDT
-# define IMAGE_ENABLE_OF_LIBFDT	1
-#else
-# define IMAGE_ENABLE_OF_LIBFDT	0
-#endif
-
-#ifdef CONFIG_SYS_BOOT_GET_CMDLINE
-# define IMAGE_BOOT_GET_CMDLINE		1
-#else
-# define IMAGE_BOOT_GET_CMDLINE		0
-#endif
-
-#ifdef CONFIG_OF_BOARD_SETUP
-# define IMAAGE_OF_BOARD_SETUP		1
-#else
-# define IMAAGE_OF_BOARD_SETUP		0
+#define CONFIG_MD5		/* FIT images need MD5 support */
+#define CONFIG_SHA1		/* and SHA1 */
 #endif
 
 /*
@@ -151,7 +85,6 @@ struct lmb;
 #define IH_OS_UNITY		20	/* Unity OS	*/
 #define IH_OS_INTEGRITY		21	/* INTEGRITY	*/
 #define IH_OS_OSE		22	/* OSE		*/
-#define IH_OS_PLAN9		23	/* Plan 9	*/
 
 /*
  * CPU Architecture Codes (supported by Linux)
@@ -232,7 +165,6 @@ struct lmb;
 #define IH_TYPE_OMAPIMAGE	12	/* TI OMAP Config Header Image	*/
 #define IH_TYPE_AISIMAGE	13	/* TI Davinci AIS Image		*/
 #define IH_TYPE_KERNEL_NOLOAD	14	/* OS Kernel Image, can run from any load address */
-#define IH_TYPE_PBLIMAGE	15	/* Freescale PBL Boot Image	*/
 
 /*
  * Compression Types
@@ -246,13 +178,33 @@ struct lmb;
 #define IH_MAGIC	0x27051956	/* Image Magic Number		*/
 #define IH_NMLEN		32	/* Image Name Length		*/
 
-/* Reused from common.h */
-#define ROUND(a, b)		(((a) + (b) - 1) & ~((b) - 1))
-
 /*
  * Legacy format image header,
  * all data in network byte order (aka natural aka bigendian).
  */
+
+/* If hw[i].kernel == ROOTFS_OFFSET_MAGIC,
+ * rootfilesystem offset (uImage header size + kernel size)
+ * can be calculated by following equation:
+ * (hw[i].minor << 16) | (hw[i+1].major << 8) | (hw[i+1].minor)
+ */
+#define ROOTFS_OFFSET_MAGIC	0xA9	/* Occupy two version_t		*/
+
+#define MAX_STRING 12
+#define MAX_VER 4
+
+typedef struct {
+       uint8_t major;
+       uint8_t minor;
+} version_t;
+
+typedef struct {
+       version_t kernel;
+       version_t fs;
+       char      productid[MAX_STRING];
+       version_t hw[MAX_VER*2];
+} TAIL;
+
 typedef struct image_header {
 	uint32_t	ih_magic;	/* Image Header Magic Number	*/
 	uint32_t	ih_hcrc;	/* Image Header CRC Checksum	*/
@@ -265,10 +217,14 @@ typedef struct image_header {
 	uint8_t		ih_arch;	/* CPU architecture		*/
 	uint8_t		ih_type;	/* Image Type			*/
 	uint8_t		ih_comp;	/* Compression Type		*/
+#if defined(ASUS_PRODUCT)
 	union {
 		uint8_t		ih_name[IH_NMLEN];	/* Image Name		*/
 		TAIL		tail;		/* ASUS firmware infomation	*/
 	} u;
+#else
+	uint8_t		ih_name[IH_NMLEN];	/* Image Name		*/
+#endif
 } image_header_t;
 
 typedef struct image_info {
@@ -302,6 +258,10 @@ typedef struct bootm_headers {
 	void		*fit_hdr_rd;	/* init ramdisk FIT image header */
 	const char	*fit_uname_rd;	/* init ramdisk subimage node unit name */
 	int		fit_noffset_rd;	/* init ramdisk subimage node offset */
+#if defined(ASUS_PRODUCT)
+	ulong		fit_rfs_offset;	/* init ramdisk load address */
+	ulong		fit_total_len;
+#endif
 
 	void		*fit_hdr_fdt;	/* FDT blob FIT image header */
 	const char	*fit_uname_fdt;	/* FDT blob subimage node unit name */
@@ -314,7 +274,9 @@ typedef struct bootm_headers {
 
 	ulong		rd_start, rd_end;/* ramdisk start/end */
 
+#ifdef CONFIG_OF_LIBFDT
 	char		*ft_addr;	/* flat dev tree address */
+#endif
 	ulong		ft_len;		/* length of flat device tree */
 
 	ulong		initrd_start;
@@ -338,6 +300,14 @@ typedef struct bootm_headers {
 
 #ifdef CONFIG_LMB
 	struct lmb	lmb;		/* for memory mgmt */
+#endif
+
+#if defined(ASUS_PRODUCT)
+	ulong		img_flash_addr;
+	ulong		lastAddr;	/* Latest loaded image address in RAM. */
+	ulong		lastLen;
+	int		root_id;	/* 0: linux, 1: linux2, 2: ramdisk, otherwise: linux */
+	int		rescue_image;	/* non-zero: rescue image, don't handle RAM disk. */
 #endif
 } bootm_headers_t;
 
@@ -401,105 +371,34 @@ int genimg_get_type_id(const char *name);
 int genimg_get_comp_id(const char *name);
 void genimg_print_size(uint32_t size);
 
-#if defined(CONFIG_TIMESTAMP) || defined(CONFIG_CMD_DATE) || \
-	defined(USE_HOSTCC)
-#define IMAGE_ENABLE_TIMESTAMP 1
-#else
-#define IMAGE_ENABLE_TIMESTAMP 0
-#endif
-void genimg_print_time(time_t timestamp);
-
-/* What to do with a image load address ('load = <> 'in the FIT) */
-enum fit_load_op {
-	FIT_LOAD_IGNORED,	/* Ignore load address */
-	FIT_LOAD_OPTIONAL,	/* Can be provided, but optional */
-	FIT_LOAD_REQUIRED,	/* Must be provided */
-};
-
 #ifndef USE_HOSTCC
 /* Image format types, returned by _get_format() routine */
 #define IMAGE_FORMAT_INVALID	0x00
 #define IMAGE_FORMAT_LEGACY	0x01	/* legacy image_header based format */
 #define IMAGE_FORMAT_FIT	0x02	/* new, libfdt based format */
 
-int genimg_get_format(const void *img_addr);
+int genimg_get_format(void *img_addr);
 int genimg_has_config(bootm_headers_t *images);
 ulong genimg_get_image(ulong img_addr);
 
 int boot_get_ramdisk(int argc, char * const argv[], bootm_headers_t *images,
 		uint8_t arch, ulong *rd_start, ulong *rd_end);
 
-/**
- * fit_image_load() - load an image from a FIT
- *
- * This deals with all aspects of loading an image from a FIT, including
- * selecting the right image based on configuration, verifying it, printing
- * out progress messages, checking the type/arch/os and optionally copying it
- * to the right load address.
- *
- * @param images	Boot images structure
- * @param prop_name	Property name to look up (FIT_..._PROP)
- * @param addr		Address of FIT in memory
- * @param fit_unamep	On entry this is the requested image name
- *			(e.g. "kernel@1") or NULL to use the default. On exit
- *			points to the selected image name
- * @param fit_uname_config	Requested configuration name, or NULL for the
- *			default
- * @param arch		Expected architecture (IH_ARCH_...)
- * @param image_type	Required image type (IH_TYPE_...). If this is
- *			IH_TYPE_KERNEL then we allow IH_TYPE_KERNEL_NOLOAD
- *			also.
- * @param bootstage_id	ID of starting bootstage to use for progress updates.
- *			This will be added to the BOOTSTAGE_SUB values when
- *			calling bootstage_mark()
- * @param load_op	Decribes what to do with the load address
- * @param datap		Returns address of loaded image
- * @param lenp		Returns length of loaded image
- */
-int fit_image_load(bootm_headers_t *images, const char *prop_name, ulong addr,
-		   const char **fit_unamep, const char *fit_uname_config,
-		   int arch, int image_type, int bootstage_id,
-		   enum fit_load_op load_op, ulong *datap, ulong *lenp);
 
-/**
- * fit_get_node_from_config() - Look up an image a FIT by type
- *
- * This looks in the selected conf@ node (images->fit_uname_cfg) for a
- * particular image type (e.g. "kernel") and then finds the image that is
- * referred to.
- *
- * For example, for something like:
- *
- * images {
- *	kernel@1 {
- *		...
- *	};
- * };
- * configurations {
- *	conf@1 {
- *		kernel = "kernel@1";
- *	};
- * };
- *
- * the function will return the node offset of the kernel@1 node, assuming
- * that conf@1 is the chosen configuration.
- *
- * @param images	Boot images structure
- * @param prop_name	Property name to look up (FIT_..._PROP)
- * @param addr		Address of FIT in memory
- */
-int fit_get_node_from_config(bootm_headers_t *images, const char *prop_name,
-			ulong addr);
-
-int boot_get_fdt(int flag, int argc, char * const argv[], uint8_t arch,
-		 bootm_headers_t *images,
-		 char **of_flat_tree, ulong *of_size);
+#ifdef CONFIG_OF_LIBFDT
+int boot_get_fdt(int flag, int argc, char * const argv[],
+		bootm_headers_t *images, char **of_flat_tree, ulong *of_size);
 void boot_fdt_add_mem_rsv_regions(struct lmb *lmb, void *fdt_blob);
 int boot_relocate_fdt(struct lmb *lmb, char **of_flat_tree, ulong *of_size);
+#endif
 
+#ifdef CONFIG_SYS_BOOT_RAMDISK_HIGH
 int boot_ramdisk_high(struct lmb *lmb, ulong rd_data, ulong rd_len,
 		  ulong *initrd_start, ulong *initrd_end);
+#endif /* CONFIG_SYS_BOOT_RAMDISK_HIGH */
+#ifdef CONFIG_SYS_BOOT_GET_CMDLINE
 int boot_get_cmdline(struct lmb *lmb, ulong *cmd_start, ulong *cmd_end);
+#endif /* CONFIG_SYS_BOOT_GET_CMDLINE */
 #ifdef CONFIG_SYS_BOOT_GET_KBD
 int boot_get_kbd(struct lmb *lmb, bd_t **kbd);
 #endif /* CONFIG_SYS_BOOT_GET_KBD */
@@ -538,7 +437,11 @@ image_get_hdr_b(comp)		/* image_get_comp */
 
 static inline char *image_get_name(const image_header_t *hdr)
 {
+#if defined(ASUS_PRODUCT)
 	return (char *)hdr->u.ih_name;
+#else
+	return (char *)hdr->ih_name;
+#endif
 }
 
 static inline uint32_t image_get_data_size(const image_header_t *hdr)
@@ -602,6 +505,7 @@ static inline void image_set_name(image_header_t *hdr, const char *name)
 int image_check_hcrc(const image_header_t *hdr);
 int image_check_dcrc(const image_header_t *hdr);
 #ifndef USE_HOSTCC
+int getenv_yesno(char *var);
 ulong getenv_bootm_low(void);
 phys_size_t getenv_bootm_size(void);
 phys_size_t getenv_bootm_mapsize(void);
@@ -641,31 +545,6 @@ static inline int image_check_target_arch(const image_header_t *hdr)
 }
 #endif /* USE_HOSTCC */
 
-/**
- * Set up properties in the FDT
- *
- * This sets up properties in the FDT that is to be passed to linux.
- *
- * @images:	Images information
- * @blob:	FDT to update
- * @of_size:	Size of the FDT
- * @lmb:	Points to logical memory block structure
- * @return 0 if ok, <0 on failure
- */
-int image_setup_libfdt(bootm_headers_t *images, void *blob,
-		       int of_size, struct lmb *lmb);
-
-/**
- * Set up the FDT to use for booting a kernel
- *
- * This performs ramdisk setup, sets up the FDT if required, and adds
- * paramters to the FDT if libfdt is available.
- *
- * @param images	Images information
- * @return 0 if ok, <0 on failure
- */
-int image_setup_linux(bootm_headers_t *images);
-
 /*******************************************************************/
 /* New uImage format specific code (prefixed with fit_) */
 /*******************************************************************/
@@ -678,7 +557,6 @@ int image_setup_linux(bootm_headers_t *images);
 #define FIT_HASH_NODENAME	"hash"
 #define FIT_ALGO_PROP		"algo"
 #define FIT_VALUE_PROP		"value"
-#define FIT_IGNORE_PROP		"uboot-ignore"
 
 /* image node */
 #define FIT_DATA_PROP		"data"
@@ -707,6 +585,7 @@ int fit_parse_subimage(const char *spec, ulong addr_curr,
 
 void fit_print_contents(const void *fit);
 void fit_image_print(const void *fit, int noffset, const char *p);
+void fit_image_print_hash(const void *fit, int noffset, const char *p);
 
 /**
  * fit_get_end - get FIT image size
@@ -764,78 +643,32 @@ int fit_image_hash_get_value(const void *fit, int noffset, uint8_t **value,
 				int *value_len);
 
 int fit_set_timestamp(void *fit, int noffset, time_t timestamp);
+int fit_set_hashes(void *fit);
+int fit_image_set_hashes(void *fit, int image_noffset);
+int fit_image_hash_set_value(void *fit, int noffset, uint8_t *value,
+				int value_len);
 
-/**
- * fit_add_verification_data() - Calculate and add hashes to FIT
- *
- * @fit:	Fit image to process
- * @return 0 if ok, <0 for error
- */
-int fit_add_verification_data(void *fit);
-
-int fit_image_verify(const void *fit, int noffset);
-int fit_config_verify(const void *fit, int conf_noffset);
-int fit_all_image_verify(const void *fit);
+int fit_image_check_hashes(const void *fit, int noffset);
+int fit_all_image_check_hashes(const void *fit);
 int fit_image_check_os(const void *fit, int noffset, uint8_t os);
 int fit_image_check_arch(const void *fit, int noffset, uint8_t arch);
 int fit_image_check_type(const void *fit, int noffset, uint8_t type);
 int fit_image_check_comp(const void *fit, int noffset, uint8_t comp);
 int fit_check_format(const void *fit);
 
-int fit_conf_find_compat(const void *fit, const void *fdt);
 int fit_conf_get_node(const void *fit, const char *conf_uname);
-
-/**
- * fit_conf_get_prop_node() - Get node refered to by a configuration
- * @fit:	FIT to check
- * @noffset:	Offset of conf@xxx node to check
- * @prop_name:	Property to read from the conf node
- *
- * The conf@ nodes contain references to other nodes, using properties
- * like 'kernel = "kernel@1"'. Given such a property name (e.g. "kernel"),
- * return the offset of the node referred to (e.g. offset of node
- * "/images/kernel@1".
- */
-int fit_conf_get_prop_node(const void *fit, int noffset,
-		const char *prop_name);
+int fit_conf_get_kernel_node(const void *fit, int noffset);
+int fit_conf_get_ramdisk_node(const void *fit, int noffset);
+int fit_conf_get_fdt_node(const void *fit, int noffset);
 
 void fit_conf_print(const void *fit, int noffset, const char *p);
 
-int fit_check_ramdisk(const void *fit, int os_noffset,
-		uint8_t arch, int verify);
-
-int calculate_hash(const void *data, int data_len, const char *algo,
-			uint8_t *value, int *value_len);
-
-/*
- * At present we only support verification on the device
- */
-#if defined(CONFIG_FIT_SIGNATURE)
-# ifdef USE_HOSTCC
-#  define IMAGE_ENABLE_VERIFY	0
-#else
-#  define IMAGE_ENABLE_VERIFY	1
-# endif
-#else
-# define IMAGE_ENABLE_VERIFY	0
-#endif
-
-#ifdef USE_HOSTCC
-# define gd_fdt_blob()		NULL
-#else
-# define gd_fdt_blob()		(gd->fdt_blob)
-#endif
-
-#ifdef CONFIG_FIT_BEST_MATCH
-#define IMAGE_ENABLE_BEST_MATCH	1
-#else
-#define IMAGE_ENABLE_BEST_MATCH	0
-#endif
-
+#ifndef USE_HOSTCC
 static inline int fit_image_check_target_arch(const void *fdt, int node)
 {
 	return fit_image_check_arch(fdt, node, IH_ARCH_DEFAULT);
 }
+#endif /* USE_HOSTCC */
 
 #ifdef CONFIG_FIT_VERBOSE
 #define fit_unsupported(msg)	printf("! %s:%d " \

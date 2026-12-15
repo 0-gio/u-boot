@@ -43,8 +43,6 @@ typedef void (*__kernel_sighandler_t)(int);
 /* Type of a SYSV IPC key.  */
 typedef int __kernel_key_t;
 
-#ifdef linux
 #include <asm/posix_types.h>
-#endif
 
 #endif /* _LINUX_POSIX_TYPES_H */

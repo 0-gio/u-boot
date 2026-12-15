@@ -22,7 +22,6 @@
  */
 
 #include <common.h>
-#include <div64.h>
 #include <asm/arch/imx-regs.h>
 #include <asm/arch/clock.h>
 #include <asm/io.h>
@@ -31,17 +30,16 @@
 static u32 mx31_decode_pll(u32 reg, u32 infreq)
 {
 	u32 mfi = GET_PLL_MFI(reg);
-	s32 mfn = GET_PLL_MFN(reg);
+	u32 mfn = GET_PLL_MFN(reg);
 	u32 mfd = GET_PLL_MFD(reg);
 	u32 pd =  GET_PLL_PD(reg);
 
 	mfi = mfi <= 5 ? 5 : mfi;
-	mfn = mfn >= 512 ? mfn - 1024 : mfn;
 	mfd += 1;
 	pd += 1;
 
-	return lldiv(2 * (u64)infreq * (mfi * mfd + mfn),
-		mfd * pd);
+	return ((2 * (infreq >> 10) * (mfi * mfd + mfn)) /
+		(mfd * pd)) << 10;
 }
 
 static u32 mx31_get_mpl_dpdgck_clk(void)
@@ -49,9 +47,9 @@ static u32 mx31_get_mpl_dpdgck_clk(void)
 	u32 infreq;
 
 	if ((readl(CCM_CCMR) & CCMR_PRCS_MASK) == CCMR_FPM)
-		infreq = MXC_CLK32 * 1024;
+		infreq = CONFIG_MX31_CLK32 * 1024;
 	else
-		infreq = MXC_HCLK;
+		infreq = CONFIG_MX31_HCLK_FREQ;
 
 	return mx31_decode_pll(readl(CCM_MPCTL), infreq);
 }
@@ -104,7 +102,6 @@ unsigned int mxc_get_clock(enum mxc_clock clk)
 	case MXC_CSPI_CLK:
 	case MXC_UART_CLK:
 	case MXC_ESDHC_CLK:
-	case MXC_I2C_CLK:
 		return mx31_get_ipg_clk();
 	case MXC_IPU_CLK:
 		return mx31_get_hsp_clk();
