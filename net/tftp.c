@@ -15,7 +15,6 @@
 #include <flash.h>
 #endif
 
-DECLARE_GLOBAL_DATA_PTR;
 /* Well known TFTP port # */
 #define WELL_KNOWN_PORT	69
 /* Millisecs to timeout for lost pkt */
@@ -41,6 +40,7 @@ DECLARE_GLOBAL_DATA_PTR;
 
 static ulong TftpTimeoutMSecs = TIMEOUT;
 static int TftpTimeoutCountMax = TIMEOUT_COUNT;
+static ulong time_start;   /* Record time we started tftp */
 
 /*
  * These globals govern the timeout behavior when attempting a connection to a
@@ -157,7 +157,7 @@ mcast_cleanup(void)
 #endif	/* CONFIG_MCAST_TFTP */
 
 static inline void
-store_block(unsigned block, uchar *src, unsigned len)
+store_block(int block, uchar *src, unsigned len)
 {
 	ulong offset = block * TftpBlkSize + TftpBlockWrapOffset;
 	ulong newsize = offset + len;
@@ -184,20 +184,6 @@ store_block(unsigned block, uchar *src, unsigned len)
 	} else
 #endif /* CONFIG_SYS_DIRECT_FLASH_TFTP */
 	{
-#if !defined(CONFIG_ASUS_PRODUCT)
-		/*
-		 * The file to be tftp'ed should not overwrite the
-		 * code/stack area
-		 */
-		if (((load_addr + newsize) >= CONFIG_SYS_SDRAM_END) ||
-		    (((load_addr + newsize) >= IPQ_TFTP_MAX_ADDR) &&
-		     ((load_addr + newsize) < CONFIG_TZ_END_ADDR))) {
-			puts("\nError file size too large\n");
-			TftpState = STATE_TOO_LARGE;
-			net_set_state(NETLOOP_FAIL);
-			return;
-		}
-#endif
 		(void)memcpy((void *)(load_addr + offset), src, len);
 	}
 #ifdef CONFIG_MCAST_TFTP
@@ -314,6 +300,12 @@ static void tftp_complete(void)
 		TftpNumchars++;
 	}
 #endif
+	time_start = get_timer(time_start);
+	if (time_start > 0) {
+		puts("\n\t ");	/* Line up with "Loading: " */
+		print_size(NetBootFileXferSize /
+			time_start * 1000, "/s");
+	}
 	puts("\ndone\n");
 	net_set_state(NETLOOP_SUCCESS);
 }
@@ -786,25 +778,11 @@ void TftpStart(enum proto_t protocol)
 #endif
 	{
 		printf("Load address: 0x%lx\n", load_addr);
-#if !defined(CONFIG_ASUS_PRODUCT)
-		/*
-		 * Do not load files to the reserved region or the
-		 * region where linux is executed.
-		 */
-		if ((load_addr < CONFIG_SYS_LOAD_ADDR) ||
-		    (load_addr >= CONFIG_SYS_SDRAM_END) ||
-		    ((load_addr >= IPQ_TFTP_MAX_ADDR) &&
-		     (load_addr < CONFIG_TZ_END_ADDR))) {
-			puts("\nError specified load address not allowed\n");
-			TftpState = STATE_TOO_LARGE;
-			net_set_state(NETLOOP_FAIL);
-			return;
-		}
-#endif
 		puts("Loading: *\b");
 		TftpState = STATE_SEND_RRQ;
 	}
 
+	time_start = get_timer(0);
 	TftpTimeoutCountMax = TftpRRQTimeoutCountMax;
 
 	NetSetTimeout(TftpTimeoutMSecs, TftpTimeout);

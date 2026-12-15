@@ -27,7 +27,7 @@
  * MA 02111-1307 USA
  */
 
-#include "imagetool.h"
+#include "mkimage.h"
 #include <image.h>
 #include <u-boot/crc.h>
 
@@ -42,7 +42,7 @@ static int image_check_image_types(uint8_t type)
 		return EXIT_FAILURE;
 }
 
-static int image_check_params(struct image_tool_params *params)
+static int image_check_params(struct mkimage_params *params)
 {
 	return	((params->dflag && (params->fflag || params->lflag)) ||
 		(params->fflag && (params->dflag || params->lflag)) ||
@@ -50,7 +50,7 @@ static int image_check_params(struct image_tool_params *params)
 }
 
 static int image_verify_header(unsigned char *ptr, int image_size,
-			struct image_tool_params *params)
+			struct mkimage_params *params)
 {
 	uint32_t len;
 	const unsigned char *data;
@@ -99,10 +99,16 @@ static int image_verify_header(unsigned char *ptr, int image_size,
 }
 
 static void image_set_header(void *ptr, struct stat *sbuf, int ifd,
-				struct image_tool_params *params)
+				struct mkimage_params *params)
 {
 	uint32_t checksum;
-
+#ifdef TRX_NEW
+	uint8_t *l1,*r1;
+        uint8_t lrand = 0;
+        uint8_t rrand = 0;
+        uint32_t linux_offset = 0;
+        uint32_t rootfs_offset = 0;
+#endif
 	image_header_t * hdr = (image_header_t *)ptr;
 
 	checksum = crc32(0,
@@ -111,7 +117,7 @@ static void image_set_header(void *ptr, struct stat *sbuf, int ifd,
 			sbuf->st_size - sizeof(image_header_t));
 
 	/* Build new header */
-	image_set_magic(hdr, IH_MAGIC);
+	image_set_magic(hdr, params->magic);
 	image_set_time(hdr, sbuf->st_mtime);
 	image_set_size(hdr, sbuf->st_size - sizeof(image_header_t));
 	image_set_load(hdr, params->addr);
@@ -122,68 +128,62 @@ static void image_set_header(void *ptr, struct stat *sbuf, int ifd,
 	image_set_type(hdr, params->type);
 	image_set_comp(hdr, params->comp);
 
-	image_set_name(hdr, params->imagename);
+	if(params->vargv==0)
+	{
+		image_set_name(hdr, params->imagename);
+	}
+	else
+	{
+		strncpy((char *)params->tail_pre.productid, params->imagename, MAX_STRING);
+#ifdef TRX_NEW
+                linux_offset = (params->rfs_offset) / 2 ;
+                l1=(ptr + linux_offset); //get kernel data
+		lrand=*l1;
+        //printf("rfs_offset = %02x  lrand = %02x linux_offset=%02x\n", params->rfs_offset, lrand, linux_offset);
+                rootfs_offset =  (params->rfs_offset) + ((sbuf->st_size  - (params->rfs_offset)) / 2 );
+		r1= (ptr + rootfs_offset); //get rootfs data
+		rrand = *r1;
+        //printf("rfs_offset = %02x  rrand = %02x  hdr->ih_size = %02x rootfs_offset=%02x\n", params->rfs_offset, rrand, sbuf->st_size - sizeof(image_header_t), rootfs_offset);
+ 
+        params->tail_pre.pkey = lrand;
+ 
+        if (rrand== 0x0)
+                params->tail_pre.key = 0xfd + lrand % 3;
+        else
+                params->tail_pre.key = 0xff - rrand + lrand;
+ 
+        printf ("Pkey:         %02x\n", params->tail_pre.pkey);
+        printf ("Key:          %02x\n", params->tail_pre.key);
+#endif
+		memcpy(&hdr->u.tail, &params->tail_pre, sizeof(TAIL));
+
+		if (params->rfs_offset) {
+#ifdef TRX_NEW
+                        version_t *v1 = &hdr->u.tail.hw[MAX_VER - 2], *v2 = v1+1;
+#else
+                 	version_t *v1 = &hdr->u.tail.hw[MAX_VER*2 - 2], *v2 = v1+1;
+#endif
+			union {
+				uint32_t rfs_offset_net_endian;
+				uint8_t p[4];
+			} u;
+			u.rfs_offset_net_endian = htonl(params->rfs_offset);
+
+			if (v1->major || v1->minor || v2->major || v2->minor)
+				printf("Hardware Compatible List: %d.%d and %d.%d "
+					"are override by rootfilesystem offset.\n",
+					v1->major, v1->minor, v2->major, v2->minor);
+			v1->major = ROOTFS_OFFSET_MAGIC;
+			v1->minor = u.p[1];
+			v2->major = u.p[2];
+			v2->minor = u.p[3];
+		}
+	}
 
 	checksum = crc32(0, (const unsigned char *)hdr,
 				sizeof(image_header_t));
 
 	image_set_hcrc(hdr, checksum);
-}
-
-static int image_save_datafile(struct image_tool_params *params,
-			       ulong file_data, ulong file_len)
-{
-	int dfd;
-	const char *datafile = params->outfile;
-
-	dfd = open(datafile, O_RDWR | O_CREAT | O_TRUNC | O_BINARY,
-		   S_IRUSR | S_IWUSR);
-	if (dfd < 0) {
-		fprintf(stderr, "%s: Can't open \"%s\": %s\n",
-			params->cmdname, datafile, strerror(errno));
-		return -1;
-	}
-
-	if (write(dfd, (void *)file_data, file_len) != (ssize_t)file_len) {
-		fprintf(stderr, "%s: Write error on \"%s\": %s\n",
-			params->cmdname, datafile, strerror(errno));
-		close(dfd);
-		return -1;
-	}
-
-	close(dfd);
-
-	return 0;
-}
-
-static int image_extract_datafile(void *ptr, struct image_tool_params *params)
-{
-	const image_header_t *hdr = (const image_header_t *)ptr;
-	ulong file_data;
-	ulong file_len;
-
-	if (image_check_type(hdr, IH_TYPE_MULTI)) {
-		ulong idx = params->pflag;
-		ulong count;
-
-		/* get the number of data files present in the image */
-		count = image_multi_count(hdr);
-
-		/* retrieve the "data file" at the idx position */
-		image_multi_getimg(hdr, idx, &file_data, &file_len);
-
-		if ((file_len == 0) || (idx >= count)) {
-			fprintf(stderr, "%s: No such data file %ld in \"%s\"\n",
-				params->cmdname, idx, params->imagefile);
-			return -1;
-		}
-	} else {
-		file_data = image_get_data(hdr);
-		file_len = image_get_size(hdr);
-	}
-
-	/* save the "data file" into the file system */
-	return image_save_datafile(params, file_data, file_len);
 }
 
 /*
@@ -197,11 +197,10 @@ static struct image_type_params defimage_params = {
 	.verify_header = image_verify_header,
 	.print_header = image_print_contents,
 	.set_header = image_set_header,
-	.extract_datafile = image_extract_datafile,
 	.check_params = image_check_params,
 };
 
 void init_default_image_type(void)
 {
-	register_image_type(&defimage_params);
+	mkimage_register(&defimage_params);
 }
