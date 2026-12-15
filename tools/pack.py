@@ -87,7 +87,6 @@ MODE = ""
 image_type = "all"
 memory_size = "default"
 lk = "false"
-skip_4k_nand = "false"
 
 #
 # Python 2.6 and earlier did not have OrderedDict use the backport
@@ -713,108 +712,9 @@ class Pack(object):
 
         return 1
 
-    def __gen_flash_script_bootldr(self, entries, partition, flinfo, script):
-        for section in entries:
-
-            machid = int(section.find(".//machid").text, 0)
-            machid = "%x" % machid
-            board = section.find(".//board").text
-            memory = section.find(".//memory").text
-            tiny_image = section.find('.//tiny_image')
-
-            if tiny_image == None:
-                continue
-
-            filename = "bootldr1_" + board + "_" + memory + ".mbn"
-
-            img_size = self.__get_img_size(filename)
-            part_info = self.__get_part_info(partition)
-
-            section_label = partition.split(":")
-            if len(section_label) != 1:
-                section_conf = section_label[1]
-            else:
-                section_conf = section_label[0]
-
-            section_conf = section_conf.lower()
-
-            if self.flinfo.type == 'nand':
-                size = roundup(img_size, flinfo.pagesize)
-                tr = ' | tr \"\\000\" \"\\377\"'
-
-            if self.flinfo.type == 'emmc':
-                size = roundup(img_size, flinfo.blocksize)
-                tr = ''
-
-            if ((self.flinfo.type == 'nand' or self.flinfo.type == 'emmc') and (size != img_size)):
-                pad_size = size - img_size
-                filename_abs = os.path.join(self.images_dname, filename)
-                filename_abs_pad = filename_abs + ".padded"
-                cmd = 'cat %s > %s' % (filename_abs, filename_abs_pad)
-                ret = subprocess.call(cmd, shell=True)
-                if ret != 0:
-                    error("failed to copy image")
-                cmd = 'dd if=/dev/zero count=1 bs=%s %s >> %s' % (pad_size, tr, filename_abs_pad)
-                cmd = '(' + cmd + ') 1>/dev/null 2>/dev/null'
-                ret = subprocess.call(cmd, shell=True)
-                if ret != 0:
-                    error("failed to create padded image from script")
-
-            if self.flinfo.type != "emmc":
-               if part_info == None:
-                   if self.flinfo.type == 'norplusnand':
-                       if count > 2:
-                           error("More than 2 NAND images for NOR+NAND is not allowed")
-               elif img_size > part_info.length:
-                   print "img size is larger than part. len in '%s'" % section_conf
-                   return 0
-            else:
-                if part_info != None:
-                    if (img_size > 0):
-                        if img_size > (part_info.length * self.flinfo.blocksize):
-                            print "img size is larger than part. len in '%s'" % section_conf
-                            return 0
-
-            if part_info == None and self.flinfo.type != 'norplusnand':
-                print "Flash type is norplusemmc"
-                continue
-
-            if machid:
-                script.start_if("machid", machid)
-
-            script.start_activity("Flashing bootldr1-%s_%s:" % ( board, memory ))
-            if img_size > 0:
-                filename_pad = filename + ".padded"
-                if ((self.flinfo.type == 'nand' or self.flinfo.type == 'emmc') and (size != img_size)):
-                    script.imxtract("bootldr1_" + board + "_" + memory + "-" + sha1(filename_pad))
-                else:
-                    script.imxtract("bootldr1_" + board + "_" + memory + "-" + sha1(filename))
-
-            part_size = Pack.norplusnand_rootfs_img_size
-            if part_info == None:
-                if self.flinfo.type == 'norplusnand':
-                    offset = count * Pack.norplusnand_rootfs_img_size
-                    script.nand_write(offset, part_size, img_size, spi_nand)
-                    count = count + 1
-            else:
-                if part_info.which_flash == 0:
-                    offset = part_info.offset
-                    script.erase(offset, part_info.length)
-                    script.write(offset, img_size)
-                else:
-                    offset = part_info.offset
-                    script.nand_write(offset, part_info.length, img_size, spi_nand)
-
-            script.finish_activity()
-
-            if machid:
-                script.end_if()
-
-        return 1
-
     def __gen_flash_script_image(self, filename, soc_version, file_exists, machid, partition, flinfo, script):
 
-	    global IF_QCN9000
+	    global IF_HK10
 
 	    img_size = 0
 	    if file_exists == 1:
@@ -874,8 +774,8 @@ class Pack(object):
 	    if machid:
 		script.start_if("machid", machid)
 
-            if section_conf == "mibib" and IF_QCN9000:
-                section_conf = "mibib_qcn9000"
+            if section_conf == "mibib" and IF_HK10:
+                section_conf = "mibib_hk10"
             if section_conf == "qsee":
                 section_conf = "tz"
             elif section_conf == "appsbl":
@@ -887,8 +787,8 @@ class Pack(object):
                 section_conf = "ubi"
             elif section_conf == "wififw" and self.flash_type in ["nand", "nand-4k", "nand-audio", "nand-audio-4k", "norplusnand", "norplusnand-4k"]:
                 section_conf = "wififw_ubi"
-                if IF_QCN9000:
-                    section_conf = "wififw_ubi_qcn9000"
+                if IF_HK10:
+                    section_conf = "wififw_ubi_hk10"
 
 	    if soc_version:
 		section_conf = section_conf + "_v" + str(soc_version)
@@ -949,7 +849,7 @@ class Pack(object):
 	global MODE
 	global SRC_DIR
 	global ARCH_NAME
-	global IF_QCN9000
+	global IF_HK10
 
 	diff_files = ""
         count = 0
@@ -960,8 +860,8 @@ class Pack(object):
         if self.flash_type == "norplusemmc" and flinfo.type == "emmc":
             srcDir_part = SRC_DIR + "/" + ARCH_NAME + "/flash_partition/" + flinfo.type + "-partition.xml"
         else:
-            if IF_QCN9000:
-                srcDir_part = SRC_DIR + "/" + ARCH_NAME + "/flash_partition/" + self.flash_type.lower() + "-partition-qcn9000.xml"
+            if IF_HK10:
+                srcDir_part = SRC_DIR + "/" + ARCH_NAME + "/flash_partition/" + self.flash_type.lower() + "-partition-hk10.xml"
             else:
                 srcDir_part = SRC_DIR + "/" + ARCH_NAME + "/flash_partition/" + self.flash_type.lower() + "-partition.xml"
 
@@ -1083,13 +983,6 @@ class Pack(object):
 		except KeyError, e:
 			continue
 
-            if partition == "0:BOOTLDR1":
-                if image_type == "all" or section.attrib['image_type'] == image_type:
-                        ret = self.__gen_flash_script_bootldr(entries, partition, flinfo, script)
-                        if ret == 0:
-                            return 0
-                        continue
-
             if ARCH_NAME == "ipq806x":
             # Get Layout
                 try:
@@ -1196,59 +1089,9 @@ class Pack(object):
                 if image_info not in images:
 		    images.append(image_info)
 
-    def __gen_script_bootldr(self, images, flinfo, root, section_conf, partition):
-        global ARCH_NAME
-
-        entries = root.findall(".//data[@type='MACH_ID_BOARD_MAP']/entry")
-
-        for section in entries:
-
-            board = section.find(".//board").text
-            tiny_image = section.find('.//tiny_image')
-
-            if tiny_image == None:
-                continue
-
-            if ARCH_NAME != "ipq806x":
-                try:
-                    memory = section.find(".//memory").text
-                except AttributeError, e:
-                    memory = "128M16"
-
-                if memory_size != "default":
-                    filename = "bootldr1_" + board + "_" + memory + "_LM" + memory_size + ".bin"
-                else:
-                    filename = "bootldr1_" + board + "_" + memory + ".mbn"
-                file_info = "bootldr1_" + board + "_" + memory
-            else:
-                filename = "bootldr1_" + board + ".mbn"
-                file_info = "bootldr1_" + board
-
-            part_info = self.__get_part_info(partition)
-
-            if part_info == None and self.flinfo.type != 'norplusnand':
-                continue
-
-            if self.flinfo.type == 'nand':
-                img_size = self.__get_img_size(filename)
-                size = roundup(img_size, flinfo.pagesize)
-                if ( size != img_size ):
-                    filename = filename + ".padded"
-            if self.flinfo.type == 'emmc':
-                img_size = self.__get_img_size(filename)
-                size = roundup(img_size, flinfo.blocksize)
-                if ( size != img_size ):
-                    filename = filename + ".padded"
-            image_info = ImageInfo(file_info + "-" + sha1(filename),
-                                   filename, "firmware")
-            if filename.lower() != "none":
-                if image_info not in images:
-		    images.append(image_info)
-
-
     def __gen_script_append_images(self, filename, soc_version, images, flinfo, root, section_conf, partition):
 
-        global QCN9000
+        global HK10
 
 	part_info = self.__get_part_info(partition)
 	if part_info == None and self.flinfo.type != 'norplusnand':
@@ -1296,7 +1139,7 @@ class Pack(object):
         """
 	global MODE
 	global SRC_DIR
-	global QCN9000
+	global HK10
 
 	soc_version = 0
 	diff_soc_ver_files = 0
@@ -1307,8 +1150,8 @@ class Pack(object):
         if ret == 0:
             return 0 #Stop packing this single-image
 
-        if QCN9000:
-            script.end_if() #end if started for hk+pine
+        if HK10:
+            script.end_if() #end if started for hk10+pine
 
         if (self.flash_type == "norplusemmc" and flinfo.type == "emmc") or (self.flash_type != "norplusemmc"):
             if flinfo.type == "emmc":
@@ -1444,14 +1287,6 @@ class Pack(object):
                 except KeyError, e:
                     continue
 
-            if section_conf == "bootldr1":
-		try:
-		    if image_type == "all" or section[8].attrib['image_type'] == image_type:
-	                self.__gen_script_bootldr(images, flinfo, root, section_conf, partition)
-			continue
-                except KeyError, e:
-                    continue
-
             if flinfo.type != "emmc":
 
 		img = section.find('img_name')
@@ -1462,11 +1297,11 @@ class Pack(object):
 		        for img in imgs:
 				soc_version = img.get('soc_version')
 				filename = img.text
-                                if QCN9000 and section_conf == "wififw":
-                                    filename_qcn9000 = filename.replace("wifi_fw_ubi", "wifi_fw_ipq8074_qcn9000_ubi")
-				    if os.path.exists(os.path.join(self.images_dname, filename_qcn9000)):
-                                        section_conf_qcn9000 = section_conf + "_ubi_qcn9000"
-                                        self.__gen_script_append_images(filename_qcn9000, soc_version, images, flinfo, root, section_conf_qcn9000, partition)
+                                if HK10 and section_conf == "wififw":
+                                    filename_hk10 = filename.replace("wifi_fw_ubi", "wifi_fw_ipq8074_qcn9000_ubi")
+				    if os.path.exists(os.path.join(self.images_dname, filename_hk10)):
+                                        section_conf_hk10 = section_conf + "_ubi_hk10"
+                                        self.__gen_script_append_images(filename_hk10, soc_version, images, flinfo, root, section_conf_hk10, partition)
 				if 'optional' in img.attrib:
 				    if not os.path.exists(os.path.join(self.images_dname, filename)):
 					file_exists = 0
@@ -1479,12 +1314,12 @@ class Pack(object):
 		    except KeyError, e:
 			continue
 
-                # system-partition specific for HK+PINE
-                if section_conf == "mibib" and QCN9000:
+                # system-partition specific for HK10+PINE
+                if section_conf == "mibib" and HK10:
                     img = section.find('img_name')
-                    filename_qcn9000 = img.text[:-4] + "-qcn9000.bin"
-                    section_conf_qcn9000 = section_conf + "_qcn9000"
-                    self.__gen_script_append_images(filename_qcn9000, soc_version, images, flinfo, root, section_conf_qcn9000, partition)
+                    filename_hk10 = img.text[:-4] + "-hk10.bin"
+                    section_conf_hk10 = section_conf + "_hk10"
+                    self.__gen_script_append_images(filename_hk10, soc_version, images, flinfo, root, section_conf_hk10, partition)
 
             else:
 		if diff_soc_ver_files:
@@ -1557,8 +1392,8 @@ class Pack(object):
     def __gen_board_script(self, flinfo, part_fname, images, root):
 	global SRC_DIR
 	global ARCH_NAME
-	global QCN9000
-	global IF_QCN9000
+	global HK10
+	global IF_HK10
 
         """Generate the flashing script for one board.
 
@@ -1569,7 +1404,7 @@ class Pack(object):
         fconf_fname -- string, flash config file specific to the board
         images -- list of ImageInfo, append images used by the board here
         """
-        IF_QCN9000 = False
+        IF_HK10 = False
         script_fp = open(self.scr_fname, "a")
         self.flinfo = flinfo
 
@@ -1601,22 +1436,22 @@ class Pack(object):
                 script = Flash_Script(flinfo, pagesize)
 
             script.probe()
-            # system-partition specific for HK+PINE
-            if QCN9000:
-                IF_QCN9000 = True
-                part_fname_qcn9000 = part_fname[:-4] + "-qcn9000.bin"
-                mibib_qcn9000 = MIBIB(part_fname_qcn9000, flinfo.pagesize, flinfo.blocksize,
+            # system-partition specific for HK10+PINE
+            if HK10:
+                IF_HK10 = True
+                part_fname_hk10 = part_fname[:-4] + "-hk10.bin"
+                mibib_hk10 = MIBIB(part_fname_hk10, flinfo.pagesize, flinfo.blocksize,
                                    flinfo.chipsize, blocksize, chipsize, root_part)
-                self.partitions = mibib_qcn9000.get_parts()
+                self.partitions = mibib_hk10.get_parts()
 
-                script.append('if test "$machid" = "801000e" || test "$machid" = "801010e" || test "$machid" = "8010012" || test "$machid" = "8010013" || test "$machid" = "8010500"; then\n', fatal=False)
+                script.append('if test "$machid" = "801000e" || test "$machid" = "801010e"; then\n', fatal=False)
                 ret = self.__gen_flash_script(script, flinfo, root)
                 if ret == 0:
-                    return 0 #Issue in packing hk+pine single-image
+                    return 0 #Issue in packing hk10+pine single-image
 
                 script.append('else', fatal=False)
                 self.partitions = {}
-                IF_QCN9000 = False
+                IF_HK10 = False
 
             mibib = MIBIB(part_fname, flinfo.pagesize, flinfo.blocksize,
                           flinfo.chipsize, blocksize, chipsize, root_part)
@@ -1631,8 +1466,8 @@ class Pack(object):
 	if ret == 0:
 	    return 0
 
-	if QCN9000:
-	    QCN9000 = False
+	if HK10:
+	    HK10 = False
 
         try:
             script_fp.write(script.dumps())
@@ -1682,7 +1517,7 @@ class Pack(object):
 	global SRC_DIR
 	global ARCH_NAME
 	global MODE
-	global QCN9000
+	global HK10
 
         try:
             if ftype == "tiny-nor":
@@ -1704,8 +1539,11 @@ class Pack(object):
             else:
                 part_info = root.find(".//data[@type='" + ftype.upper() + "_PARAMETER']")
 
-            if ARCH_NAME in ["ipq6018", "ipq5018", "ipq807x"]:
-                MODE_APPEND = "_64" if MODE == "64" else ""
+	    if ARCH_NAME == "ipq6018" or ARCH_NAME == "ipq5018":
+		if MODE == "64":
+                    MODE_APPEND = "_64"
+                else:
+                    MODE_APPEND = ""
 
                 if ftype in ["nand-audio", "nand-audio-4k"]:
                     UBINIZE_CFG_NAME = ARCH_NAME + "-ubinize" + MODE_APPEND + "-audio.cfg"
@@ -1720,15 +1558,12 @@ class Pack(object):
                 f1.close()
                 f2.close()
 
-                part_file = SRC_DIR + "/" + ARCH_NAME + "/flash_partition/" + ftype + "-partition.xml"
-                parts = ET.parse(part_file).findall('.//partitions/partition')
-                for index in range(len(parts)):
-                        section = parts[index]
-                        if section[0].text == "rootfs":
-                            rootfs_pos = 9 if MODE == "64" else 8
-                            UBI_IMG_NAME = section[rootfs_pos].text
-
                 if ftype in ["nand-4k", "nand-audio-4k", "norplusnand-4k"]:
+                    if ARCH_NAME == "ipq6018":
+                        UBI_IMG_NAME = "openwrt-ipq-ipq60xx" + MODE_APPEND + "-ubi-root-m4096-p256KiB.img"
+                    if ARCH_NAME == "ipq5018":
+                        UBI_IMG_NAME = "openwrt-ipq-ipq50xx" + MODE_APPEND + "-ubi-root-m4096-p256KiB.img"
+
                     cmd = '%s -m 4096 -p 256KiB -o root.ubi %s' % ((SRC_DIR + "/ubinize") ,UBINIZE_CFG_NAME)
                     ret = subprocess.call(cmd, shell=True)
                     if ret != 0:
@@ -1737,8 +1572,12 @@ class Pack(object):
                     ret = subprocess.call(cmd, shell=True)
                     if ret != 0:
                          error("ubi image copy operation failed")
-
                 elif ftype in ["nand", "nand-audio", "norplusnand"]:
+                    if ARCH_NAME == "ipq6018":
+                        UBI_IMG_NAME = "openwrt-ipq-ipq60xx" + MODE_APPEND +"-ubi-root.img"
+                    if ARCH_NAME == "ipq5018":
+                        UBI_IMG_NAME = "openwrt-ipq-ipq50xx" + MODE_APPEND +"-ubi-root.img"
+
                     cmd = '%s -m 2048 -p 128KiB -o root.ubi %s' % ((SRC_DIR + "/ubinize") ,UBINIZE_CFG_NAME)
                     ret = subprocess.call(cmd, shell=True)
                     if ret != 0:
@@ -1758,7 +1597,7 @@ class Pack(object):
             blocks_per_chip = int(part_info.find(".//total_block").text)
 
             if ARCH_NAME == "ipq807x" and (ftype == "norplusnand" or ftype == "nand"):
-                QCN9000 = True
+                HK10 = True
 
             if ftype in ["tiny-nor", "norplusnand", "norplusnand-4k", "norplusemmc"]:
                 ftype = "nor"
@@ -1778,9 +1617,9 @@ class Pack(object):
 
     def __process_board(self, images, root):
 
-        global QCN9000
+        global HK10
 
-        QCN9000 = False
+        HK10 = False
         try:
             if self.flash_type in [ "nand", "nand-4k", "nand-audio", "nand-audio-4k", "nor", "tiny-nor", "norplusnand", "norplusnand-4k" ]:
                 ret = self.__process_board_flash(self.flash_type, images, root)
@@ -1818,7 +1657,7 @@ class Pack(object):
             self.__mkimage(images)
         else:
 	    fail_img = out_fname.split("/")
-            error("Failed to pack %s" % fail_img[-1])
+            print "Failed to pack %s" % fail_img[-1]
 
 class UsageError(Exception):
     """Indicates error in command arguments."""
@@ -1843,7 +1682,6 @@ class ArgParser(object):
 	global image_type
 	global memory_size
         global lk
-        global skip_4k_nand
 
         """Start the parsing process, and populate members with parsed value.
 
@@ -1853,7 +1691,7 @@ class ArgParser(object):
 	cdir = os.path.abspath(os.path.dirname(""))
         if len(sys.argv) > 1:
             try:
-                opts, args = getopt(sys.argv[1:], "", ["arch=", "fltype=", "srcPath=", "inImage=", "outImage=", "image_type=", "memory=", "lk", "skip_4k_nand"])
+                opts, args = getopt(sys.argv[1:], "", ["arch=", "fltype=", "srcPath=", "inImage=", "outImage=", "image_type=", "memory=", "lk"])
             except GetoptError, e:
 		raise UsageError(e.msg)
 
@@ -1881,9 +1719,6 @@ class ArgParser(object):
 
                 elif option =="--lk":
                     lk = "true"
-
-                elif option =="--skip_4k_nand":
-                    skip_4k_nand = "true"
 
 
 #Verify Arguments passed by user
@@ -1950,7 +1785,6 @@ class ArgParser(object):
         print " \t\tIf specified, CDTs created with specified memory size will be used for single-image.\n"
         print
         print "  --lk \t\tReplace u-boot with lkboot for appsbl"
-        print "  --skip_4k_nand \tskip generating 4k nand images"
         print " \t\tThis Argument does not take any value"
         print "Pack Version: %s" % version
 
@@ -1984,17 +1818,8 @@ def gen_kernelboot_img(parser):
                 BASE_ADDR = "0x41000000"
 
         src = parser.images_dname + "/qcom-" + BOARD_NAME + ".dtb"
-
-	#alternate name(alt_src) for linux-5.4 dtbs
-	alt_src = parser.images_dname + "/" + BOARD_NAME + ".dtb"
-	if ARCH_NAME == "ipq807x":
-		alt_src = parser.images_dname + "/ipq8074-hk01.dtb"
-
         if not os.path.exists(src):
-	    if os.path.exists(alt_src):
-		src = alt_src
-	    else:
-		error("%s file not found" % src)
+            error("%s file not found" % src)
         copy(src, TMP_DIR)
 
         src = parser.images_dname + "/Image"
@@ -2049,16 +1874,15 @@ def main():
     config = SRC_DIR + "/" + ARCH_NAME + "/config.xml"
     root = ET.parse(config)
 
-    if skip_4k_nand != "true":
-	# Add nand-4k flash type, if nand flash type is specified
-	if "nand" in parser.flash_type.split(","):
-            if root.find(".//data[@type='NAND_PARAMETER']/entry") != None:
-		parser.flash_type = parser.flash_type + ",nand-4k"
+# Add nand-4k flash type, if nand flash type is specified
+    if "nand" in parser.flash_type.split(","):
+        if root.find(".//data[@type='NAND_PARAMETER']/entry") != None:
+            parser.flash_type = parser.flash_type + ",nand-4k"
 
-	# Add norplusnand-4k flash type, if norplusnand flash type is specified
-	if "norplusnand" in parser.flash_type.split(","):
-            if root.find(".//data[@type='NAND_PARAMETER']/entry") != None:
-		parser.flash_type = parser.flash_type + ",norplusnand-4k"
+# Add norplusnand-4k flash type, if norplusnand flash type is specified
+    if "norplusnand" in parser.flash_type.split(","):
+        if root.find(".//data[@type='NAND_PARAMETER']/entry") != None:
+            parser.flash_type = parser.flash_type + ",norplusnand-4k"
 
 # Format the output image name from Arch, flash type and mode
     for flash_type in parser.flash_type.split(","):

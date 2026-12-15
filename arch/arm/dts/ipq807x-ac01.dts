@@ -25,8 +25,8 @@
 	};
 	ess-switch {
 		switch_mac_mode = <0x0>;
-		switch_mac_mode1 = <0x6>;
-		switch_mac_mode2 = <0x6>;
+		switch_mac_mode1 = <0xff>;
+		switch_mac_mode2 = <0xff>;
 		napa_gpio = <25 44>;
 		napa_gpio_cnt = <2>;
 		port_phyinfo {
@@ -47,8 +47,8 @@
 				phy_type = <1>;
 			};
 			port@4 {
-				phy_address = <24>;
-				phy_type = <2>;
+				phy_address = <4>;
+				phy_type = <1>;
 			};
 			port@5 {
 				phy_address = <28>;

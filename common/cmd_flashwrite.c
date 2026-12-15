@@ -304,7 +304,7 @@ char * const argv[])
 
 			flash_type = sfi->flash_secondary_type;
 
-			if (sfi->rootfs.offset == 0xBAD0FF5E) {
+			if (sfi->rootfs[0].offset == 0xBAD0FF5E) {
 				if (smem_bootconfig_info() == 0)
 					active_part = get_rootfs_active_partition();
 
@@ -314,7 +314,7 @@ char * const argv[])
 
 #ifdef CONFIG_QCA_MMC
 		} else if ((smem_getpart(part_name, &start_block, &size_block)
-				== -ENOENT) && (sfi->rootfs.offset == 0xBAD0FF5E)){
+				== -ENOENT) && (sfi->rootfs[0].offset == 0xBAD0FF5E)){
 
 			/* NOR + EMMC */
 			flash_type = SMEM_BOOT_MMC_FLASH;

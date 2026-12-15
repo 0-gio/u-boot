@@ -28,6 +28,7 @@
 #include <asm/arch-qca-common/qca_common.h>
 #include <usb.h>
 #include <elf.h>
+#include <asm/io.h>
 
 #define SEC_AUTH_SW_ID 		0x17
 #define ROOTFS_IMAGE_TYPE       0x13
@@ -78,6 +79,8 @@ typedef struct {
 } image_info;
 #endif
 
+extern void gpio_set_value(unsigned int gpio, unsigned int value);
+
 void __stack_chk_fail(void)
 {
 	printf("stack-protector: U-boot stack is corrupted.\n");
@@ -86,7 +89,7 @@ void __stack_chk_fail(void)
 /*
  * Set the root device and bootargs for mounting root filesystem.
  */
-static int set_fs_bootargs(int *fs_on_nand)
+static int set_fs_bootargs(int *fs_on_nand, int idx)
 {
 	char *bootargs;
 	unsigned int active_part = 0;
@@ -96,6 +99,7 @@ static int set_fs_bootargs(int *fs_on_nand)
 
 
 #define nand_rootfs "ubi.mtd=" QCA_ROOT_FS_PART_NAME " root=mtd:ubi_rootfs rootfstype=squashfs"
+#define nand_rootfs_1 "ubi.mtd=" QCA_ROOT_FS_ALT_PART_NAME " root=mtd:ubi_rootfs rootfstype=squashfs"
 
 	if (sfi->flash_type == SMEM_BOOT_SPI_FLASH) {
 		if (get_which_flash_param("rootfs") ||
@@ -104,12 +108,12 @@ static int set_fs_bootargs(int *fs_on_nand)
 			bootargs = nand_rootfs;
 			*fs_on_nand = 1;
 
-			if (sfi->rootfs.offset == 0xBAD0FF5E) {
+			if (sfi->rootfs[idx].offset == 0xBAD0FF5E) {
 				if(smem_bootconfig_info() == 0)
 					active_part = get_rootfs_active_partition();
 
-				sfi->rootfs.offset = active_part * IPQ_NAND_ROOTFS_SIZE;
-				sfi->rootfs.size = IPQ_NAND_ROOTFS_SIZE;
+				sfi->rootfs[idx].offset = active_part * IPQ_NAND_ROOTFS_SIZE;
+				sfi->rootfs[idx].size = IPQ_NAND_ROOTFS_SIZE;
 			}
 
 			fdt_setprop((void *)gd->fdt_blob, 0, "nor_nand_available",
@@ -129,16 +133,16 @@ static int set_fs_bootargs(int *fs_on_nand)
 				active_part = get_rootfs_active_partition();
 				if (active_part) {
 					strlcpy(bootargs, "rootfsname=rootfs_1", sizeof(boot_args));
-					if (sfi->rootfs.offset == 0xBAD0FF5E)
+					if (sfi->rootfs[idx].offset == 0xBAD0FF5E)
 						ret  = set_uuid_bootargs(bootargs, "rootfs_1", sizeof(boot_args), false);
 				} else {
 					strlcpy(bootargs, "rootfsname=rootfs", sizeof(boot_args));
-					if (sfi->rootfs.offset == 0xBAD0FF5E)
+					if (sfi->rootfs[idx].offset == 0xBAD0FF5E)
 						ret  = set_uuid_bootargs(bootargs, "rootfs", sizeof(boot_args), false);
 				}
 			} else {
 				strlcpy(bootargs, "rootfsname=rootfs", sizeof(boot_args));
-				if (sfi->rootfs.offset == 0xBAD0FF5E)
+				if (sfi->rootfs[idx].offset == 0xBAD0FF5E)
 					ret  = set_uuid_bootargs(bootargs, "rootfs", sizeof(boot_args), false);
 			}
 
@@ -155,7 +159,7 @@ static int set_fs_bootargs(int *fs_on_nand)
 		}
 	} else if (((sfi->flash_type == SMEM_BOOT_NAND_FLASH) ||
 			(sfi->flash_type == SMEM_BOOT_QSPI_NAND_FLASH))) {
-		bootargs = nand_rootfs;
+		bootargs = idx ? nand_rootfs_1 : nand_rootfs;
 		if (getenv("fsbootargs") == NULL)
 			setenv("fsbootargs", bootargs);
 		*fs_on_nand = 1;
@@ -195,6 +199,23 @@ static int set_fs_bootargs(int *fs_on_nand)
 	return run_command("setenv bootargs ${bootargs} ${fsbootargs} rootwait", 0);
 }
 
+static void fs_bootargs_checkpoint(int save)
+{
+    static char *bootargs = NULL;
+    static char *fsbootargs = NULL;
+
+    if (save)
+    {
+        bootargs = getenv("bootargs");
+        fsbootargs = getenv("fsbootargs");
+    }
+    else
+    {
+        setenv("bootargs", bootargs);
+        setenv("fsbootargs", fsbootargs);
+    }
+}
+
 int config_select(unsigned int addr, char *rcmd, int rcmd_size)
 {
 	/* Selecting a config name from the list of available
@@ -204,54 +225,40 @@ int config_select(unsigned int addr, char *rcmd, int rcmd_size)
 	 * or board name based config is used.
 	 */
 
-#ifdef CONFIG_ARCH_IPQ806x
 	int soc_version = 0;
-#endif
-	int i, strings_count;
 	const char *config = getenv("config_name");
 
 	if (config) {
 		printf("Manual device tree config selected!\n");
 		strlcpy(dtb_config_name, config, sizeof(dtb_config_name));
-		if (fit_conf_get_node((void *)addr, dtb_config_name) >= 0) {
-			snprintf(rcmd, rcmd_size, "bootm 0x%x#%s\n",
-				 addr, dtb_config_name);
-			return 0;
-		}
-
 	} else {
-		strings_count = fdt_count_strings(gd->fdt_blob, 0, "config_name");
+		config = fdt_getprop(gd->fdt_blob, 0, "config_name", NULL);
 
-		if (!strings_count) {
+		if(config == NULL) {
 			printf("Failed to get config_name\n");
 			return -1;
 		}
 
-		for (i = 0; i < strings_count; i++) {
-			fdt_get_string_index(gd->fdt_blob, 0, "config_name",
-					   i, &config);
+		snprintf((char *)dtb_config_name,
+			 sizeof(dtb_config_name), "%s", config);
 
-			snprintf((char *)dtb_config_name,
-				 sizeof(dtb_config_name), "%s", config);
-
+		ipq_smem_get_socinfo_version((uint32_t *)&soc_version);
 #ifdef CONFIG_ARCH_IPQ806x
-			ipq_smem_get_socinfo_version((uint32_t *)&soc_version);
-			if(SOCINFO_VERSION_MAJOR(soc_version) >= 2) {
-				snprintf(dtb_config_name + strlen("config@"),
-					 sizeof(dtb_config_name) - strlen("config@"),
-					 "v%d.0-%s",
-					 SOCINFO_VERSION_MAJOR(soc_version),
-					 config + strlen("config@"));
-			}
-#endif
-			if (fit_conf_get_node((void *)addr, dtb_config_name) >= 0) {
-				snprintf(rcmd, rcmd_size, "bootm 0x%x#%s\n",
-					 addr, dtb_config_name);
-				return 0;
-			}
+		if(SOCINFO_VERSION_MAJOR(soc_version) >= 2) {
+			snprintf(dtb_config_name + strlen("config@"),
+				 sizeof(dtb_config_name) - strlen("config@"),
+				 "v%d.0-%s",
+				 SOCINFO_VERSION_MAJOR(soc_version),
+				 config + strlen("config@"));
 		}
+#endif
 	}
 
+	if (fit_conf_get_node((void *)addr, dtb_config_name) >= 0) {
+		snprintf(rcmd, rcmd_size, "bootm 0x%x#%s\n",
+			 addr, dtb_config_name);
+		return 0;
+	}
 
 	printf("Config not availabale\n");
 	return -1;
@@ -439,7 +446,7 @@ static int authenticate_rootfs_elf(unsigned int rootfs_hdr)
 #endif
 
 
-static int do_boot_signedimg(cmd_tbl_t *cmdtp, int flag, int argc, char *const argv[])
+static int do_boot_signedimg(cmd_tbl_t *cmdtp, int flag, int argc, char *const argv[], int idx)
 {
 	char runcmd[256];
 	int ret;
@@ -456,7 +463,7 @@ static int do_boot_signedimg(cmd_tbl_t *cmdtp, int flag, int argc, char *const a
 	if (argc == 2 && strncmp(argv[1], "debug", 5) == 0)
 		debug = 1;
 
-	if ((ret = set_fs_bootargs(&ipq_fs_on_nand)))
+	if ((ret = set_fs_bootargs(&ipq_fs_on_nand, idx)))
 		return ret;
 
 	/* check the smem info to see which flash used for booting */
@@ -486,7 +493,6 @@ static int do_boot_signedimg(cmd_tbl_t *cmdtp, int flag, int argc, char *const a
 	kernel_img_info.kernel_load_addr = request;
 
 	if (ipq_fs_on_nand) {
-#ifdef CONFIG_CMD_UBI
 		/*
 		 * The kernel will be available inside a UBI volume
 		 */
@@ -498,7 +504,7 @@ static int do_boot_signedimg(cmd_tbl_t *cmdtp, int flag, int argc, char *const a
 			 is_spi_nand_available(),
 			 is_spi_nand_available(),
 			 is_spi_nand_available(),
-			 sfi->rootfs.size, sfi->rootfs.offset);
+			 sfi->rootfs[idx].size, sfi->rootfs[idx].offset);
 
 		if (run_command(runcmd, 0) != CMD_RET_SUCCESS)
 			return CMD_RET_FAILURE;
@@ -527,11 +533,10 @@ static int do_boot_signedimg(cmd_tbl_t *cmdtp, int flag, int argc, char *const a
 
 		kernel_img_info.kernel_load_size =
 			(unsigned int)ubi_get_volume_size("kernel");
-#endif
 #ifdef CONFIG_QCA_MMC
 	} else if (sfi->flash_type == SMEM_BOOT_MMC_FLASH ||
 			((sfi->flash_type == SMEM_BOOT_SPI_FLASH) &&
-			(sfi->rootfs.offset == 0xBAD0FF5E))) {
+			(sfi->rootfs[idx].offset == 0xBAD0FF5E))) {
 		blk_dev = mmc_get_dev(host->dev_num);
 		if (smem_bootconfig_info() == 0) {
 			active_part = get_rootfs_active_partition();
@@ -682,7 +687,78 @@ static int do_boot_signedimg(cmd_tbl_t *cmdtp, int flag, int argc, char *const a
 	return CMD_RET_SUCCESS;
 }
 
-static int do_boot_unsignedimg(cmd_tbl_t *cmdtp, int flag, int argc, char *const argv[])
+enum
+{
+        FW_LED_START,
+        FW_LED_HTTPD,
+        FW_LED_SUCCESS,
+        FW_LED_FAILURE,
+};
+
+#define LED_GPIO_R      50 //31
+#define LED_GPIO_G      51 //30
+#define LED_GPIO_B      52 //32
+static void set_fw_led(int state)
+{
+        switch (state)
+        {
+        case FW_LED_START:
+        /* Turn green */
+                gpio_set_value(LED_GPIO_R, 0);
+                gpio_set_value(LED_GPIO_G, 1);
+                gpio_set_value(LED_GPIO_B, 0);
+                return;
+        case FW_LED_HTTPD:
+                gpio_set_value(LED_GPIO_R, 0);
+                gpio_set_value(LED_GPIO_G, 0);
+                gpio_set_value(LED_GPIO_B, 0);
+                mdelay(1000);
+                gpio_set_value(LED_GPIO_G, 1);
+                mdelay(1000);
+                gpio_set_value(LED_GPIO_G, 0);
+                mdelay(1000);
+                gpio_set_value(LED_GPIO_G, 1);
+                mdelay(1000);
+                return;
+        case FW_LED_SUCCESS:
+        /* Turn yellow */
+                gpio_set_value(LED_GPIO_R, 1);
+                gpio_set_value(LED_GPIO_G, 1);
+                gpio_set_value(LED_GPIO_B, 0);
+                return;
+        case FW_LED_FAILURE:
+        /* Turn red */
+                gpio_set_value(LED_GPIO_R, 1);
+                gpio_set_value(LED_GPIO_G, 0);
+                gpio_set_value(LED_GPIO_B, 0);
+                return;
+        default:
+                break;
+        }
+        return;
+}
+
+static int check_fw_gpio(void)
+{
+		unsigned int *addr = (unsigned int *)GPIO_IN_OUT_ADDR(CONFIG_FWRECOVERY_KEY);
+	      int val = readl(addr);
+        /* active low */
+        return !(val & 0x1);
+}
+
+
+static int up_file(void)
+{
+        set_fw_led(FW_LED_START);
+        eth_initialize();
+        set_fw_led(FW_LED_HTTPD);
+
+        run_command("httpd", 0);
+        set_fw_led(FW_LED_FAILURE);
+        return CMD_RET_FAILURE;
+}
+
+static int do_boot_unsignedimg(cmd_tbl_t *cmdtp, int flag, int argc, char *const argv[], int idx)
 {
 	int ret;
 	char runcmd[256];
@@ -695,7 +771,7 @@ static int do_boot_unsignedimg(cmd_tbl_t *cmdtp, int flag, int argc, char *const
 	if (argc == 2 && strncmp(argv[1], "debug", 5) == 0)
 		debug = 1;
 
-	if ((ret = set_fs_bootargs(&ipq_fs_on_nand)))
+	if ((ret = set_fs_bootargs(&ipq_fs_on_nand, idx)))
 		return ret;
 
 	if (debug) {
@@ -712,7 +788,7 @@ static int do_boot_unsignedimg(cmd_tbl_t *cmdtp, int flag, int argc, char *const
 		/*
 		 * The kernel is in seperate partition
 		 */
-		if (sfi->rootfs.offset == 0xBAD0FF5E) {
+		if (sfi->rootfs[idx].offset == 0xBAD0FF5E) {
 			printf(" bad offset of hlos");
 			return -1;
 		}
@@ -722,11 +798,11 @@ static int do_boot_unsignedimg(cmd_tbl_t *cmdtp, int flag, int argc, char *const
 			 "setenv mtdparts mtdparts=nand0:0x%llx@0x%llx(fs),${msmparts} && "
 			 "ubi part fs && "
 			 "ubi read 0x%x kernel && ",
-			 sfi->rootfs.size, sfi->rootfs.offset,
+			 sfi->rootfs[idx].size, sfi->rootfs[idx].offset,
 			 CONFIG_SYS_LOAD_ADDR);
 
 	} else if (((sfi->flash_type == SMEM_BOOT_SPI_FLASH) &&
-		    (sfi->rootfs.offset != 0xBAD0FF5E)) ||
+		    (sfi->rootfs[idx].offset != 0xBAD0FF5E)) ||
 		   ipq_fs_on_nand) {
 		if (get_which_flash_param("rootfs") || ipq_fs_on_nand) {
 			snprintf(runcmd, sizeof(runcmd),
@@ -739,7 +815,7 @@ static int do_boot_unsignedimg(cmd_tbl_t *cmdtp, int flag, int argc, char *const
 				 is_spi_nand_available(),
 				 is_spi_nand_available(),
 				 is_spi_nand_available(),
-				 sfi->rootfs.size, sfi->rootfs.offset,
+				 sfi->rootfs[idx].size, sfi->rootfs[idx].offset,
 				 CONFIG_SYS_LOAD_ADDR);
 		} else {
 			/*
@@ -753,7 +829,7 @@ static int do_boot_unsignedimg(cmd_tbl_t *cmdtp, int flag, int argc, char *const
 #ifdef CONFIG_QCA_MMC
 	} else if ((sfi->flash_type == SMEM_BOOT_MMC_FLASH) ||
 			((sfi->flash_type == SMEM_BOOT_SPI_FLASH) &&
-			(sfi->rootfs.offset == 0xBAD0FF5E))) {
+			(sfi->rootfs[idx].offset == 0xBAD0FF5E))) {
 		if (debug) {
 			printf("Using MMC device\n");
 		}
@@ -837,6 +913,15 @@ static int do_bootipq(cmd_tbl_t *cmdtp, int flag, int argc, char *const argv[])
 {
 	int ret;
 	char buf = 0;
+	extern int has_boot_alter_flag;
+    int (*do_boot)(cmd_tbl_t *cmdtp, int flag, int argc, char *const argv[], int idx) = NULL;
+
+	if (check_fw_gpio())
+	{
+		printf("FW GPIO is pressed. Enter firmware recovery mode!\n");
+		return up_file();
+	}
+
 	/*
 	 * set fdt_high parameter so that u-boot will not load
 	 * dtb above CONFIG_IPQ40XX_FDT_HIGH region.
@@ -851,9 +936,49 @@ static int do_bootipq(cmd_tbl_t *cmdtp, int flag, int argc, char *const argv[])
 	aquantia_phy_reset_init_done();
 
 	if (ret == 0 && buf == 1) {
-		ret = do_boot_signedimg(cmdtp, flag, argc, argv);
+        do_boot = do_boot_signedimg;
 	} else if (ret == 0 || ret == -EOPNOTSUPP) {
-		ret = do_boot_unsignedimg(cmdtp, flag, argc, argv);
+        do_boot = do_boot_unsignedimg;
+	}
+
+   if (do_boot)
+    {
+		char *boot_idx = getenv("boot_idx");
+		if (boot_idx != NULL)
+		{
+			unsigned long idx = simple_strtoul(boot_idx, NULL, 10);
+			return do_boot(cmdtp, flag, argc, argv, idx);
+		}
+
+#if 0
+        fs_bootargs_checkpoint(1);
+        ret = do_boot(cmdtp, flag, argc, argv, 1);
+        if (CMD_RET_FAILURE == ret)
+        {
+            fs_bootargs_checkpoint(0);
+            ret = do_boot(cmdtp, flag, argc, argv, 0);
+        }
+#endif
+		if (has_boot_alter_flag)
+		{
+			fs_bootargs_checkpoint(1);
+			ret = do_boot(cmdtp, flag, argc, argv, 1);
+			if (CMD_RET_FAILURE == ret)
+			{
+				fs_bootargs_checkpoint(0);
+				ret = do_boot(cmdtp, flag, argc, argv, 0);
+			}
+		}
+		else
+		{
+			fs_bootargs_checkpoint(0);
+			ret = do_boot(cmdtp, flag, argc, argv, 0);
+			if (CMD_RET_FAILURE == ret)
+			{
+				fs_bootargs_checkpoint(1);
+				ret = do_boot(cmdtp, flag, argc, argv, 1);
+			}
+		}
 	}
 
 	if (ret == CMD_RET_FAILURE) {

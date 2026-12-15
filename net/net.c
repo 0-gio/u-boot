@@ -108,6 +108,23 @@
 #include "sntp.h"
 #endif
 
+#if defined(CONFIG_UIP_HTTPD)
+
+#include <../lib/uip/uip.h>
+#include <../lib/uip/uip_arp.h>
+#include <../lib/uip/timer.h>
+
+#define BUF		((struct uip_eth_hdr *)&uip_buf[0])
+
+int g_web_start = 0;
+static struct timer periodic_timer, arp_timer;
+
+void NetSendHttpd(void);
+void NetReceiveHttpd(volatile uchar *inpkt, int len);
+int NetLoopHttpd(void);
+
+#endif /* CONFIG_UIP_HTTPD */
+
 DECLARE_GLOBAL_DATA_PTR;
 
 /** BOOTP EXTENTIONS **/
@@ -1046,6 +1063,13 @@ void net_process_received_packet(uchar *in_packet, int len)
 
 	debug_cond(DEBUG_NET_PKT, "packet received\n");
 
+#if defined(CONFIG_UIP_HTTPD)
+	if (g_web_start) {
+		NetReceiveHttpd(in_packet, len);
+		return;
+	}
+#endif /* CONFIG_UIP_HTTPD */
+
 	net_rx_packet = in_packet;
 	net_rx_packet_len = len;
 	et = (struct ethernet_hdr *)in_packet;
@@ -1546,3 +1570,126 @@ ushort getenv_vlan(char *var)
 {
 	return string_to_vlan(getenv(var));
 }
+
+#if defined(CONFIG_UIP_HTTPD)
+void NetSendHttpd(void)
+{
+	volatile uchar *tmpbuf = net_tx_packet;
+	int i;
+
+	for (i = 0; i < uip_len; i++)
+	{
+		tmpbuf[i] = uip_buf[i];
+	}
+
+	eth_send(net_tx_packet, uip_len);
+}
+
+void NetReceiveHttpd(volatile uchar *inpkt, int len)
+{
+	memcpy(uip_buf, (const void *)inpkt, len);
+	uip_len = len;
+	int i = 0;
+
+	if (uip_len > 0)
+	{
+		if (BUF->type == htons(UIP_ETHTYPE_IP))
+		{
+			uip_arp_ipin();
+			uip_input();
+
+			if (uip_len > 0)
+			{
+				uip_arp_out();
+				NetSendHttpd();
+			}
+		}
+		else if (BUF->type == htons(UIP_ETHTYPE_ARP))
+		{
+			uip_arp_arpin();
+
+			if (uip_len > 0)
+			{
+				NetSendHttpd();
+			}
+		}
+	}
+	else if (timer_expired(&periodic_timer))
+	{
+		printf("In periodic_timer.\n");
+		timer_reset(&periodic_timer);
+
+		for (i = 0; i < UIP_CONNS; i++)
+		{
+			uip_periodic(i);
+			if (uip_len > 0)
+			{
+				uip_arp_out();
+				NetSendHttpd();
+			}
+		}
+
+		if (timer_expired(&arp_timer))
+		{
+			timer_reset(&arp_timer);
+			uip_arp_timer();
+		}
+	}
+}
+
+int NetLoopHttpd(void)
+{
+	bd_t *bd = gd->bd;
+	int ret = -1;
+	int i;
+
+	uip_ipaddr_t ipaddr;
+	struct uip_eth_addr eaddr;
+
+	timer_set(&periodic_timer, CLOCK_SECOND / 2);
+	timer_set(&arp_timer, CLOCK_SECOND * 10);
+
+	bootstage_mark_name(BOOTSTAGE_ID_ETH_START, "eth_start");
+
+	net_init();
+
+	eth_halt();
+	eth_set_current();
+	if (eth_init() < 0) {
+		eth_halt();
+		return -1;
+	}
+
+	uip_init();
+
+	memcpy( net_ethaddr, eth_get_dev()->enetaddr, 6 );
+	eaddr.addr[0] = net_ethaddr[0];
+	eaddr.addr[1] = net_ethaddr[1];
+	eaddr.addr[2] = net_ethaddr[2];
+	eaddr.addr[3] = net_ethaddr[3];
+	eaddr.addr[4] = net_ethaddr[4];
+	eaddr.addr[5] = net_ethaddr[5];
+	uip_setethaddr( eaddr );
+
+	uip_ipaddr(ipaddr, 192,168,0,1);
+	uip_sethostaddr(ipaddr);
+
+	httpd_init();
+
+	while(1)
+	{
+		eth_rx();
+
+		if (ctrlc()) {
+			eth_halt();
+			g_web_start = 0;
+			puts("\nAbort\n");
+			break;
+		}
+	}
+
+	return ret;
+}
+
+#endif /* CONFIG_UIP_HTTPD */
+

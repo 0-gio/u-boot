@@ -348,7 +348,12 @@ const char *bootdelay_process(void)
 		s = getenv("altbootcmd");
 	} else
 #endif /* CONFIG_BOOTCOUNT_LIMIT */
-		s = getenv("bootcmd");
+
+	s = getenv("bootcmd");
+	if (!s)
+	{
+		s = CONFIG_BOOTCOMMAND;
+	}
 
 	process_fdt_options(gd->fdt_blob);
 	stored_bootdelay = bootdelay;

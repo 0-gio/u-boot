@@ -21,6 +21,21 @@
 		reg = <0x78B3000 0x200>;
 		id = <4>;
 		bit_rate = <0xee>;
+		serial_gpio {
+			gpio1 {
+				gpio = <23>;
+				func = <2>;
+				pull = <GPIO_PULL_DOWN>;
+				oe = <GPIO_OE_ENABLE>;
+			};
+
+			gpio2 {
+				gpio = <24>;
+				func = <2>;
+				pull = <GPIO_NO_PULL>;
+				oe = <GPIO_OE_ENABLE>;
+			};
+		};
 	};
 
 	serial@78B0000 {
@@ -55,13 +70,104 @@
 		timer_load_val = <0x00FFFFFF 0xFFFFFFFF>;
 	};
 
-	spi {
-		status = "ok";
+	leds {
+		compatible = "gpio-leds";
 
-		compatible = "qcom,spi-qup-v2.7.0";
-		wr_pipe_0 = <12>;
-		rd_pipe_0 = <13>;
+		led_gpio {
+			gpio1 {
+				gpio = <50>;
+				func = <0>;
+				out = <GPIO_OUT_LOW>;
+				pull = <GPIO_NO_PULL>;
+				drvstr = <GPIO_2MA>;
+				oe = <GPIO_OE_ENABLE>;
+				vm = <GPIO_VM_ENABLE>;
+				od_en = <GPIO_OD_DISABLE>;
+				pu_res = <GPIO_PULL_RES2>;
+			};
+
+			gpio2 {
+				gpio = <51>;
+				func = <0>;
+				out = <GPIO_OUT_LOW>;
+				pull = <GPIO_NO_PULL>;
+				drvstr = <GPIO_2MA>;
+				oe = <GPIO_OE_ENABLE>;
+				vm = <GPIO_VM_ENABLE>;
+				od_en = <GPIO_OD_DISABLE>;
+				pu_res = <GPIO_PULL_RES2>;
+			};
+
+			gpio3 {
+				gpio = <52>;
+				func = <0>;
+				out = <GPIO_OUT_LOW>;
+				pull = <GPIO_NO_PULL>;
+				drvstr = <GPIO_2MA>;
+				oe = <GPIO_OE_ENABLE>;
+				vm = <GPIO_VM_ENABLE>;
+				od_en = <GPIO_OD_DISABLE>;
+				pu_res = <GPIO_PULL_RES2>;
+			};
+
+		};
 	};
+
+	power {
+		compatible = "gpio-power";
+
+		power_gpio {
+			gpio1 {
+				gpio = <33>;    /* AR8033_3.3V_EN */
+				func = <0>;
+				out = <GPIO_OUT_HIGH>;
+				pull = <GPIO_NO_PULL>;
+				drvstr = <GPIO_2MA>;
+				oe = <GPIO_OE_ENABLE>;
+				vm = <GPIO_VM_ENABLE>;
+				od_en = <GPIO_OD_DISABLE>;
+				pu_res = <GPIO_PULL_RES2>;
+			};
+
+			gpio2 {
+				gpio = <35>;    /* ONOFF_MODULE 5G */
+				func = <0>;
+				out = <GPIO_OUT_LOW>;
+				pull = <GPIO_NO_PULL>;
+				drvstr = <GPIO_2MA>;
+				oe = <GPIO_OE_ENABLE>;
+				vm = <GPIO_VM_ENABLE>;
+				od_en = <GPIO_OD_DISABLE>;
+				pu_res = <GPIO_PULL_RES2>;
+			};
+
+			gpio3 {
+				gpio = <38>;    /* 3.9V_5V_EN, 3.9V for subCart, 5V for USB */
+				func = <0>;
+				out = <GPIO_OUT_HIGH>;
+				pull = <GPIO_NO_PULL>;
+				drvstr = <GPIO_2MA>;
+				oe = <GPIO_OE_ENABLE>;
+				vm = <GPIO_VM_ENABLE>;
+				od_en = <GPIO_OD_DISABLE>;
+				pu_res = <GPIO_PULL_RES2>;
+			};
+
+			gpio4 {
+				gpio = <64>;    /* QCA8081_1.8V_EN */
+				func = <0>;
+				out = <GPIO_OUT_HIGH>;
+				pull = <GPIO_NO_PULL>;
+				drvstr = <GPIO_2MA>;
+				oe = <GPIO_OE_ENABLE>;
+				vm = <GPIO_VM_ENABLE>;
+				od_en = <GPIO_OD_DISABLE>;
+				pu_res = <GPIO_PULL_RES2>;
+			};
+		};
+	};
+
+	
 
 	nand: nand-controller@79B0000 {
 		#address-cells = <1>;

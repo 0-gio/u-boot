@@ -27,6 +27,7 @@
 #include <usb.h>
 #include <linux/linkage.h>
 #include <sdhci.h>
+#include "ubifs_uboot.h"
 
 #define MSM_GIC_DIST_BASE	0x0B000000
 #define MSM_GIC_CPU_BASE	0x0B002000
@@ -62,6 +63,7 @@
 DECLARE_GLOBAL_DATA_PTR;
 
 #define GCNT_PSHOLD             0x004AB000
+#define BOOT_IDX_FLAG			"tp_boot_idx"
 
 #ifndef CONFIG_SDHCI_SUPPORT
 qca_mmc mmc_host;
@@ -299,6 +301,8 @@ board_param_t gboard_param = {
 		.gpio_count = ARRAY_SIZE(qpic_nand_gpio),
 	},
 };
+
+int has_boot_alter_flag = 0;
 
 void uart2_configure_mux(void)
 {
@@ -1262,66 +1266,6 @@ int ipq_board_usb_init(void)
 }
 #endif
 
-unsigned int get_dts_machid(unsigned int machid)
-{
-	switch (machid)
-	{
-		case MACH_TYPE_IPQ807x_AP_HK01_C3:
-		case MACH_TYPE_IPQ807x_AP_HK01_C6:
-		case MACH_TYPE_IPQ807x_AP_OAK03:
-			return MACH_TYPE_IPQ807x_AP_HK01_C1;
-		case MACH_TYPE_IPQ807x_AP_AC02:
-			return MACH_TYPE_IPQ807x_AP_AC01;
-		case MACH_TYPE_IPQ807x_AP_HK12_C1:
-			return MACH_TYPE_IPQ807x_AP_HK10_C2;
-		default:
-			return machid;
-	}
-}
-
-void ipq_uboot_fdt_fixup(void)
-{
-	int ret, len;
-	char *config = NULL;
-
-	switch (gd->bd->bi_arch_number)
-	{
-		case MACH_TYPE_IPQ807x_AP_HK01_C3:
-			config = "config@hk01.c3";
-			break;
-		case MACH_TYPE_IPQ807x_AP_HK01_C6:
-			config = "config@hk01.c6";
-			break;
-		case MACH_TYPE_IPQ807x_AP_HK12_C1:
-			config = "config@hk12";
-			break;
-		case MACH_TYPE_IPQ807x_AP_AC02:
-			config = "config@ac02";
-			break;
-		case MACH_TYPE_IPQ807x_AP_OAK03:
-			config = "config@oak03";
-			break;
-	}
-
-	if (config != NULL)
-	{
-		len = fdt_totalsize(gd->fdt_blob) + strlen(config) + 1;
-
-		/*
-		 * Open in place with a new length.
-		*/
-		ret = fdt_open_into(gd->fdt_blob, (void *)gd->fdt_blob, len);
-		if (ret)
-			 printf("uboot-fdt-fixup: Cannot expand FDT: %s\n", fdt_strerror(ret));
-
-		ret = fdt_setprop((void *)gd->fdt_blob, 0, "config_name",
-				config, (strlen(config)+1));
-		if (ret)
-			printf("uboot-fdt-fixup: unable to set config_name(%d)\n", ret);
-	}
-	return;
-}
-
 void ipq_fdt_fixup_socinfo(void *blob)
 {
 	uint32_t cpu_type;
@@ -1614,17 +1558,15 @@ void fdt_low_memory_fixup(void *blob)
 void fdt_fixup_set_dload_warm_reset(void *blob)
 {
 	int nodeoff, ret;
+	const char *dload_node = {"/soc/qca,scm_restart_reason"};
 	uint32_t setval = 1;
 
-	nodeoff = fdt_path_offset(blob, "/soc/qca,scm_restart_reason");
+	nodeoff = fdt_path_offset(blob, dload_node);
 	if (nodeoff < 0) {
-		nodeoff = fdt_path_offset(blob, "/qti,scm_restart_reason");
-		if (nodeoff < 0) {
-			printf("fixup_set_dload: unable to find scm_restart_reason node\n");
-			return;
-		}
+		printf("fixup_set_dload: unable to find node '%s'\n",
+		       dload_node);
+		return;
 	}
-
 	ret = fdt_setprop_u32(blob, nodeoff, "dload_status", setval);
 	if (ret)
 		printf("fixup_set_dload: 'dload_status' not set");
@@ -1802,6 +1744,181 @@ void set_platform_specific_default_env(void)
 		setenv_ulong("soc_version_major", (unsigned long)soc_ver_major);
 		setenv_ulong("soc_version_minor", (unsigned long)soc_ver_minor);
 	}
+}
+
+// -- PHY GPIO
+#define PHY_AR8033_3V3_EN_GPIO 33
+#define BOARD_3V9_5V_EN_GPIO 38
+#define PHY_QCA8081_1V8_EN_GPIO 64
+#define ONOFF_MODULE_5G_GPIO 35
+
+void board_x80power_init(void)
+{
+	int gpio_node;
+
+	gpio_node = fdt_path_offset(gd->fdt_blob, "/power/power_gpio");
+	if (gpio_node >= 0) {
+		qca_gpio_init(gpio_node);
+	}
+
+    gpio_set_value(BOARD_3V9_5V_EN_GPIO, 1);
+    printf("gpio 38 set BOARD_3V9_5V_EN_GPIO to high[1] \r\n");
+    mdelay(2);
+
+    gpio_set_value(PHY_QCA8081_1V8_EN_GPIO, 1);
+    printf("gpio 64 set PHY_QCA8081_1V8_EN_GPIO to high[1] \r\n");
+    mdelay(2);
+
+    gpio_set_value(PHY_AR8033_3V3_EN_GPIO, 1);
+    printf("gpio 33 set PHY_AR8033_3V3_EN_GPIO to high[1] \r\n");
+    mdelay(2);
+
+    gpio_set_value(ONOFF_MODULE_5G_GPIO, 0);
+    printf("gpio 35 set ONOFF_MODULE_5G_GPIO to low[0] ... 1s \r\n");
+    mdelay(1000);
+    printf("gpio 35 set ONOFF_MODULE_5G_GPIO to high[1]\r\n");
+    gpio_set_value(ONOFF_MODULE_5G_GPIO, 1);
+}
+
+
+#define LED_R_GPIO 50 //31
+#define LED_G_GPIO 51 //30
+#define LED_B_GPIO 52 //32
+
+static inline void set_led_factory(void)
+{
+	/* test mode, turn on LED in sequence */
+
+	/**
+	 * Red
+	 */
+	 /* GPIO LED */
+	gpio_set_value(LED_R_GPIO, 1);
+
+	mdelay(1000);
+
+	/**
+	 * Green
+	 */
+	/* GPIO LED */
+	gpio_set_value(LED_R_GPIO, 0);
+	gpio_set_value(LED_G_GPIO, 1);
+
+	mdelay(1000);
+
+	/**
+	 * Blue
+	 */
+	/* GPIO LED */
+	gpio_set_value(LED_G_GPIO, 0);
+	gpio_set_value(LED_B_GPIO, 1);
+
+	mdelay(1000);
+
+	/**
+	 * White
+	 */
+	/* GPIO LED */
+	gpio_set_value(LED_R_GPIO, 1);
+	gpio_set_value(LED_G_GPIO, 1);
+	gpio_set_value(LED_B_GPIO, 1);
+
+    mdelay(1000);
+
+}
+
+static inline void set_led_normal(void)
+{
+	/**
+	 * Yellow
+	 */
+
+	/* GPIO LED */
+	gpio_set_value(LED_R_GPIO, 1);
+	gpio_set_value(LED_G_GPIO, 1);
+	gpio_set_value(LED_B_GPIO, 0);
+
+}
+
+static inline void led_init_start(void)
+{
+	return;
+
+}
+
+static inline void led_init_end(void)
+{
+	return;
+}
+
+static int is_test_mode(void)
+{
+	qca_smem_flash_info_t *smem = &qca_smem_flash_info;	
+	char runcmd[256];
+	char *boot_idx = getenv(BOOT_IDX_FLAG);
+
+	if (smem->flash_type == SMEM_BOOT_NAND_FLASH) {
+		/*
+		 * qca part entries are initialized in board_late_init, 
+		 * so put board_led_init after board_late_init.
+		 */		
+		snprintf(runcmd, sizeof(runcmd),
+			 "setenv mtdids nand0=nand0 && "
+			 "setenv mtdparts mtdparts=nand0:0x%llx@0x%llx(fdata),${msmparts} && "
+			 "ubi part fdata && "
+			 "ubifsmount ubi:ubi_factory_data",
+			 smem->f_data.size, smem->f_data.offset);
+
+		/*printf("runcmd is %s\n", runcmd);*/
+
+		if (run_command(runcmd, 0) != CMD_RET_SUCCESS) {
+			printf("fail to mount ubi_factory_data\n");
+			return 1;
+		}
+
+		/* check which image to boot */
+		if (boot_idx && (strcmp(boot_idx, "1") == 0)) {
+			printf("Find boot alter flag!\n");
+			has_boot_alter_flag = 1;
+		} else {
+			printf("Find no boot alter flag!\n");
+			has_boot_alter_flag = 0;
+		}
+
+#ifdef CONFIG_CMD_UBIFS
+		if (!ubifs_exists("/default-mac")) {
+			printf("/default-mac doesn't exist!\n");
+			return 1;
+		}
+#endif
+	}
+
+	return 0;		
+}
+
+void board_led_init(void)
+{
+	int gpio_node;
+	int test_mode;
+
+	gpio_node = fdt_path_offset(gd->fdt_blob, "/leds/led_gpio");
+	if (gpio_node >= 0) {
+		qca_gpio_init(gpio_node);
+	}
+	
+	led_init_start();
+
+	/* check if we are under test mode */
+	test_mode = is_test_mode();
+	if (test_mode)
+	{
+		/* test mode, turn on LED in sequence */
+		set_led_factory();
+	}
+
+    /* turn on LED with solid yellow */
+    set_led_normal();
+	led_init_end();
 }
 
 void sdi_disable(void)

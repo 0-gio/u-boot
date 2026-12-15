@@ -89,8 +89,10 @@ typedef struct {
 	uint32_t		flash_density;
 	uint32_t		flash_secondary_type;
 	qca_part_entry_t	hlos;
-	qca_part_entry_t	rootfs;
+	qca_part_entry_t	rootfs[2];
 	qca_part_entry_t	dtb;
+	qca_part_entry_t	f_data;
+	qca_part_entry_t	rt_data;
 } qca_smem_flash_info_t;
 
 extern qca_smem_flash_info_t qca_smem_flash_info;

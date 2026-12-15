@@ -236,8 +236,18 @@ extern loff_t board_env_size;
 #define CONFIG_BOOTCOMMAND  "bootipq"
 #define CONFIG_BOOTARGS "console=ttyMSM0,115200n8"
 #define QCA_ROOT_FS_PART_NAME "rootfs"
+#define QCA_ROOT_FS_ALT_PART_NAME       QCA_ROOT_FS_PART_NAME "_1"
 
-#define CONFIG_BOOTDELAY	2
+#define CONFIG_BOOTDELAY	1
+
+#define CONFIG_AUTOBOOT_KEYED
+#define __STRINGIFY(s) #s
+#define _STRINGIFY(s) __STRINGIFY(s)
+#define CONFIG_AUTOBOOT_PROMPT "Enter magic string to stop autoboot in " \
+	_STRINGIFY(CONFIG_BOOTDELAY) " seconds\n"
+#define CONFIG_AUTOBOOT_STOP_STR "tpl"
+
+#define CONFIG_NVRAMMANAGER
 
 #define CONFIG_MTD_DEVICE
 #define CONFIG_CMD_MTDPARTS
@@ -245,8 +255,10 @@ extern loff_t board_env_size;
 #define NUM_ALT_PARTITION	16
 
 #define CONFIG_CMD_UBI
+#define CONFIG_CMD_UBIFS
 #define CONFIG_RBTREE
 
+#define CONFIG_LZO
 #define CONFIG_CMD_BOOTZ
 
 #define CONFIG_OF_BOARD_SETUP
@@ -316,7 +328,7 @@ extern loff_t board_env_size;
 #define CONFIG_CMD_TFTPPUT
 /* We will be uploading very big files */
 #undef CONFIG_NET_RETRY_COUNT
-#define CONFIG_NET_RETRY_COUNT  500
+#define CONFIG_NET_RETRY_COUNT  24
 
 #define IPQ_TEMP_DUMP_ADDR 0x44000000
 #endif
@@ -344,6 +356,10 @@ extern loff_t board_env_size;
 #define CONFIG_CMD_RUN
 #define CONFIG_ARMV7_PSCI
 #undef CONFIG_IPQ_ROOTFS_AUTH
+
+#define CONFIG_FWRECOVERY_KEY	27//26
+
+#define CONFIG_UIP_HTTPD
 
 #endif /* _IPQCDP_H */
 

@@ -24,11 +24,10 @@
 #include <sdhci.h>
 
 DECLARE_GLOBAL_DATA_PTR;
-#ifdef CONFIG_ENV_IS_IN_NAND
+
 extern int nand_env_device;
 extern env_t *nand_env_ptr;
 extern char *nand_env_name_spec;
-#endif
 extern char *sf_env_name_spec;
 extern int nand_saveenv(void);
 extern int sf_saveenv(void);
@@ -139,16 +138,12 @@ int board_init(void)
 
 #ifndef CONFIG_ENV_IS_NOWHERE
 	switch (sfi->flash_type) {
-#ifdef CONFIG_ENV_IS_IN_NAND
 	case SMEM_BOOT_NAND_FLASH:
 	case SMEM_BOOT_QSPI_NAND_FLASH:
 		nand_env_device = CONFIG_NAND_FLASH_INFO_IDX;
 		break;
-#endif
 	case SMEM_BOOT_SPI_FLASH:
-#ifdef CONFIG_ENV_IS_IN_NAND
 		nand_env_device = CONFIG_SPI_FLASH_INFO_IDX;
-#endif
 		break;
 	case SMEM_BOOT_MMC_FLASH:
 	case SMEM_BOOT_NO_FLASH:
@@ -181,12 +176,10 @@ int board_init(void)
 		break;
 #ifdef CONFIG_QCA_MMC
 	case SMEM_BOOT_MMC_FLASH:
-		board_env_range = CONFIG_ENV_SIZE_MAX;
-		break;
-#endif
 	case SMEM_BOOT_NO_FLASH:
 		board_env_range = CONFIG_ENV_SIZE_MAX;
 		break;
+#endif
 	default:
 		printf("BUG: unsupported flash type : %d\n", sfi->flash_type);
 		BUG();
@@ -203,15 +196,9 @@ int board_init(void)
 		env_name_spec = mmc_env_name_spec;
 #endif
 	} else {
-#ifdef CONFIG_ENV_IS_IN_NAND
 		saveenv = nand_saveenv;
 		env_ptr = nand_env_ptr;
 		env_name_spec = nand_env_name_spec;
-#else
-		saveenv = sf_saveenv;
-		env_name_spec = sf_env_name_spec;
-
-#endif
 	}
 #endif
 	ret = ipq_board_usb_init();
@@ -249,7 +236,7 @@ int get_current_flash_type(uint32_t *flash_type)
 			(sfi->flash_secondary_type == SMEM_BOOT_QSPI_NAND_FLASH)))
 			*flash_type = SMEM_BOOT_NORPLUSNAND;
 		else {
-			if ((sfi->rootfs.offset == 0xBAD0FF5E) ||
+			if ((sfi->rootfs[0].offset == 0xBAD0FF5E) ||
 			    sfi->flash_secondary_type == SMEM_BOOT_MMC_FLASH)
 				*flash_type = SMEM_BOOT_NORPLUSEMMC;
 		}
@@ -280,8 +267,10 @@ void get_kernel_fs_part_details(void)
 	qca_smem_flash_info_t *smem = &qca_smem_flash_info;
 
 	struct { char *name; qca_part_entry_t *part; } entries[] = {
-		{ "0:HLOS", &smem->hlos },
-		{ "rootfs", &smem->rootfs },
+		{ "rootfs", &smem->rootfs[0] },
+		{ "rootfs_1", &smem->rootfs[1] },
+		{ "factory_data", &smem->f_data },
+		{ "runtime_data", &smem->rt_data },
 	};
 
 	for (i = 0; i < ARRAY_SIZE(entries); i++) {

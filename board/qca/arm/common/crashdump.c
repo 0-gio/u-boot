@@ -118,9 +118,8 @@ struct crashdump_flash_emmc_cxt {
 };
 #endif
 
-#ifdef CONFIG_MTD_DEVICE
+
 static struct crashdump_flash_nand_cxt crashdump_nand_cnxt;
-#endif
 #ifdef CONFIG_QCA_SPI
 static struct spi_flash *crashdump_spi_flash;
 static struct crashdump_flash_spi_cxt crashdump_flash_spi_cnxt;
@@ -685,7 +684,8 @@ void dump_func(unsigned int dump_level)
 #endif
 
 	forced_dump = getenv("force_collect_dump");
-	if (forced_dump) {
+	printf("forced_dump: 0x%02x\n", *forced_dump);
+	if (forced_dump && (*forced_dump == '1')) {
 		serverip = getenv("serverip");
 		if (serverip != NULL) {
 			printf("Using serverip from env %s\n", serverip);
@@ -693,10 +693,14 @@ void dump_func(unsigned int dump_level)
 			printf("\nServer ip not found, run dhcp or configure\n");
 			goto reset;
 		}
+retry:
 		printf("Trying to ping server.....\n");
 		snprintf(runcmd, sizeof(runcmd), "ping %s", serverip);
-		ptime = get_timer_masked() + (10 * CONFIG_SYS_HZ);
-		while (get_timer_masked() <= ptime) {
+//		ptime = get_timer_masked() + (10 * CONFIG_SYS_HZ);
+//		while (get_timer_masked() <= ptime) {
+// wait until server ready (PC connected), wuchao modify, 21.02.24
+		printf("Waiting for server ready.....\n");
+		while (1) {
 			if (run_command(runcmd, 0) == CMD_RET_SUCCESS) {
 				ping_status = 1;
 				break;
@@ -705,26 +709,22 @@ void dump_func(unsigned int dump_level)
 		}
 		if (ping_status != 1) {
 			printf("Ping failed\n");
-			goto reset;
+			goto retry;
 		}
 		if (do_dumpqca_data(dump_level) == CMD_RET_FAILURE)
+		{
 			printf("Crashdump saving failed!\n");
+			mdelay(5000);
+			goto retry;
+		}
 		goto reset;
 	} else {
 		etime = get_timer_masked() + (10 * CONFIG_SYS_HZ);
 		printf("\nHit any key within 10s to stop dump activity...");
 		while (!tstc()) {       /* while no incoming data */
 			if (get_timer_masked() >= etime) {
-				if (getenv("dump_minimal_and_full")) { 
-					/* dump minidump and full dump*/
-					if (do_dumpqca_data(MINIMAL_DUMP) == CMD_RET_FAILURE)
-						printf("Minidump saving failed!\n");
-					if (do_dumpqca_data(FULL_DUMP) == CMD_RET_FAILURE)
-						printf("Crashdump saving failed!\n");
-				} else {
-					if (do_dumpqca_data(dump_level) == CMD_RET_FAILURE)
-						printf("Crashdump saving failed!\n");
-				}
+				if (do_dumpqca_data(dump_level) == CMD_RET_FAILURE)
+					printf("Crashdump saving failed!\n");
 				break;
 			}
 		}
@@ -735,7 +735,7 @@ void dump_func(unsigned int dump_level)
 reset:
 	reset_board();
 }
-#ifdef CONFIG_MTD_DEVICE
+
 /*
 * Init function for NAND flash writing. It intializes its own context
 * and erases the required sectors
@@ -880,7 +880,7 @@ int crashdump_nand_flash_write_data(void *cnxt,
 
 	return 0;
 }
-#endif
+
 #ifdef CONFIG_QCA_SPI
 /* Init function for SPI NOR flash writing. It erases the required sectors */
 int init_crashdump_spi_flash_write(void *cnxt,
@@ -1122,13 +1122,11 @@ static int qca_wdt_write_crashdump_data(
 	*/
 	if (((flash_type == SMEM_BOOT_NAND_FLASH) ||
 		(flash_type == SMEM_BOOT_QSPI_NAND_FLASH))) {
-#ifdef CONFIG_MTD_DEVICE
 		crashdump_cnxt = (void *)&crashdump_nand_cnxt;
 		crashdump_flash_write_init = init_crashdump_nand_flash_write;
 		crashdump_flash_write = crashdump_nand_flash_write_data;
 		crashdump_flash_write_deinit =
 			deinit_crashdump_nand_flash_write;
-#endif
 #ifdef CONFIG_QCA_SPI
 	} else if (flash_type == SMEM_BOOT_SPI_FLASH) {
 		if (!crashdump_spi_flash) {

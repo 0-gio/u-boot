@@ -23,11 +23,11 @@
 		uart2 = "/serial@78B0000";
 	};
 	ess-switch {
-		switch_mac_mode = <0x0>;
-		switch_mac_mode1 = <0xFF>;
-		switch_mac_mode2 = <0x6>;
-		napa_gpio = <44>;
-		napa_gpio_cnt = <1>;
+		switch_mac_mode = <0xFF>;
+		switch_mac_mode1 = <0x6>;
+		switch_mac_mode2 = <0x1>;
+		napa_gpio = <25 37>;
+		napa_gpio_cnt = <2>;
 		port_phyinfo {
 			port@0 {
 				phy_address = <0>;
@@ -46,12 +46,12 @@
 				phy_type = <1>;
 			};
 			port@4 {
-				phy_address = <4>;
-				phy_type = <1>;
-			};
-			port@5 {
 				phy_address = <28>;
 				phy_type = <2>;
+			};
+			port@5 {
+				phy_address = <4>;
+				phy_type = <4>;
 			};
 		};
 	};

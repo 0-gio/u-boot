@@ -13,6 +13,9 @@
 #include <console.h>
 #include <version.h>
 
+extern void board_x80power_init(void);
+extern void board_led_init(void);
+
 DECLARE_GLOBAL_DATA_PTR;
 
 /*
@@ -78,6 +81,9 @@ void main_loop(void)
 #if defined(CONFIG_UPDATE_TFTP)
 	update_tftp(0UL, NULL, NULL);
 #endif /* CONFIG_UPDATE_TFTP */
+
+	board_x80power_init();
+	board_led_init();
 
 	s = bootdelay_process();
 	if (cli_process_fdt(&s))
