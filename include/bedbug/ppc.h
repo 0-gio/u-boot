@@ -1,4 +1,4 @@
-/* $Id: //WIFI_SOC/MP/SDK_5_0_0_0/Uboot/include/bedbug/ppc.h#1 $ */
+/* $Id$ */
 
 #ifndef _PPC_H
 #define _PPC_H
@@ -321,7 +321,7 @@ struct opcode {
 				   array are the operand identifiers */
 
   int (*hfunc)(struct ppc_ctx *);
-  				/* Address of a function to handle the given
+				/* Address of a function to handle the given
 				   mnemonic */
 
   char *	name;		/* The symbolic name of this opcode */
