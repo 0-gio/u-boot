@@ -26,6 +26,7 @@
 
 DECLARE_GLOBAL_DATA_PTR;
 
+#if defined(CONFIG_CPM2)
 /*
  * because we have stack and init data in dual port ram
  * we must reduce the size
@@ -36,10 +37,10 @@ DECLARE_GLOBAL_DATA_PTR;
 void
 m8560_cpm_reset(void)
 {
-	volatile ccsr_cpm_t *cpm = (ccsr_cpm_t *)CONFIG_SYS_MPC85xx_CPM_ADDR;
+	volatile immap_t *immr = (immap_t *)CFG_IMMR;
 	volatile ulong count;
 
-	gd = (gd_t *) (CONFIG_SYS_INIT_RAM_ADDR + CONFIG_SYS_GBL_DATA_OFFSET);
+	gd = (gd_t *) (CFG_INIT_RAM_ADDR + CFG_GBL_DATA_OFFSET);
 
 	/* Reclaim the DP memory for our use.
 	*/
@@ -49,11 +50,11 @@ m8560_cpm_reset(void)
 	/*
 	 * Reset CPM
 	 */
-	cpm->im_cpm_cp.cpcr = CPM_CR_RST;
+	immr->im_cpm.im_cpm_cp.cpcr = CPM_CR_RST;
 	count = 0;
 	do {			/* Spin until command processed		*/
 		__asm__ __volatile__ ("eieio");
-	} while ((cpm->im_cpm_cp.cpcr & CPM_CR_FLG) && ++count < 1000000);
+	} while ((immr->im_cpm.im_cpm_cp.cpcr & CPM_CR_FLG) && ++count < 1000000);
 }
 
 /* Allocate some memory from the dual ported ram.
@@ -63,7 +64,7 @@ m8560_cpm_reset(void)
 uint
 m8560_cpm_dpalloc(uint size, uint align)
 {
-	volatile ccsr_cpm_t *cpm = (ccsr_cpm_t *)CONFIG_SYS_MPC85xx_CPM_ADDR;
+	volatile immap_t *immr = (immap_t *)CFG_IMMR;
 	uint	retloc;
 	uint	align_mask, off;
 	uint	savebase;
@@ -85,7 +86,7 @@ m8560_cpm_dpalloc(uint size, uint align)
 	retloc = gd->dp_alloc_base;
 	gd->dp_alloc_base += size;
 
-	memset((void *)&(cpm->im_dprambase[retloc]), 0, size);
+	memset((void *)&(immr->im_cpm.im_dprambase[retloc]), 0, size);
 
 	return(retloc);
 }
@@ -119,16 +120,16 @@ m8560_cpm_hostalloc(uint size, uint align)
 void
 m8560_cpm_setbrg(uint brg, uint rate)
 {
-	volatile ccsr_cpm_t *cpm = (ccsr_cpm_t *)CONFIG_SYS_MPC85xx_CPM_ADDR;
+	volatile immap_t *immr = (immap_t *)CFG_IMMR;
 	volatile uint	*bp;
 
 	/* This is good enough to get SMCs running.....
 	*/
 	if (brg < 4) {
-		bp = (uint *)&(cpm->im_cpm_brg1.brgc1);
+		bp = (uint *)&(immr->im_cpm.im_cpm_brg1.brgc1);
 	}
 	else {
-		bp = (uint *)&(cpm->im_cpm_brg2.brgc5);
+		bp = (uint *)&(immr->im_cpm.im_cpm_brg2.brgc5);
 		brg -= 4;
 	}
 	bp += brg;
@@ -141,16 +142,16 @@ m8560_cpm_setbrg(uint brg, uint rate)
 void
 m8560_cpm_fastbrg(uint brg, uint rate, int div16)
 {
-	volatile ccsr_cpm_t *cpm = (ccsr_cpm_t *)CONFIG_SYS_MPC85xx_CPM_ADDR;
+	volatile immap_t *immr = (immap_t *)CFG_IMMR;
 	volatile uint	*bp;
 
 	/* This is good enough to get SMCs running.....
 	*/
 	if (brg < 4) {
-		bp = (uint *)&(cpm->im_cpm_brg1.brgc1);
+		bp = (uint *)&(immr->im_cpm.im_cpm_brg1.brgc1);
 	}
 	else {
-		bp = (uint *)&(cpm->im_cpm_brg2.brgc5);
+		bp = (uint *)&(immr->im_cpm.im_cpm_brg2.brgc5);
 		brg -= 4;
 	}
 	bp += brg;
@@ -166,14 +167,14 @@ m8560_cpm_fastbrg(uint brg, uint rate, int div16)
 void
 m8560_cpm_extcbrg(uint brg, uint rate, uint extclk, int pinsel)
 {
-	volatile ccsr_cpm_t *cpm = (ccsr_cpm_t *)CONFIG_SYS_MPC85xx_CPM_ADDR;
+	volatile immap_t *immr = (immap_t *)CFG_IMMR;
 	volatile uint	*bp;
 
 	if (brg < 4) {
-		bp = (uint *)&(cpm->im_cpm_brg1.brgc1);
+		bp = (uint *)&(immr->im_cpm.im_cpm_brg1.brgc1);
 	}
 	else {
-		bp = (uint *)&(cpm->im_cpm_brg2.brgc5);
+		bp = (uint *)&(immr->im_cpm.im_cpm_brg2.brgc5);
 		brg -= 4;
 	}
 	bp += brg;
@@ -189,7 +190,7 @@ m8560_cpm_extcbrg(uint brg, uint rate, uint extclk, int pinsel)
 void post_word_store (ulong a)
 {
 	volatile ulong *save_addr =
-		(volatile ulong *)(CONFIG_SYS_IMMR + CPM_POST_WORD_ADDR);
+		(volatile ulong *)(CFG_IMMR + CPM_POST_WORD_ADDR);
 
 	*save_addr = a;
 }
@@ -197,9 +198,11 @@ void post_word_store (ulong a)
 ulong post_word_load (void)
 {
 	volatile ulong *save_addr =
-		(volatile ulong *)(CONFIG_SYS_IMMR + CPM_POST_WORD_ADDR);
+		(volatile ulong *)(CFG_IMMR + CPM_POST_WORD_ADDR);
 
 	return *save_addr;
 }
 
 #endif	/* CONFIG_POST */
+
+#endif /* CONFIG_CPM2 */

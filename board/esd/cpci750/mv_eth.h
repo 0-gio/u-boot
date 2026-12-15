@@ -37,7 +37,7 @@
 #include <common.h>
 #include <net.h>
 #include "mv_regs.h"
-#include <asm/errno.h>
+#include "../../Marvell/common/ppc_error_no.h"
 
 
 /*************************************************************************

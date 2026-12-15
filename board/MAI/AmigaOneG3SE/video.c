@@ -22,7 +22,7 @@
  */
 
 #include <common.h>
-#include <stdio_dev.h>
+#include <devices.h>
 #include "memio.h"
 #include <part.h>
 
@@ -56,7 +56,6 @@ int  video_rows(void);
 int  video_cols(void);
 
 char *prompt_string = "=>";
-unsigned char video_get_attr(void);
 
 void video_set_color(unsigned char attr)
 {
@@ -98,7 +97,7 @@ int video_inited = 0;
 int drv_video_init(void)
 {
     int error, devices = 1 ;
-    struct stdio_dev vgadev ;
+    device_t vgadev ;
     if (video_inited) return 1;
     video_inited = 1;
     video_init();
@@ -112,7 +111,7 @@ int drv_video_init(void)
     vgadev.tstc = NULL;
     vgadev.start = video_start;
 
-    error = stdio_register (&vgadev);
+    error = device_register (&vgadev);
 
     if (error == 0)
     {

@@ -25,7 +25,6 @@
  */
 
 #include <common.h>
-#include <netdev.h>
 #include <nios-io.h>
 #if	defined(CONFIG_SEVENSEG)
 #include "../common/sevenseg.h"
@@ -51,17 +50,17 @@ int checkboard (void)
 	return 0;
 }
 
-phys_size_t initdram (int board_type)
+long int initdram (int board_type)
 {
 	return (0);
 }
 
-#if defined(CONFIG_CMD_IDE)
+#if (CONFIG_COMMANDS & CFG_CMD_IDE)
 int ide_preinit (void)
 {
-	nios_pio_t *present = (nios_pio_t *) CONFIG_SYS_CF_PRESENT;
-	nios_pio_t *power = (nios_pio_t *) CONFIG_SYS_CF_POWER;
-	nios_pio_t *atasel = (nios_pio_t *) CONFIG_SYS_CF_ATASEL;
+	nios_pio_t *present = (nios_pio_t *) CFG_CF_PRESENT;
+	nios_pio_t *power = (nios_pio_t *) CFG_CF_POWER;
+	nios_pio_t *atasel = (nios_pio_t *) CFG_CF_ATASEL;
 
 	/* setup data direction registers */
 	present->direction = NIOS_PIO_IN;
@@ -79,15 +78,4 @@ int ide_preinit (void)
 
 	return 0;
 }
-#endif
-
-#ifdef CONFIG_CMD_NET
-int board_eth_init(bd_t *bis)
-{
-	int rc = 0;
-#ifdef CONFIG_CS8900
-	rc = cs8900_initialize(0, CONFIG_CS8900_BASE);
-#endif
-	return rc;
-}
-#endif
+#endif /* CONFIG_COMMANDS & CFG_CMD_IDE */

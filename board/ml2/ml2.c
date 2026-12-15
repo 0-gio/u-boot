@@ -53,7 +53,7 @@ int checkboard (void)
 }
 
 
-phys_size_t initdram (int board_type)
+long int initdram (int board_type)
 {
 	return 32 * 1024 * 1024;
 }

@@ -311,7 +311,7 @@ ULONG sysEUMBBARRead
     {
     ULONG temp;
 
-    temp = *(ULONG *) (CONFIG_SYS_EUMB_ADDR + regNum);
+    temp = *(ULONG *) (CFG_EUMB_ADDR + regNum);
     return ( LONGSWAP(temp));
     }
 
@@ -331,7 +331,7 @@ void sysEUMBBARWrite
     )
     {
 
-    *(ULONG *) (CONFIG_SYS_EUMB_ADDR + regNum) = LONGSWAP(regVal);
+    *(ULONG *) (CFG_EUMB_ADDR + regNum) = LONGSWAP(regVal);
     return ;
     }
 

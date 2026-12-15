@@ -1,7 +1,7 @@
 #include <common.h>
 #include <malloc.h>
 
-#if defined(CONFIG_CMD_BSP)
+#if (CONFIG_COMMANDS & CFG_CMD_BSP)
 #include <command.h>
 #endif
 
@@ -149,10 +149,8 @@ void zuma_init_pbb (void)
 
 	pci_read_config_dword (dev, PCI_BASE_ADDRESS_0, &iobase);
 
-	iobase &= PCI_BASE_ADDRESS_MEM_MASK;
-
-	zuma_pbb_reg = (PBB_DMA_REG_MAP *)iobase;
-
+	zuma_pbb_reg =
+			(PBB_DMA_REG_MAP *) (iobase & PCI_BASE_ADDRESS_MEM_MASK);
 
 	if (!zuma_pbb_reg) {
 		printf ("zuma pbb bar none! (hah hah, get it?)\n");
@@ -168,7 +166,7 @@ void zuma_init_pbb (void)
 
 }
 
-#if defined(CONFIG_CMD_BSP)
+#if (CONFIG_COMMANDS & CFG_CMD_BSP)
 
 static int last_cmd = 4;		/* write increment */
 static int last_size = 64;
@@ -202,19 +200,21 @@ do_zuma_init_mbox (cmd_tbl_t *cmdtp, int flag, int argc, char *argv[])
 
 U_BOOT_CMD(
 	zinit,	 1,	 0,	 do_zuma_init_pbb,
-	"init zuma pbb",
+	"zinit   - init zuma pbb\n",
 	"\n"
+	"    - init zuma pbb\n"
 );
 U_BOOT_CMD(
 	zdtest,	  3,	  1,	  do_zuma_test_dma,
-	"run dma test",
+	"zdtest  - run dma test\n",
 	"[cmd [count]]\n"
-	"    - run dma cmd (w=0,v=1,cp=2,cmp=3,wi=4,vi=5), count bytes"
+	"    - run dma cmd (w=0,v=1,cp=2,cmp=3,wi=4,vi=5), count bytes\n"
 );
 U_BOOT_CMD(
 	zminit,	  1,	  0,	  do_zuma_init_mbox,
-	"init zuma mbox",
+	"zminit  - init zuma mbox\n",
 	"\n"
+	"    - init zuma mbox\n"
 );
 
-#endif
+#endif /* CFG_CMD_BSP */

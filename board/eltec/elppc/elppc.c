@@ -25,7 +25,6 @@
 #include <command.h>
 #include <mpc106.h>
 #include <video_fb.h>
-#include <netdev.h>
 
 DECLARE_GLOBAL_DATA_PTR;
 
@@ -68,16 +67,16 @@ long int dram_size (int board_type)
 
 	register unsigned long i, msar1, mear1, memSize;
 
-#if defined(CONFIG_SYS_MEMTEST)
+#if defined(CFG_MEMTEST)
 	register unsigned long reg;
 
 	printf ("Testing DRAM\n");
 
 	/* write each mem addr with it's address */
-	for (reg = CONFIG_SYS_MEMTEST_START; reg < CONFIG_SYS_MEMTEST_END; reg += 4)
+	for (reg = CFG_MEMTEST_START; reg < CFG_MEMTEST_END; reg += 4)
 		*reg = reg;
 
-	for (reg = CONFIG_SYS_MEMTEST_START; reg < CONFIG_SYS_MEMTEST_END; reg += 4) {
+	for (reg = CFG_MEMTEST_START; reg < CFG_MEMTEST_END; reg += 4) {
 		if (*reg != reg)
 			return -1;
 	}
@@ -105,7 +104,7 @@ long int dram_size (int board_type)
 
 /* ------------------------------------------------------------------------- */
 
-phys_size_t initdram (int board_type)
+long int initdram (int board_type)
 {
 	return dram_size (board_type);
 }
@@ -173,8 +172,3 @@ void video_get_info_str (int line_number, char *info)
 	return;
 }
 #endif
-
-int board_eth_init(bd_t *bis)
-{
-	return pci_eth_init(bis);
-}

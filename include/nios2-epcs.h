@@ -29,7 +29,7 @@
 #define __NIOS2_EPCS_H__
 
 typedef struct epcs_devinfo_t {
-	const char	*name;		/* Device name */
+	const char 	*name;		/* Device name */
 	unsigned char	id;		/* Device silicon id */
 	unsigned char	size;		/* Total size log2(bytes)*/
 	unsigned char	num_sects;	/* Number of sectors */
@@ -37,11 +37,6 @@ typedef struct epcs_devinfo_t {
 	unsigned char	sz_page;	/* Page size log2(bytes) */
 	unsigned char   prot_mask;	/* Protection mask */
 }epcs_devinfo_t;
-
-/* Resets the epcs controller -- to prevent (potential) soft-reset
- * problems when booting from the epcs controller
- */
-extern int epcs_reset (void);
 
 /* Returns the devinfo struct if EPCS device is found;
  * NULL otherwise.

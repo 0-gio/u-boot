@@ -24,7 +24,7 @@
 
 #include <common.h>
 #include <watchdog.h>
-#include <asm/io.h>
+#include <nios2.h>
 #include <nios2-io.h>
 
 DECLARE_GLOBAL_DATA_PTR;
@@ -34,7 +34,8 @@ DECLARE_GLOBAL_DATA_PTR;
  *-----------------------------------------------------------------*/
 #if defined(CONFIG_CONSOLE_JTAG)
 
-static nios_jtag_t *jtag = (nios_jtag_t *)CONFIG_SYS_NIOS_CONSOLE;
+static nios_jtag_t *jtag =
+	(nios_jtag_t *)CACHE_BYPASS(CFG_NIOS_CONSOLE);
 
 void serial_setbrg( void ){ return; }
 int serial_init( void ) { return(0);}
@@ -43,9 +44,9 @@ void serial_putc (char c)
 {
 	unsigned val;
 
-	while (NIOS_JTAG_WSPACE ( readl (&jtag->control)) == 0)
+	while (NIOS_JTAG_WSPACE (jtag->control) == 0)
 		WATCHDOG_RESET ();
-	writel (&jtag->data, (unsigned char)c);
+	jtag->data = (unsigned char)c;
 }
 
 void serial_puts (const char *s)
@@ -56,7 +57,7 @@ void serial_puts (const char *s)
 
 int serial_tstc (void)
 {
-	return ( readl (&jtag->control) & NIOS_JTAG_RRDY);
+	return (jtag->control & NIOS_JTAG_RRDY);
 }
 
 int serial_getc (void)
@@ -66,7 +67,7 @@ int serial_getc (void)
 
 	while (1) {
 		WATCHDOG_RESET ();
-		val = readl (&jtag->data);
+		val = jtag->data;
 		if (val & NIOS_JTAG_RVALID)
 			break;
 	}
@@ -79,9 +80,10 @@ int serial_getc (void)
  *-----------------------------------------------------------------*/
 #else
 
-static nios_uart_t *uart = (nios_uart_t *) CONFIG_SYS_NIOS_CONSOLE;
+static nios_uart_t *uart = (nios_uart_t *)
+	CACHE_BYPASS(CFG_NIOS_CONSOLE);
 
-#if defined(CONFIG_SYS_NIOS_FIXEDBAUD)
+#if defined(CFG_NIOS_FIXEDBAUD)
 
 /* Everything's already setup for fixed-baud PTF
  * assignment
@@ -96,7 +98,7 @@ void serial_setbrg (void)
 	unsigned div;
 
 	div = (CONFIG_SYS_CLK_FREQ/gd->baudrate)-1;
-	writel (&uart->divisor,div);
+	uart->divisor = div;
 	return;
 }
 
@@ -106,7 +108,7 @@ int serial_init (void)
 	return (0);
 }
 
-#endif /* CONFIG_SYS_NIOS_FIXEDBAUD */
+#endif /* CFG_NIOS_FIXEDBAUD */
 
 
 /*-----------------------------------------------------------------------
@@ -116,9 +118,9 @@ void serial_putc (char c)
 {
 	if (c == '\n')
 		serial_putc ('\r');
-	while ((readl (&uart->status) & NIOS_UART_TRDY) == 0)
+	while ((uart->status & NIOS_UART_TRDY) == 0)
 		WATCHDOG_RESET ();
-	writel (&uart->txdata,(unsigned char)c);
+	uart->txdata = (unsigned char)c;
 }
 
 void serial_puts (const char *s)
@@ -130,14 +132,14 @@ void serial_puts (const char *s)
 
 int serial_tstc (void)
 {
-	return (readl (&uart->status) & NIOS_UART_RRDY);
+	return (uart->status & NIOS_UART_RRDY);
 }
 
 int serial_getc (void)
 {
 	while (serial_tstc () == 0)
 		WATCHDOG_RESET ();
-	return (readl (&uart->rxdata) & 0x00ff );
+	return( uart->rxdata & 0x00ff );
 }
 
 #endif /* CONFIG_JTAG_CONSOLE */

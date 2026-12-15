@@ -1,5 +1,8 @@
 #include <common.h>
 #include <command.h>
+
+#if (CONFIG_COMMANDS & CFG_CMD_KGDB)
+
 #include <kgdb.h>
 #include <asm/signal.h>
 #include <asm/processor.h>
@@ -319,3 +322,5 @@ kgdb_breakpoint(int argc, char *argv[])
 	     breakinst: .long 0x7d821008\n\
 	    ");
 }
+
+#endif /* CFG_CMD_KGDB */

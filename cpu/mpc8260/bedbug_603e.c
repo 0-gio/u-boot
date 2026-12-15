@@ -10,8 +10,7 @@
 #include <bedbug/regs.h>
 #include <bedbug/ppc.h>
 
-#if defined(CONFIG_CMD_BEDBUG) \
-	&& (defined(CONFIG_MPC824X) || defined(CONFIG_MPC8260))
+#if (CONFIG_COMMANDS & CFG_CMD_BEDBUG) && (defined(CONFIG_MPC824X) || defined(CONFIG_MPC8260))
 
 #define MAX_BREAK_POINTS 1
 
@@ -72,7 +71,7 @@ void bedbug603e_do_break (cmd_tbl_t *cmdtp, int flag, int argc,
 
   if (argc < 2)
   {
-    cmd_usage(cmdtp);
+    printf ("Usage:\n%s\n", cmdtp->usage);
     return;
   }
 
@@ -119,7 +118,7 @@ void bedbug603e_do_break (cmd_tbl_t *cmdtp, int flag, int argc,
 	(( argv[ 1 ][ 0 ] >= 'a' ) && ( argv[ 1 ][ 0 ] <= 'f' )) ||
 	(( argv[ 1 ][ 0 ] >= 'A' ) && ( argv[ 1 ][ 0 ] <= 'F' ))))
   {
-    cmd_usage(cmdtp);
+    printf ("Usage:\n%s\n", cmdtp->usage);
     return;
   }
 

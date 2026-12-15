@@ -22,32 +22,29 @@
  */
 
 #include <common.h>
-#include <asm/cache.h>
-#include <watchdog.h>
 
-void flush_cache(ulong start_addr, ulong size)
+
+void flush_cache (ulong start_addr, ulong size)
 {
 #ifndef CONFIG_5xx
-	ulong addr, start, end;
+	ulong addr, end_addr = start_addr + size;
 
-	start = start_addr & ~(CONFIG_SYS_CACHELINE_SIZE - 1);
-	end = start_addr + size - 1;
+	if (CFG_CACHELINE_SIZE) {
+		addr = start_addr & (CFG_CACHELINE_SIZE - 1);
+		for (addr = start_addr;
+		     addr < end_addr;
+		     addr += CFG_CACHELINE_SIZE) {
+			asm ("dcbst 0,%0": :"r" (addr));
+		}
+		asm ("sync");	/* Wait for all dcbst to complete on bus */
 
-	for (addr = start; (addr <= end) && (addr >= start);
-			addr += CONFIG_SYS_CACHELINE_SIZE) {
-		asm volatile("dcbst 0,%0" : : "r" (addr) : "memory");
-		WATCHDOG_RESET();
+		for (addr = start_addr;
+		     addr < end_addr;
+		     addr += CFG_CACHELINE_SIZE) {
+			asm ("icbi 0,%0": :"r" (addr));
+		}
 	}
-	/* wait for all dcbst to complete on bus */
-	asm volatile("sync" : : : "memory");
-
-	for (addr = start; (addr <= end) && (addr >= start);
-			addr += CONFIG_SYS_CACHELINE_SIZE) {
-		asm volatile("icbi 0,%0" : : "r" (addr) : "memory");
-		WATCHDOG_RESET();
-	}
-	asm volatile("sync" : : : "memory");
-	/* flush prefetch queue */
-	asm volatile("isync" : : : "memory");
+	asm ("sync");		/* Always flush prefetch queue in any case */
+	asm ("isync");
 #endif
 }
