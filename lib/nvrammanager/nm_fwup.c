@@ -85,6 +85,21 @@ STATUS g_nmUpgradeResult;
 
 char *ptnContentCache[NM_PTN_NUM_MAX];
 
+/* add by yangxv for EMMC, 2016.11 */
+#define EMMC_PREFIX "emmc-"
+
+int nm_isEMMCPartition(NM_PTN_ENTRY *entry);
+/* end add */
+
+
+/* add by yangxv for zigbee, 2017.4 */
+#define ZB_PREFIX "zigbee-"
+
+int nm_isZBPartition(NM_PTN_ENTRY *entry);
+/* end add */
+
+
+
 /**************************************************************************************************/
 /*                                      LOCAL_FUNCTIONS                                           */
 /**************************************************************************************************/
@@ -138,7 +153,7 @@ STATUS nm_getDataFromFwupFile(NM_PTN_STRUCT *ptnStruct, char *fwupPtnIndex, char
     {
         if ((paraId = nm_lib_strToKey(nm_fwupPtnIndexFileParaStrMap, argv[index])) < 0)
         {
-            NM_ERROR("invalid partition-index-file para id.\r\n");
+            NM_ERROR("RRR invalid partition-index-file para id.\r\n");
             goto error;
         }
 
@@ -223,7 +238,7 @@ STATUS nm_getDataFromFwupFile(NM_PTN_STRUCT *ptnStruct, char *fwupPtnIndex, char
         goto error; 
     }
 
-    nm_getDataForPtnEntryFromFwupFile(curPtnEntry, fwupFileBase);
+    nm_getDataForPtnEntryFromFwupFile(currPtnEntry, fwupFileBase);
 #endif
     
     return OK;
@@ -336,6 +351,14 @@ STATUS nm_updateDataToNvram(NM_PTN_STRUCT *ptnStruct)
         switch (currPtnEntry->upgradeInfo.dataType)
         {
         case NM_FWUP_UPGRADE_DATA_TYPE_BLANK:
+			/* add by yangxv for EMMC, 2016.11 */
+			if (nm_isEMMCPartition(currPtnEntry) || nm_isZBPartition(currPtnEntry))
+			{
+				NM_INFO("Skip BLANK %s partition, len is %x\n", currPtnEntry->name, currPtnEntry->size);
+				continue;
+			}
+			/* end add */
+
             /* if a partition is "blank", means it's a new partition
              * without content, we set content of this partition to all zero */
             if (ptnContentCache[index] != NULL)
@@ -407,6 +430,14 @@ STATUS nm_updateDataToNvram(NM_PTN_STRUCT *ptnStruct)
                 NM_DEBUG("PTN %02d: usedFlag = FALSE", index+1);
                 continue;
             }
+
+			/* add by yangxv for EMMC, 2016.11 */
+			if (nm_isEMMCPartition(currPtnEntry) || nm_isZBPartition(currPtnEntry))
+			{
+				NM_INFO("Skip update %s partition\n", currPtnEntry->name);
+				continue;
+			}
+			/* end add */
 
             NM_DEBUG("PTN %02d: name = %-16s, base = 0x%08x, size = 0x%08x Bytes, upDataType = %d, upDataStart = %08x, upDataLen = %08x",
                 index+1, 
@@ -899,6 +930,14 @@ STATUS nm_upgradeFwupFile(char *pAppBuf, int nFileBytes)
         goto cleanup;
     }
 
+	/* add by yangxv for EMMC, 2016.11 */
+	if (nm_updateDataToEMMC(g_nmFwupPtnStruct) != OK)
+	{
+		NM_ERROR("updateDataToEMMC failed.");
+		goto cleanup;
+	}
+	/* end add */
+
     /* update run-time partition-table, active new partition-table without restart */
     if (nm_updateRuntimePtnTable(g_nmFwupPtnStruct, g_nmPtnStruct) != OK)
     {
@@ -931,6 +970,44 @@ cleanup:
 #define IMAGE_SIZE_MAX  (IMAGE_SIZE_BASE + 0x800 + NM_FLASH_SIZE)
 #define IMAGE_SIZE_MIN  (IMAGE_SIZE_BASE + 0x800)
 
+#if 1
+
+#define IMAGE_SIZE_FWTYPE	(IMAGE_SIZE_LEN + IMAGE_SIZE_MD5)
+#define IMAGE_SIZE_RSA_SIG	(IMAGE_SIZE_FWTYPE + 0x11C)
+#define IMAGE_LEN_RSA_SIG	0x80
+
+
+static unsigned char l_rsaPubKey[] = "BgIAAACkAABSU0ExAAQAAAEAAQD9lxDCQ5DFNSYJBriTmTmZlEMYVgGcZTO+AIwm" \
+				"dVjhaeJI6wWtN7DqCaHQlOqJ2xvKNrLB+wA1NxUh7VDViymotq/+9QDf7qEtJHmesji" \
+				"rvPN6Hfrf+FO4/hmjbVXgytHORxGta5KW4QHVIwyMSVPOvMC4A5lFIh+D1kJW5GXWtA==";
+static int handle_fw_cloud(unsigned char *buf, int buf_len);
+
+
+static int handle_fw_cloud(unsigned char *buf, int buf_len)
+{	
+	unsigned char md5_dig[IMAGE_SIZE_MD5] = {0};
+	unsigned char sig_buf[IMAGE_LEN_RSA_SIG] = {0};
+	unsigned char tmp_rsa_sig[IMAGE_LEN_RSA_SIG] = {0};
+	int ret = 0;
+
+	/*backup data*/
+	memcpy(tmp_rsa_sig,buf + IMAGE_SIZE_RSA_SIG, IMAGE_LEN_RSA_SIG);
+	memcpy(sig_buf, buf + IMAGE_SIZE_RSA_SIG, IMAGE_LEN_RSA_SIG);
+
+	/* fill with 0x0 */
+	memset(buf + IMAGE_SIZE_RSA_SIG, 0x0, IMAGE_LEN_RSA_SIG);
+
+	md5(buf + IMAGE_SIZE_FWTYPE, buf_len - IMAGE_SIZE_FWTYPE, md5_dig);
+
+	ret = rsaVerifySignByBase64EncodePublicKeyBlob(l_rsaPubKey, strlen(l_rsaPubKey),
+                md5_dig, IMAGE_SIZE_MD5, sig_buf, IMAGE_LEN_RSA_SIG);
+
+	memcpy(buf + IMAGE_SIZE_RSA_SIG, tmp_rsa_sig, IMAGE_LEN_RSA_SIG);
+	
+	return ret;
+}
+#endif
+
 int nm_upgradeFirmware(char *buf, int size)
 {
     int filesize = 0;
@@ -955,6 +1032,13 @@ int nm_upgradeFirmware(char *buf, int size)
         NM_ERROR("Bad file size: buffer: %d, file: %d", size, filesize);
         return -1;
     }
+#if 1
+	if (!handle_fw_cloud((unsigned char*)buf, size))
+	{
+		NM_ERROR("Verify sig error!\n");
+		return -1;
+	}
+#endif
 
     buf += IMAGE_SIZE_BASE;
     size -= IMAGE_SIZE_BASE;
@@ -976,6 +1060,116 @@ int nm_upgradeFirmware(char *buf, int size)
 
     return 0;
 }
+
+
+/* add by yangxv for EMMC, 2016.11 */
+
+int nm_isEMMCPartition(NM_PTN_ENTRY *entry)
+{
+    if (entry->usedFlag != TRUE)
+    {
+        return 0;
+    }
+
+	if (0 == memcmp(entry->name, EMMC_PREFIX, strlen(EMMC_PREFIX)))
+	{
+		return 1;
+	}
+
+    return 0;
+}
+
+unsigned int nm_calcGPTBPartitionAddr(int len)
+{
+	unsigned int emmcSize = 0;
+	
+	if (-1 == (emmcSize = nvram_emmc_getsize()))
+	{
+		return 0;
+	}
+	emmcSize -= len;
+
+	return emmcSize;
+}
+
+STATUS nm_updateDataToEMMC(NM_PTN_STRUCT *ptnStruct)
+{   
+    int index = 0;
+    NM_PTN_ENTRY *currPtnEntry = NULL;
+	STATUS ret = ERROR;
+
+	printf("Start update EMMC.\n");
+
+    for (index=0; index<NM_PTN_NUM_MAX; index++)
+    {
+        currPtnEntry = (NM_PTN_ENTRY *)&(ptnStruct->entries[index]);
+
+        switch (currPtnEntry->upgradeInfo.dataType)
+        {
+		case NM_FWUP_UPGRADE_DATA_TYPE_NO_CHANGE:
+			break;
+        case NM_FWUP_UPGRADE_DATA_TYPE_BLANK:
+			break;
+        case NM_FWUP_UPGRADE_DATA_FROM_FWUP_FILE:   
+        case NM_FWUP_UPGRADE_DATA_FROM_NVRAM:
+            if (currPtnEntry->usedFlag != TRUE)
+            {
+                NM_DEBUG("PTN %02d: usedFlag = FALSE", index+1);
+                continue;
+            }
+
+			if (!nm_isEMMCPartition(currPtnEntry))
+			{
+				continue;
+			}
+
+			currPtnEntry->upgradeInfo.dataLen -= 1;
+
+			if (strncmp(currPtnEntry->name, NM_PTN_NAME_EMMC_GPTB, NM_PTN_NAME_LEN) == 0)
+			{
+				currPtnEntry->base = nm_calcGPTBPartitionAddr(currPtnEntry->upgradeInfo.dataLen);
+			}
+
+            if (nvram_emmc_write(currPtnEntry->base, currPtnEntry->upgradeInfo.dataStart, 
+					currPtnEntry->upgradeInfo.dataLen) == -1)
+            {
+                goto error;
+            }
+
+            break;
+
+        default:
+            NM_ERROR("invalid upgradeInfo dataType found.");
+            goto error;
+            break;  
+        }       
+    }
+
+	printf("\r\nDone.\r\n");
+    ret = OK;
+error:
+    return ret;
+}
+
+/* end add */
+
+/* add by yangxv for zigbee, 2017.4 */
+int nm_isZBPartition(NM_PTN_ENTRY *entry)
+{
+    if (entry->usedFlag != TRUE)
+    {
+        return 0;
+    }
+
+	if (0 == memcmp(entry->name, ZB_PREFIX, strlen(ZB_PREFIX)))
+	{
+		return 1;
+	}
+
+    return 0;
+}
+/* end add */
+
 
 /**************************************************************************************************/
 /*                                      GLOBAL_FUNCTIONS                                          */

@@ -459,3 +459,29 @@ U_BOOT_CMD(
 );
 
 #endif  /* CONFIG_CMD_LINK_LOCAL */
+
+/* add by yangxv for httpd, 2016.11 */
+#if defined(CONFIG_UIP_HTTPD)
+
+extern int g_web_start;
+extern int NetLoopHttpd(void);
+
+int do_httpd(cmd_tbl_t *cmdtp, int flag, int argc, char * const argv[])
+{
+	printf("Start web server.\n");
+
+	g_web_start = 1;
+	NetLoopHttpd();
+
+	printf("Exit web server.\n");
+
+	return 0;
+}
+
+U_BOOT_CMD(
+	httpd,	1,	1,	do_httpd,
+	"Start httpd server",
+);
+#endif /* CONFIG_UIP_HTTPD */
+/* end add */
+

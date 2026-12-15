@@ -149,40 +149,25 @@ int do_debugFy (cmd_tbl_t *cmdtp, int flag, int argc, char * const argv[])
 		run_command("i2c mw 32 0x0 0xc0", 0);
 		run_command("i2c mw 32 0x1 0x3f", 0);
 		run_command("i2c mw 32 0x8 0x79", 0);
-
-		run_command("i2c mw 30 0x9 0x06", 0);
-        run_command("i2c mw 30 0x4 0x55", 0);
 			
 		if (buff[0] == 0xff || buff[1] == 0xff)
 		{
 			/* test mode, turn on LED in sequence */
 			//turn on RED
 			run_command("i2c mw 32 0x2 0xff", 0);
-            run_command("i2c mw 30 0x8 12", 0);
-            run_command("i2c mw 30 0x7 0", 0);
-            run_command("i2c mw 30 0x6 0", 0);
 			udelay(1000 * 1000);
 			//turn on GREEN
 			run_command("i2c mw 32 0x2 0x0", 0);
 			run_command("i2c mw 32 0x3 0xff", 0);
-            run_command("i2c mw 30 0x8 1", 0);
-            run_command("i2c mw 30 0x7 15", 0);
-            run_command("i2c mw 30 0x6 2", 0);
 			udelay(1000 * 1000);
 			//turn on BLUE
 			run_command("i2c mw 32 0x3 0x0", 0);
 			run_command("i2c mw 32 0x4 0xff", 0);
-            run_command("i2c mw 30 0x8 0", 0);
-            run_command("i2c mw 30 0x7 6", 0);
-            run_command("i2c mw 30 0x6 35", 0);
 			udelay(1000 * 1000);
 			//turn on WHITE
 			run_command("i2c mw 32 0x2 0xff", 0);
 			run_command("i2c mw 32 0x3 0xff", 0);
 			run_command("i2c mw 32 0x4 0xff", 0);
-            run_command("i2c mw 30 0x8 35", 0);
-            run_command("i2c mw 30 0x7 35", 0);
-            run_command("i2c mw 30 0x6 35", 0);
 		}
 		else
 		{
@@ -190,9 +175,6 @@ int do_debugFy (cmd_tbl_t *cmdtp, int flag, int argc, char * const argv[])
 			run_command("i2c mw 32 0x2 0x3", 0);
 			run_command("i2c mw 32 0x3 0x9b", 0);
 			run_command("i2c mw 32 0x4 0xe5", 0);
-            run_command("i2c mw 30 0x8 0", 0);
-            run_command("i2c mw 30 0x7 6", 0);
-            run_command("i2c mw 30 0x6 35", 0);
 		}
 		
 		run_command("i2c mw 32 0x0 0xea", 0);
@@ -250,15 +232,6 @@ int do_debugFy (cmd_tbl_t *cmdtp, int flag, int argc, char * const argv[])
 		/* run command  */
 		run_command("i2c mw 32 0x1 0x2a", 0);
 		run_command("i2c mw 32 0x0 0xea", 0);
-
-
-        run_command("i2c mw 30 0x8 1", 0);
-        run_command("i2c mw 30 0x7 11", 0);
-        run_command("i2c mw 30 0x6 2", 0);
-        run_command("i2c mw 30 0x1 15", 0);
-        run_command("i2c mw 30 0x2 138", 0);
-        run_command("i2c mw 30 0x5 0x66", 0);
-        run_command("i2c mw 30 0x4 0x6a", 0);
 	}
 	else
 	{

@@ -6,7 +6,7 @@ include $(TOPDIR)/config.mk
 
 LIB	= $(obj)libnvrammanager.o
 
-COBJS-$(CONFIG_NVRAMMANAGER) += missing.o nm_api.o nm_fwup.o nm_lib.o sysProductInfo.o #fwrecovery_api.o fwrecovery_gpio.o
+COBJS-$(CONFIG_NVRAMMANAGER) += missing.o nm_api.o nm_fwup.o nm_lib.o sysProductInfo.o bigNumber.o shaAndSha512.o rsaVerify.o #fwrecovery_api.o fwrecovery_gpio.o
 COBJS-$(CONFIG_NVRAMMANAGER_SPI) += nm_spi.o
 
 COBJS := $(COBJS-y)

@@ -120,9 +120,17 @@ static int set_fs_bootargs(int *fs_on_nand, int idx)
 				bootargs = "rootfsname=rootfs";
 			}
 #endif
+/* change by yangxv, 2016.09*/
+#if 0
 			snprintf(nor_rootfs, sizeof(nor_rootfs),
 				 "root=mtd:%d:rootfs rootfstype=squashfs", idx);
 			bootargs = nor_rootfs;
+#else
+			snprintf(nor_rootfs, sizeof(nor_rootfs),
+				 "rootfsname=%d:rootfs_EMMC rootfstype=squashfs gpt", idx);
+			bootargs = nor_rootfs;
+#endif
+/* end change */
 			*fs_on_nand = 0;
 			if (getenv("fsbootargs") == NULL)
 				setenv("fsbootargs", bootargs);
@@ -220,6 +228,10 @@ static int do_boot_signedimg(cmd_tbl_t *cmdtp, int flag, int argc, char *const a
 			0, (void *)&val, sizeof(val));
 	/* check if we are in download mode */
 	if (val == DLOAD_MAGIC_COOKIE) {
+#ifdef CONFIG_IPQ_ETH_INIT_DEFER
+		puts("\nNet:   ");
+		eth_initialize(gd->bd);
+#endif
 		/* clear the magic and run the dump command */
 		val = 0x0;
 		ret = scm_call(SCM_SVC_BOOT, SCM_SVC_WR,
@@ -305,6 +317,9 @@ static int do_boot_signedimg(cmd_tbl_t *cmdtp, int flag, int argc, char *const a
 #ifdef CONFIG_QCA_MMC
 	} else if (sfi->flash_type == SMEM_BOOT_MMC_FLASH || (gboard_param->nor_emmc_available == 1)) {
 		blk_dev = mmc_get_dev(host->dev_num);
+
+		/* change by yangxv, 2016.09*/
+#if 0
 		if (smem_bootconfig_info() == 0) {
 			active_part = get_rootfs_active_partition();
 			if (active_part) {
@@ -315,7 +330,15 @@ static int do_boot_signedimg(cmd_tbl_t *cmdtp, int flag, int argc, char *const a
 		} else {
 			ret = find_part_efi(blk_dev, "0:HLOS", &disk_info);
 		}
+#else
+		{
+			char name[32] = {0};
+			snprintf(name, sizeof(name), "%d:HLOS_EMMC", idx);
+			printf("find %s kernel in signedimg.\n", name);
 
+			ret = find_part_efi(blk_dev, name, &disk_info);
+		}
+#endif
 		if (ret > 0) {
 			snprintf(runcmd, sizeof(runcmd), "mmc read 0x%x 0x%X 0x%X",
 					CONFIG_SYS_LOAD_ADDR,
@@ -400,6 +423,10 @@ static int do_boot_unsignedimg(cmd_tbl_t *cmdtp, int flag, int argc, char *const
 			0, (void *)&val, sizeof(val));
 	/* check if we are in download mode */
 	if (val == DLOAD_MAGIC_COOKIE) {
+#ifdef CONFIG_IPQ_ETH_INIT_DEFER
+		puts("\nNet:   ");
+		eth_initialize(gd->bd);
+#endif
 		/* clear the magic and run the dump command */
 		val = 0x0;
 		ret = scm_call(SCM_SVC_BOOT, SCM_SVC_WR,
@@ -492,6 +519,8 @@ static int do_boot_unsignedimg(cmd_tbl_t *cmdtp, int flag, int argc, char *const
 			printf("Using MMC device\n");
 		}
 		blk_dev = mmc_get_dev(host->dev_num);
+/* change by yangxv, 2016.09*/
+#if 0
 		if (smem_bootconfig_info() == 0) {
 			active_part = get_rootfs_active_partition();
 			if (active_part) {
@@ -502,14 +531,20 @@ static int do_boot_unsignedimg(cmd_tbl_t *cmdtp, int flag, int argc, char *const
 		} else {
 			ret = find_part_efi(blk_dev, "0:HLOS", &disk_info);
 		}
+#else
+		{
+			char name[32] = {0};
+			snprintf(name, sizeof(name), "%d:HLOS_EMMC", idx);
+			printf("find %s kernel.\n", name);
 
+			ret = find_part_efi(blk_dev, name, &disk_info);
+		}
+#endif
+/* end change */
 		if (ret > 0) {
 			snprintf(runcmd, sizeof(runcmd), "mmc read 0x%x 0x%x 0x%x",
 					CONFIG_SYS_LOAD_ADDR,
 					(uint)disk_info.start, (uint)disk_info.size);
-
-			if (run_command(runcmd, 0) != CMD_RET_SUCCESS)
-				return CMD_RET_FAILURE;
 		}
 
 #endif   	/* CONFIG_QCA_MMC   */
@@ -587,8 +622,6 @@ static void
 set_fw_led(int state)
 {
 	uchar bytes[] = {0 /* unused */, 0x3f, 0, 0, 0};
-    uchar color[] = {0, 0, 0};
-    uchar control = 0b01010101;
 	int i;
 	switch (state)
 	{
@@ -598,14 +631,10 @@ set_fw_led(int state)
 
 	case FW_LED_SUCCESS:
 		bytes[3] = 0xff;
-        color[0] = 1;
-        color[1] = 15;
-        color[2] = 2;
 		break;
 
 	case FW_LED_FAILURE:
 		bytes[2] = 0xff;
-        color[0] = 12;
 		break;
 
 	default:
@@ -617,12 +646,50 @@ set_fw_led(int state)
 	{
 		i2c_write(0x32, i, 1, &bytes[i], 1);
 	}
+}
 
-	for (i = 0; i < sizeof(color)/sizeof(color[0]); i++)
-    {
-		i2c_write(0x30, 8-i, 1, &color[i], 1);
-    }
-    i2c_write(0x30, 4, 1, &control, 1);
+static int up_file(void)
+{
+	int count = 8;
+	set_fw_led(FW_LED_START);
+
+	if (run_command("debugFy 1\n", 0)
+		!= CMD_RET_SUCCESS)
+	{
+		set_fw_led(FW_LED_FAILURE);
+		return CMD_RET_FAILURE;
+	}
+
+	mdelay(2000);
+
+#if defined(CONFIG_UIP_HTTPD)
+	printf("%s() %d: mdelay 5000\n", __func__, __LINE__);
+	mdelay(5000);
+	run_command("httpd", 0);
+
+	set_fw_led(FW_LED_FAILURE);
+	return CMD_RET_FAILURE;
+#else
+	while (run_command("fwrecovery 0x84000000 " CONFIG_FWRECOVERY_FILE "\n", 0)
+		!= CMD_RET_SUCCESS)
+	{
+		if (count > 0)
+		{
+			mdelay(1000);
+		}
+		else
+		{
+			set_fw_led(FW_LED_FAILURE);
+			return CMD_RET_FAILURE;
+		}
+
+		count--;
+	}
+
+	set_fw_led(FW_LED_SUCCESS);
+	run_command("reset", 0);
+	return CMD_RET_FAILURE;
+#endif	
 }
 
 static int do_bootipq(cmd_tbl_t *cmdtp, int flag, int argc, char *const argv[])
@@ -634,37 +701,7 @@ static int do_bootipq(cmd_tbl_t *cmdtp, int flag, int argc, char *const argv[])
 
 	if (check_fw_gpio())
 	{
-		int count = 8;
-		set_fw_led(FW_LED_START);
-
-		if (run_command("debugFy 1\n", 0)
-			!= CMD_RET_SUCCESS)
-		{
-			set_fw_led(FW_LED_FAILURE);
-			return CMD_RET_FAILURE;
-		}
-
-		mdelay(2000);
-
-		while (run_command("fwrecovery 0x84000000 " CONFIG_FWRECOVERY_FILE "\n", 0)
-			!= CMD_RET_SUCCESS)
-		{
-			if (count > 0)
-			{
-				mdelay(1000);
-			}
-			else
-			{
-				set_fw_led(FW_LED_FAILURE);
-				return CMD_RET_FAILURE;
-			}
-
-			count--;
-		}
-
-		set_fw_led(FW_LED_SUCCESS);
-		run_command("reset", 0);
-		return CMD_RET_FAILURE;
+		return up_file();
 	}
 
 	/*
@@ -702,8 +739,10 @@ static int do_bootipq(cmd_tbl_t *cmdtp, int flag, int argc, char *const argv[])
             ret = do_boot(cmdtp, flag, argc, argv, 0);
         }
 
+		ret = up_file();
+
         return ret;
-    }
+	}
 
 	return CMD_RET_FAILURE;
 }

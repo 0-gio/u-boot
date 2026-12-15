@@ -106,8 +106,8 @@ void extra_gpio_init(void)
     unsigned int val = 0;
     unsigned int addr = 0x1948000;
     val = readl(addr);
-    val |= 1<<0;
-    val |= 1<<1;
+    //val |= 1<<0;
+    //val |= 1<<1;
     val |= 1<<8;
     val |= 1<<9;
     writel(val, addr);
@@ -442,9 +442,9 @@ void board_nand_init(void)
 #else
 	if ((gboard_param->machid == MACH_TYPE_IPQ40XX_AP_DK04_1_C1) ||
 		(gboard_param->machid == MACH_TYPE_IPQ40XX_DB_DK02_1_C1) ||
-		(gboard_param->machid == MACH_TYPE_IPQ40XX_AP_DK04_1_C3) ||
 		(gboard_param->machid == MACH_TYPE_IPQ40XX_AP_DK06_1_C1) ||
 		(gboard_param->machid == MACH_TYPE_IPQ40XX_AP_DK07_1_C1) ||
+		(gboard_param->machid == MACH_TYPE_IPQ40XX_AP_DK07_1_C2) ||
 		(gboard_param->machid == MACH_TYPE_IPQ40XX_AP_DK04_1_C4) ||
 		(gboard_param->machid == MACH_TYPE_IPQ40XX_AP_DK04_1_C5)) {
 
@@ -480,9 +480,12 @@ void board_nand_init(void)
 		(gboard_param->machid == MACH_TYPE_IPQ40XX_AP_DK04_1_C5)) {
 		spi_nand_init();
 	}
+
+	if (gboard_param->machid != MACH_TYPE_IPQ40XX_AP_DK07_1_C2) {
 #ifdef CONFIG_IPQ40XX_SPI
-	ipq_spi_init(CONFIG_IPQ_SPI_NOR_INFO_IDX);
+		ipq_spi_init(CONFIG_IPQ_SPI_NOR_INFO_IDX);
 #endif
+	}
 }
 
 /*
@@ -606,12 +609,12 @@ int board_eth_init(bd_t *bis)
 	case MACH_TYPE_IPQ40XX_AP_DK01_1_S1:
 	case MACH_TYPE_IPQ40XX_AP_DK01_1_C2:
 	case MACH_TYPE_IPQ40XX_AP_DK05_1_C1:
-		mdelay(100);
+		mdelay(1);
 		writel(GPIO_OUT, GPIO_IN_OUT_ADDR(62));
 		ipq40xx_register_switch(ipq40xx_qca8075_phy_init);
 		break;
 	case MACH_TYPE_IPQ40XX_AP_DK01_1_C1:
-		mdelay(100);
+		mdelay(1);
 		writel(GPIO_OUT, GPIO_IN_OUT_ADDR(59));
 		ipq40xx_register_switch(ipq40xx_qca8075_phy_init);
 		break;
@@ -619,23 +622,24 @@ int board_eth_init(bd_t *bis)
 	case MACH_TYPE_IPQ40XX_AP_DK04_1_C1:
 	case MACH_TYPE_IPQ40XX_AP_DK04_1_C3:
 	case MACH_TYPE_IPQ40XX_AP_DK04_1_C5:
-		mdelay(100);
+		mdelay(1);
 		writel(GPIO_OUT, GPIO_IN_OUT_ADDR(47));
 		writel(GPIO_OUT, GPIO_IN_OUT_ADDR(41));
 		ipq40xx_register_switch(ipq40xx_qca8075_phy_init);
 		break;
 	 case MACH_TYPE_IPQ40XX_AP_DK04_1_C2:
-		mdelay(100);
+		mdelay(1);
 		writel(GPIO_OUT, GPIO_IN_OUT_ADDR(67));
 		ipq40xx_register_switch(ipq40xx_qca8075_phy_init);
 		break;
 	 case MACH_TYPE_IPQ40XX_AP_DK06_1_C1:
-		mdelay(100);
+		mdelay(1);
 		writel(GPIO_OUT, GPIO_IN_OUT_ADDR(19));
 		ipq40xx_register_switch(ipq40xx_qca8075_phy_init);
 		break;
 	case MACH_TYPE_IPQ40XX_AP_DK07_1_C1:
-		mdelay(100);
+	case MACH_TYPE_IPQ40XX_AP_DK07_1_C2:
+		mdelay(1);
 		writel(GPIO_OUT, GPIO_IN_OUT_ADDR(41));
 		ipq40xx_register_switch(ipq40xx_qca8075_phy_init);
 		break;
@@ -1430,6 +1434,9 @@ void board_pci_init()
 	int i;
 	pcie_params_t *cfg;
 
+	if (gboard_param->machid == MACH_TYPE_IPQ40XX_AP_DK07_1_C2)
+		return;
+
 	for (i = 0; i < PCI_MAX_DEVICES; i++) {
 		cfg = &gboard_param->pcie_cfg[i];
 		pcie_config_gpio(cfg, ENABLE);
@@ -1460,141 +1467,9 @@ void board_pci_deinit(void)
 	pcie_clock_disable(GCC_PCIE_AHB_CBCR);
 }
 
-static inline void lp5521_led_write(uint addr, uchar byte)
+static inline void ipq_led_write(uint addr, uchar byte)
 {
 	i2c_write(0x32, addr, 1, &byte, 1);
-}
-
-
-static inline void sgm31324_led_write(uint addr, uchar byte)
-{
-	i2c_write(0x30, addr, 1, &byte, 1);
-}
-
-static inline void set_led_factory(void)
-{
-	/* test mode, turn on LED in sequence */
-
-	/**
-	 * Red
-	 */
-	 /* GPIO LED */
-	gpio_set_value(LED_R_GPIO, 1);
-
-	/* LP5521 */
-	lp5521_led_write(0x2, 0xff);
-
-    /* SGM31324 */
-    sgm31324_led_write(SGM_LED_RED, 12);
-    sgm31324_led_write(SGM_LED_GREEN, 0);
-    sgm31324_led_write(SGM_LED_BLUE, 0);
-    sgm31324_led_write(SGM_LED_MODE, 0x50);
-
-
-	udelay(1000 * 1000);
-
-	/**
-	 * Green
-	 */
-	/* GPIO LED */
-	gpio_set_value(LED_R_GPIO, 0);
-	gpio_set_value(LED_G_GPIO, 1);
-
-	/* LP5521 */
-	lp5521_led_write(0x2, 0x0);
-	lp5521_led_write(0x3, 0xff);
-
-    /* SGM31324 */
-    sgm31324_led_write(SGM_LED_RED, 1);
-    sgm31324_led_write(SGM_LED_GREEN, 15);
-    sgm31324_led_write(SGM_LED_BLUE, 2);
-    sgm31324_led_write(SGM_LED_MODE, 0b01010101);
-
-	udelay(1000 * 1000);
-
-	/**
-	 * Blue
-	 */
-	/* GPIO LED */
-	gpio_set_value(LED_G_GPIO, 0);
-	gpio_set_value(LED_B_GPIO, 1);
-
-	/* LP5521 */
-	lp5521_led_write(0x3, 0x0);
-	lp5521_led_write(0x4, 0xff);
-
-    /* SGM31324 */
-    sgm31324_led_write(SGM_LED_RED, 0);
-    sgm31324_led_write(SGM_LED_GREEN, 6);
-    sgm31324_led_write(SGM_LED_BLUE, 35);
-    sgm31324_led_write(SGM_LED_MODE, 0b01000101);
-
-	udelay(1000 * 1000);
-
-	/**
-	 * White
-	 */
-	/* GPIO LED */
-	gpio_set_value(LED_R_GPIO, 1);
-	gpio_set_value(LED_G_GPIO, 1);
-	gpio_set_value(LED_B_GPIO, 1);
-
-	/* LP5521 */
-	lp5521_led_write(0x2, 0xff);
-	lp5521_led_write(0x3, 0xff);
-	lp5521_led_write(0x4, 0xff);
-
-    /* SGM31324 */
-    sgm31324_led_write(SGM_LED_RED, 10);
-    sgm31324_led_write(SGM_LED_GREEN, 5);
-    sgm31324_led_write(SGM_LED_BLUE, 5);
-    sgm31324_led_write(SGM_LED_MODE, 0b01010101);
-
-    udelay(1000 * 1000);
-
-}
-
-static inline void set_led_normal(void)
-{
-	/**
-	 * Yellow
-	 */
-
-	/* GPIO LED */
-	gpio_set_value(LED_R_GPIO, 1);
-	gpio_set_value(LED_G_GPIO, 1);
-	gpio_set_value(LED_B_GPIO, 0);
-
-	/* LP5521 */
-	lp5521_led_write(0x2, 0xff);
-	lp5521_led_write(0x3, 0xbb);
-	lp5521_led_write(0x4, 0x0);
-
-    /* SGM31324 */
-    sgm31324_led_write(SGM_LED_RED, 30);
-    sgm31324_led_write(SGM_LED_GREEN, 7);
-    sgm31324_led_write(SGM_LED_BLUE, 0);
-    sgm31324_led_write(SGM_LED_MODE, 0b01010100);
-}
-
-static inline led_init_start(void)
-{
-	/* Lp5521 init */
-	lp5521_led_write(0xd, 0xff);
-	lp5521_led_write(0x0, 0xc0);
-	lp5521_led_write(0x1, 0x3f);
-	lp5521_led_write(0x8, 0x79);
-
-    /* SGM init */
-    sgm31324_led_write(SGM_LED_BLINK, 0x06);
-}
-
-static inline led_init_end(void)
-{
-	lp5521_led_write(0x0, 0xea);
-	lp5521_led_write(0x5, 0x2f);
-	lp5521_led_write(0x6, 0x2f);
-	lp5521_led_write(0x7, 0x2f);
 }
 
 void board_led_init(void)
@@ -1605,17 +1480,43 @@ void board_led_init(void)
 	spi_flash_read(flash, 0x180000, 0x2, buff);
 	printf("MAC is %02X %02X\n", buff[0], buff[1]);
 
-	led_init_start();
+	/* Lp5521 init */
+	ipq_led_write(0xd, 0xff);
+	ipq_led_write(0x0, 0xc0);
+	ipq_led_write(0x1, 0x3f);
+	ipq_led_write(0x8, 0x79);
 
 	if (buff[0] == 0xff || buff[1] == 0xff)
 	{
 		/* test mode, turn on LED in sequence */
-		set_led_factory();
+		//turn on RED
+		ipq_led_write(0x2, 0xff);
+		udelay(1000 * 1000);
+		//turn on GREEN
+		ipq_led_write(0x2, 0x0);
+		ipq_led_write(0x3, 0xff);
+		udelay(1000 * 1000);
+		//turn on BLUE
+		ipq_led_write(0x3, 0x0);
+		ipq_led_write(0x4, 0xff);
+		udelay(1000 * 1000);
+		//turn on WHITE
+		ipq_led_write(0x2, 0xff);
+		ipq_led_write(0x3, 0xff);
+		ipq_led_write(0x4, 0xff);
+	}
+	else
+	{
+		/* turn on LED with solid yellow */
+		ipq_led_write(0x2, 0xff);
+		ipq_led_write(0x3, 0xbb);
+		ipq_led_write(0x4, 0x0);
 	}
 
-    /* turn on LED with solid yellow */
-    set_led_normal();
-	led_init_end();
+	ipq_led_write(0x0, 0xea);
+	ipq_led_write(0x5, 0x2f);
+	ipq_led_write(0x6, 0x2f);
+	ipq_led_write(0x7, 0x2f);
 }
 
 #endif /* CONFIG_IPQ40XX_PCI */

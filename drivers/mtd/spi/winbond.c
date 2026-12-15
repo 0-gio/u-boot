@@ -128,7 +128,16 @@ static const struct winbond_spi_flash_params winbond_spi_flash_table[] = {
 
 static int winbond_erase(struct spi_flash *flash, u32 offset, size_t len)
 {
+	/* change by yangxv for erase speed up, 2016.11 */
+#if 0
 	return spi_flash_cmd_erase(flash, CMD_W25_BE, offset, len);
+#else
+	if ((offset % flash->block_size) == 0 && (len % flash->block_size) == 0)
+		return spi_flash_cmd_erase_block(flash, CMD_W25_BE, offset, len);
+	else
+		return spi_flash_cmd_erase(flash, CMD_W25_SE, offset, len);
+#endif
+	/* end change */
 }
 
 struct spi_flash *spi_flash_probe_winbond(struct spi_slave *spi, u8 *idcode)
@@ -174,6 +183,8 @@ struct spi_flash *spi_flash_probe_winbond(struct spi_slave *spi, u8 *idcode)
 
 	flash->read_opcode  = CMD_READ_ARRAY_FAST;
 	flash->write_opcode = CMD_PAGE_PROGRAM;
+
+	flash->block_size = flash->sector_size * params->sectors_per_block;
 
 	if (flash->size > 0x1000000) {
 		/* Switch to 4 byte addressing mode */

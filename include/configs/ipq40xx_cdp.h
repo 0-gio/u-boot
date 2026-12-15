@@ -53,6 +53,8 @@
 #define CONFIG_SKIP_LOWLEVEL_INIT
 #define CONFIG_SYS_HZ			1000
 
+/* change by yangxv for disable USB config, 2016.11 */
+#if 0
 #define CONFIG_IPQ40XX_USB
 #ifdef CONFIG_IPQ40XX_USB
 #define CONFIG_USB_XHCI
@@ -62,6 +64,7 @@
 #define CONFIG_SYS_USB_XHCI_MAX_ROOT_PORTS	2
 #define CONFIG_USB_MAX_CONTROLLER_COUNT		2
 #endif
+#endif /* 0 */
 
 #define CONFIG_QCOM_UART
 #define CONFIG_CONS_INDEX		1
@@ -183,6 +186,7 @@ typedef struct {
 #define CONFIG_SYS_NULLDEV
 #define CONFIG_CMD_XIMG
 #define CONFIG_CMD_NET
+//#define CONFIG_IPQ_ETH_INIT_DEFER
 
 /* L1 cache line size is 64 bytes, L2 cache line size is 128 bytes
  * Cache flush and invalidation based on L1 cache, so the cache line
@@ -323,7 +327,9 @@ typedef struct {
 #define CONFIG_FWRECOVERY_SERVERIP "192.168.0.66"
 
 #define CONFIG_FWRECOVERY_KEY 18
-#define CONFIG_FWRECOVERY_FILE "M5v1_tp_recovery.bin"
+#define CONFIG_FWRECOVERY_FILE "M6v1_tp_recovery.bin"
+
+#define CONFIG_UIP_HTTPD
 
 #define CONFIG_LED_INIT
 

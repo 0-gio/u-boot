@@ -236,6 +236,7 @@ LIBS += lib/lzma/liblzma.o
 LIBS += lib/lzo/liblzo.o
 LIBS += lib/zlib/libz.o
 LIBS += lib/nvrammanager/libnvrammanager.o
+LIBS += lib/uip/libuip.o
 ifeq ($(CONFIG_TIZEN),y)
 LIBS += lib/tizen/libtizen.o
 endif

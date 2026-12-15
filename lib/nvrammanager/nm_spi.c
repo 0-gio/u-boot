@@ -1,5 +1,6 @@
 #include <common.h>
 #include <spi_flash.h>
+#include <mmc.h>
 
 static int debug = 0;
 
@@ -95,3 +96,95 @@ nm_flashOpPortWrite(unsigned int offset, unsigned char *buf, unsigned int len)
     }
     return 0;
 }
+
+/* add by yangxv for EMMC, 2016.11 */
+#define EMMC_BASE 0x04000000	/* 64M */
+#define EMMC_BLOCK 512
+#define FILE_BASE 0x80000000
+
+u64 nvram_emmc_getsize(void)
+{
+	struct mmc *mmc = NULL;
+	int curr_device = -1;
+	u64 size = 0;
+
+	if (get_mmc_num() > 0)
+	{
+		curr_device = 0;
+	}
+	else 
+	{
+		printf("No MMC device available\n");
+		return -1;
+	}
+
+	mmc = find_mmc_device(curr_device);
+
+	if (!mmc) 
+	{
+		printf("no mmc device at slot %x\n", curr_device);
+		return -1;
+	}
+
+	
+	mmc_init(mmc);
+	printf("mmc size is %llu.\n", mmc->capacity);
+	
+	size = mmc->capacity + EMMC_BASE;
+
+	return size;
+}
+
+int nvram_emmc_write(unsigned int *address, const void *data, int len)
+{
+	unsigned int blk, cnt, n;
+
+	char cmd_buff[128] = {0};
+
+	if ((unsigned int)address < EMMC_BASE)
+	{
+		printf("Invalid address - %x\n", address);
+		return -1;
+	}
+	
+	blk = (unsigned int)address - EMMC_BASE;
+	blk = blk/EMMC_BLOCK;
+
+	cnt = len/EMMC_BLOCK;
+	if (len%EMMC_BLOCK != 0)
+	{
+		cnt++;
+	}
+
+	memmove(FILE_BASE, data, len);
+
+	sprintf(cmd_buff, "mmc erase 0x%x 0x%x.\n", blk, cnt);
+	if (debug)
+	{
+		printf("erase cmd is %s.\n", cmd_buff);
+	}
+
+	if (run_command(cmd_buff, 0) != CMD_RET_SUCCESS) 
+	{
+		printf("cmd %s error.\n", cmd_buff);
+		return -1;
+	}
+	mdelay(1000);
+
+	sprintf(cmd_buff, "mmc write 0x%x 0x%x 0x%x.\n", FILE_BASE, blk, cnt);
+	if (debug)
+	{
+		printf("write cmd is %s.\n", cmd_buff);
+	}
+	
+	if (run_command(cmd_buff, 0) != CMD_RET_SUCCESS) 
+	{
+		printf("cmd %s error.\n", cmd_buff);
+		return -1;
+	}
+	mdelay(1000);
+	
+	return 0;
+}
+
+/* end add */

@@ -570,7 +570,7 @@ STATUS nm_lib_parsePtnIndexFile(NM_PTN_STRUCT *ptnStruct, char *ptr)
     int argc;
     char *argv[NM_PTN_INDEX_ARG_NUM_MAX];
 	
-    char buf[NM_PTN_INDEX_SIZE+1] = {0};
+    char buf[NM_PTN_INDEX_SIZE+1+1] = {0};
     NM_PTN_ENTRY *currPtnEntry = NULL;
 
     /* reset partition-table param */
@@ -580,7 +580,7 @@ STATUS nm_lib_parsePtnIndexFile(NM_PTN_STRUCT *ptnStruct, char *ptr)
         ptnStruct->entries[index].usedFlag = FALSE;
     }
 
-    strncpy((char *)buf, (char *)ptr, NM_PTN_INDEX_SIZE+1);
+    strncpy((char *)buf, (char *)ptr, strlen(ptr));
 
     argc = nm_lib_makeArgs(buf, argv, NM_PTN_INDEX_ARG_NUM_MAX);
     
@@ -593,7 +593,7 @@ STATUS nm_lib_parsePtnIndexFile(NM_PTN_STRUCT *ptnStruct, char *ptr)
         //hexdump(nm_ptnIndexFileParaStrMap, 64, (int)nm_ptnIndexFileParaStrMap);
         if ((paraId = nm_lib_strToKey(nm_ptnIndexFileParaStrMap, argv[index])) < 0)
         {
-            NM_ERROR("invalid partition-index-file para id.");
+            NM_ERROR("XXX invalid partition-index-file para id.");
             goto error;
         }
 

@@ -66,8 +66,8 @@ extern "C"{
 
 #define NM_NVRAM_BASE 	0x000000  //0x9F000000
 
-#define NM_PTN_NUM_MAX 32
-#define NM_PTN_INDEX_SIZE 2000
+#define NM_PTN_NUM_MAX 64
+#define NM_PTN_INDEX_SIZE 4096
 #define NM_FWUP_PTN_INDEX_SIZE 2048 /* 0x800 */
 
 #define USE_LOCK      0
@@ -188,6 +188,10 @@ extern int nm_flashOpPortFree(void);
 extern int nm_flashOpPortErase(unsigned int off, unsigned int len);
 extern int nm_flashOpPortRead(unsigned int off, unsigned char *in, unsigned int len);
 extern int nm_flashOpPortWrite(unsigned int off, unsigned char *in, unsigned int len);
+
+
+extern int nvram_emmc_write(unsigned int *address, const void *data, int len);
+extern unsigned int nvram_emmc_getsize(void);
 
 /**************************************************************************************************/
 /*                                      VARIABLES                                                 */

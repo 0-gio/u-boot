@@ -625,7 +625,10 @@ int xhci_bulk_tx(struct usb_device *udev, unsigned long pipe,
 	start_cycle = ring->cycle_state;
 
 	running_total = 0;
-	maxpacketsize = usb_maxpacket(udev, pipe);
+	/* change by yangxv for disable USB config, 2016.11 */
+	//maxpacketsize = usb_maxpacket(udev, pipe);
+	maxpacketsize = 0x1;
+	/* end add */
 
 	total_packet_count = DIV_ROUND_UP(length, maxpacketsize);
 

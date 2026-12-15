@@ -121,7 +121,7 @@ static u8  __phy_reg_pages_sel(u32 dev_id, u32 phy_id,
  *  phy4 reg pages selection by active medium
  *  phy4 reg pages selection
  */
-  u32 __phy_reg_pages_sel_by_active_medium(u32 dev_id,
+u32 __phy_reg_pages_sel_by_active_medium(u32 dev_id,
 						u32 phy_id)
 {
 	qca8075_phy_medium_t phy_medium;
@@ -235,7 +235,7 @@ static u16 qca8075_phy_mmd_read(u32 dev_id, u32 phy_id,
 /*
  *  get phy4 medium is 100fx
  */
- u8 __medium_is_fiber_100fx(u32 dev_id, u32 phy_id)
+u8 __medium_is_fiber_100fx(u32 dev_id, u32 phy_id)
 {
 	u16 phy_data;
 	phy_data = qca8075_phy_reg_read(dev_id, phy_id,

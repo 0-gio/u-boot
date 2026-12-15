@@ -49,6 +49,21 @@ extern "C"{
 
 #define NM_PTN_NAME_LOG "log"
 
+/* add by yangxv for EMMC, 2016.11 */
+#define NM_PTN_NAME_EMMC_GPT	"emmc-gpt"
+
+#define NM_PTN_NAME_EMMC_OS		"emmc-os"
+
+#define NM_PTN_NAME_EMMC_FILES	"emmc-files"
+
+#define NM_PTN_NAME_EMMC_CONFIG "emmc-config"
+
+#define NM_PTN_NAME_EMMC_GPTB	"emmc-gptb"
+
+#define NM_PTN_NAME_EMMC_ZIGBEE "emmc-zigbee"
+
+
+/* end add */
 
 
 #define SPECTIAL_SUPPORT_LIST "TP_PharOS_Special_Ver"

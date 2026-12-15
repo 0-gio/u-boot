@@ -318,15 +318,15 @@ NRM=\e[0m
 
 ifeq ($(verbose),)
 define compile
-	/bin/echo -e "$(CYN)$(firstword $1)$(GRN) $(subst $(TOPDIR)/,,$(abspath $<))$(RED)"
+	echo -e "$(CYN)$(firstword $1)$(GRN) $(subst $(TOPDIR)/,,$(abspath $<))$(RED)"
 	$1
-	/bin/echo -ne "$(NRM)"
+	echo -ne "$(NRM)"
 endef
 else
 define compile
-	/bin/echo -e "$(CYN)$1$(RED)"
+	echo -e "$(CYN)$1$(RED)"
 	$1
-	/bin/echo -ne "$(NRM)"
+	echo -ne "$(NRM)"
 endef
 endif
 
