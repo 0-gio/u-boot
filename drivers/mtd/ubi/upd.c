@@ -137,7 +137,7 @@ int ubi_start_update(struct ubi_device *ubi, struct ubi_volume *vol,
 	int i, err;
 	uint64_t tmp;
 
-	dbg_msg("start update of volume %d, %llu bytes", vol->vol_id, bytes);
+	dbg_msg("start update of volume %d, %lu bytes", vol->vol_id, (unsigned long)bytes);
 	ubi_assert(!vol->updating && !vol->changing_leb);
 	vol->updating = 1;
 
@@ -287,8 +287,8 @@ int ubi_more_update_data(struct ubi_device *ubi, struct ubi_volume *vol,
 	uint64_t tmp;
 	int lnum, offs, err = 0, len, to_write = count;
 
-	dbg_msg("write %d of %lld bytes, %lld already passed",
-		count, vol->upd_bytes, vol->upd_received);
+	dbg_msg("write %d of %ld bytes, %ld already passed",
+		count, (long)vol->upd_bytes, (long)vol->upd_received);
 
 	if (ubi->ro_mode)
 		return -EROFS;
@@ -404,8 +404,8 @@ int ubi_more_leb_change_data(struct ubi_device *ubi, struct ubi_volume *vol,
 {
 	int err;
 
-	dbg_msg("write %d of %lld bytes, %lld already passed",
-		count, vol->upd_bytes, vol->upd_received);
+	dbg_msg("write %d of %ld bytes, %ld already passed",
+		count, (long)vol->upd_bytes, (long)vol->upd_received);
 
 	if (ubi->ro_mode)
 		return -EROFS;

@@ -1,5 +1,5 @@
 /*
- * (C) Copyright 2001-2010
+ * (C) Copyright 2001-2004
  * Wolfgang Denk, DENX Software Engineering, wd@denx.de.
  *
  * See file CREDITS for list of people who contributed to this
@@ -24,8 +24,42 @@
 #include <common.h>
 #include <command.h>
 #include <net.h>
-#include <miiphy.h>
-#include <phy.h>
+
+#ifdef ASUS_PRODUCT
+#include "replace.h"
+#endif
+
+#if (CONFIG_COMMANDS & CFG_CMD_NET)
+
+#ifdef CFG_GT_6426x
+extern int gt6426x_eth_initialize(bd_t *bis);
+#endif
+
+extern int au1x00_enet_initialize(bd_t*);
+extern int dc21x4x_initialize(bd_t*);
+extern int e1000_initialize(bd_t*);
+extern int eepro100_initialize(bd_t*);
+extern int eth_3com_initialize(bd_t*);
+extern int fec_initialize(bd_t*);
+extern int inca_switch_initialize(bd_t*);
+extern int mpc5xxx_fec_initialize(bd_t*);
+extern int mpc8220_fec_initialize(bd_t*);
+extern int mv6436x_eth_initialize(bd_t *);
+extern int mv6446x_eth_initialize(bd_t *);
+extern int natsemi_initialize(bd_t*);
+extern int ns8382x_initialize(bd_t*);
+extern int pcnet_initialize(bd_t*);
+extern int plb2800_eth_initialize(bd_t*);
+extern int ppc_4xx_eth_initialize(bd_t *);
+extern int ppc_440x_eth_initialize(bd_t *);
+extern int rtl8139_initialize(bd_t*);
+extern int rtl8169_initialize(bd_t*);
+extern int scc_initialize(bd_t*);
+extern int skge_initialize(bd_t*);
+extern int tsec_initialize(bd_t*, int);
+extern int rt2880_eth_initialize(bd_t *bis);
+
+static struct eth_device *eth_devices, *eth_current;
 
 void eth_parse_enetaddr(const char *addr, uchar *enetaddr)
 {
@@ -39,391 +73,335 @@ void eth_parse_enetaddr(const char *addr, uchar *enetaddr)
 	}
 }
 
-int eth_getenv_enetaddr(char *name, uchar *enetaddr)
-{
-	eth_parse_enetaddr(getenv(name), enetaddr);
-	return is_valid_ether_addr(enetaddr);
-}
-
-int eth_setenv_enetaddr(char *name, const uchar *enetaddr)
-{
-	char buf[20];
-
-	sprintf(buf, "%pM", enetaddr);
-
-	return setenv(name, buf);
-}
-
-int eth_getenv_enetaddr_by_index(const char *base_name, int index,
-				 uchar *enetaddr)
-{
-	char enetvar[32];
-	sprintf(enetvar, index ? "%s%daddr" : "%saddr", base_name, index);
-	return eth_getenv_enetaddr(enetvar, enetaddr);
-}
-
-static int eth_mac_skip(int index)
-{
-	char enetvar[15];
-	char *skip_state;
-	sprintf(enetvar, index ? "eth%dmacskip" : "ethmacskip", index);
-	return ((skip_state = getenv(enetvar)) != NULL);
-}
-
-#ifdef CONFIG_RANDOM_MACADDR
-void eth_random_enetaddr(uchar *enetaddr)
-{
-	uint32_t rval;
-
-	srand(get_timer(0));
-
-	rval = rand();
-	enetaddr[0] = rval & 0xff;
-	enetaddr[1] = (rval >> 8) & 0xff;
-	enetaddr[2] = (rval >> 16) & 0xff;
-
-	rval = rand();
-	enetaddr[3] = rval & 0xff;
-	enetaddr[4] = (rval >> 8) & 0xff;
-	enetaddr[5] = (rval >> 16) & 0xff;
-
-	/* make sure it's local and unicast */
-	enetaddr[0] = (enetaddr[0] | 0x02) & ~0x01;
-}
-#endif
-
-/*
- * CPU and board-specific Ethernet initializations.  Aliased function
- * signals caller to move on
- */
-static int __def_eth_init(bd_t *bis)
-{
-	return -1;
-}
-int cpu_eth_init(bd_t *bis) __attribute__((weak, alias("__def_eth_init")));
-int board_eth_init(bd_t *bis) __attribute__((weak, alias("__def_eth_init")));
-
-#ifdef CONFIG_API
-static struct {
-	uchar data[PKTSIZE];
-	int length;
-} eth_rcv_bufs[PKTBUFSRX];
-
-static unsigned int eth_rcv_current, eth_rcv_last;
-#endif
-
-static struct eth_device *eth_devices, *eth_current;
-
+#ifdef CONFIG_NET_MULTI
 struct eth_device *eth_get_dev(void)
 {
 	return eth_current;
 }
 
-struct eth_device *eth_get_dev_by_name(const char *devname)
+int eth_get_dev_index (void)
 {
-	struct eth_device *dev, *target_dev;
+	struct eth_device *dev;
+	int num = 0;
 
-	BUG_ON(devname == NULL);
-
-	if (!eth_devices)
-		return NULL;
-
-	dev = eth_devices;
-	target_dev = NULL;
-	do {
-		if (strcmp(devname, dev->name) == 0) {
-			target_dev = dev;
-			break;
-		}
-		dev = dev->next;
-	} while (dev != eth_devices);
-
-	return target_dev;
-}
-
-struct eth_device *eth_get_dev_by_index(int index)
-{
-	struct eth_device *dev, *target_dev;
-
-	if (!eth_devices)
-		return NULL;
-
-	dev = eth_devices;
-	target_dev = NULL;
-	do {
-		if (dev->index == index) {
-			target_dev = dev;
-			break;
-		}
-		dev = dev->next;
-	} while (dev != eth_devices);
-
-	return target_dev;
-}
-
-int eth_get_dev_index(void)
-{
-	if (!eth_current)
-		return -1;
-
-	return eth_current->index;
-}
-
-static void eth_current_changed(void)
-{
-	char *act = getenv("ethact");
-	/* update current ethernet name */
-	if (eth_current) {
-		if (act == NULL || strcmp(act, eth_current->name) != 0)
-			setenv("ethact", eth_current->name);
-	}
-	/*
-	 * remove the variable completely if there is no active
-	 * interface
-	 */
-	else if (act != NULL)
-		setenv("ethact", NULL);
-}
-
-int eth_write_hwaddr(struct eth_device *dev, const char *base_name,
-		   int eth_number)
-{
-	unsigned char env_enetaddr[6];
-	int ret = 0;
-
-	eth_getenv_enetaddr_by_index(base_name, eth_number, env_enetaddr);
-
-	if (memcmp(env_enetaddr, "\0\0\0\0\0\0", 6)) {
-		if (memcmp(dev->enetaddr, "\0\0\0\0\0\0", 6) &&
-				memcmp(dev->enetaddr, env_enetaddr, 6)) {
-			printf("\nWarning: %s MAC addresses don't match:\n",
-				dev->name);
-			printf("Address in SROM is         %pM\n",
-				dev->enetaddr);
-			printf("Address in environment is  %pM\n",
-				env_enetaddr);
-		}
-
-		memcpy(dev->enetaddr, env_enetaddr, 6);
+	if (!eth_devices) {
+		return (-1);
 	}
 
-	if (dev->write_hwaddr &&
-			!eth_mac_skip(eth_number) &&
-			is_valid_ether_addr(dev->enetaddr))
-		ret = dev->write_hwaddr(dev);
+	for (dev = eth_devices; dev; dev = dev->next) {
+		if (dev == eth_current)
+			break;
+		++num;
+	}
 
-	return ret;
+	if (dev) {
+		return (num);
+	}
+
+	return (0);
 }
+#endif
 
-int eth_register(struct eth_device *dev)
+int eth_register(struct eth_device* dev)
 {
 	struct eth_device *d;
-	static int index;
-
-	assert(strlen(dev->name) < sizeof(dev->name));
 
 	if (!eth_devices) {
 		eth_current = eth_devices = dev;
-		eth_current_changed();
+#ifdef CONFIG_NET_MULTI
+		/* update current ethernet name */
+		{
+			char *act = getenv("ethact");
+			if (act == NULL || strcmp(act, eth_current->name) != 0)
+				setenv("ethact", eth_current->name);
+		}
+#endif
 	} else {
-		for (d = eth_devices; d->next != eth_devices; d = d->next)
-			;
+		for (d=eth_devices; d->next!=eth_devices; d=d->next);
 		d->next = dev;
 	}
 
 	dev->state = ETH_STATE_INIT;
 	dev->next  = eth_devices;
-	dev->index = index++;
 
 	return 0;
-}
-
-int eth_unregister(struct eth_device *dev)
-{
-	struct eth_device *cur;
-
-	/* No device */
-	if (!eth_devices)
-		return -1;
-
-	for (cur = eth_devices; cur->next != eth_devices && cur->next != dev;
-	     cur = cur->next)
-		;
-
-	/* Device not found */
-	if (cur->next != dev)
-		return -1;
-
-	cur->next = dev->next;
-
-	if (eth_devices == dev)
-		eth_devices = dev->next == eth_devices ? NULL : dev->next;
-
-	if (eth_current == dev) {
-		eth_current = eth_devices;
-		eth_current_changed();
-	}
-
-	return 0;
-}
-
-static void eth_env_init(bd_t *bis)
-{
-	const char *s;
-
-	if ((s = getenv("bootfile")) != NULL)
-		copy_filename(BootFile, s, sizeof(BootFile));
 }
 
 int eth_initialize(bd_t *bis)
 {
-	int num_devices = 0;
+
+#if defined(ASUS_PRODUCT) && defined(ASUS_RTN14U)
+        unsigned char enetvar[32], env_enetaddr[6];
+	int i;
+        char *tmp, *end;
+        uchar mac_temp[7];
+#endif  
+	unsigned char rt2880_gmac1_mac[6];
+	int eth_number = 0, regValue=0;
+
 	eth_devices = NULL;
 	eth_current = NULL;
 
-	bootstage_mark(BOOTSTAGE_ID_NET_ETH_START);
-#if defined(CONFIG_MII) || defined(CONFIG_CMD_MII)
-	miiphy_init();
+#ifdef CONFIG_DB64360
+	mv6436x_eth_initialize(bis);
+#endif
+#ifdef CONFIG_CPCI750
+	mv6436x_eth_initialize(bis);
+#endif
+#ifdef CONFIG_DB64460
+	mv6446x_eth_initialize(bis);
+#endif
+#if defined(CONFIG_405GP) || defined(CONFIG_405EP) || \
+  ( defined(CONFIG_440) && !defined(CONFIG_NET_MULTI) )
+	ppc_4xx_eth_initialize(bis);
+#endif
+#if defined(CONFIG_440) && defined(CONFIG_NET_MULTI)
+	ppc_440x_eth_initialize(bis);
+#endif
+#ifdef CONFIG_INCA_IP_SWITCH
+	inca_switch_initialize(bis);
+#endif
+#ifdef CONFIG_PLB2800_ETHER
+
+	plb2800_eth_initialize(bis);
+#endif
+#ifdef SCC_ENET
+	scc_initialize(bis);
+#endif
+#if defined(FEC_ENET) || defined(CONFIG_ETHER_ON_FCC)
+	fec_initialize(bis);
+#endif
+#if defined(CONFIG_MPC5xxx_FEC)
+	mpc5xxx_fec_initialize(bis);
+#endif
+#if defined(CONFIG_MPC8220)
+	mpc8220_fec_initialize(bis);
+#endif
+#if defined(CONFIG_SK98)
+	skge_initialize(bis);
+#endif
+#if defined(CONFIG_MPC85XX_TSEC1)
+	tsec_initialize(bis, 0);
+#endif
+#if defined(CONFIG_MPC85XX_TSEC2)
+	tsec_initialize(bis, 1);
+#endif
+#if defined(CONFIG_MPC85XX_FEC)
+	tsec_initialize(bis, 2);
+#endif
+#if defined(CONFIG_AU1X00)
+	au1x00_enet_initialize(bis);
+#endif
+#ifdef CONFIG_E1000
+	e1000_initialize(bis);
+#endif
+#ifdef CONFIG_EEPRO100
+	eepro100_initialize(bis);
+#endif
+#ifdef CONFIG_TULIP
+	dc21x4x_initialize(bis);
+#endif
+#ifdef CONFIG_3COM
+	eth_3com_initialize(bis);
+#endif
+#ifdef CONFIG_PCNET
+	pcnet_initialize(bis);
+#endif
+#ifdef CFG_GT_6426x
+	gt6426x_eth_initialize(bis);
+#endif
+#ifdef CONFIG_NATSEMI
+	natsemi_initialize(bis);
+#endif
+#ifdef CONFIG_NS8382X
+	ns8382x_initialize(bis);
+#endif
+#if defined(CONFIG_RTL8139)
+	rtl8139_initialize(bis);
+#endif
+#if defined(CONFIG_RTL8169)
+	rtl8169_initialize(bis);
 #endif
 
-#ifdef CONFIG_PHYLIB
-	phy_init();
+#if defined(CONFIG_RT2880_ETH)
+	rt2880_eth_initialize(bis);
 #endif
-
-	eth_env_init(bis);
-
-	/*
-	 * If board-specific initialization exists, call it.
-	 * If not, call a CPU-specific one
-	 */
-	if (board_eth_init != __def_eth_init) {
-		if (board_eth_init(bis) < 0)
-			printf("Board Net Initialization Failed\n");
-	} else if (cpu_eth_init != __def_eth_init) {
-		if (cpu_eth_init(bis) < 0)
-			printf("CPU Net Initialization Failed\n");
-	} else
-		printf("Net Initialization Skipped\n");
 
 	if (!eth_devices) {
-		puts("No ethernet found.\n");
-		bootstage_error(BOOTSTAGE_ID_NET_ETH_START);
+		puts ("No ethernet found.\n");
 	} else {
 		struct eth_device *dev = eth_devices;
-		char *ethprime = getenv("ethprime");
-
-		bootstage_mark(BOOTSTAGE_ID_NET_ETH_INIT);
-		do {
-			if (dev->index)
-				puts(", ");
-
-			printf("%s", dev->name);
-
-			if (ethprime && strcmp(dev->name, ethprime) == 0) {
-				eth_current = dev;
-				puts(" [PRIME]");
-			}
-
-			if (strchr(dev->name, ' '))
-				puts("\nWarning: eth device name has a space!"
-					"\n");
-
-			if (eth_write_hwaddr(dev, "eth", dev->index))
-				puts("\nWarning: failed to set MAC address\n");
-
-			dev = dev->next;
-			num_devices++;
-		} while (dev != eth_devices);
-
-		eth_current_changed();
-		putc('\n');
-	}
-
-	return num_devices;
-}
-
-#ifdef CONFIG_MCAST_TFTP
-/* Multicast.
- * mcast_addr: multicast ipaddr from which multicast Mac is made
- * join: 1=join, 0=leave.
- */
-int eth_mcast_join(IPaddr_t mcast_ip, u8 join)
-{
-	u8 mcast_mac[6];
-	if (!eth_current || !eth_current->mcast)
-		return -1;
-	mcast_mac[5] = htonl(mcast_ip) & 0xff;
-	mcast_mac[4] = (htonl(mcast_ip)>>8) & 0xff;
-	mcast_mac[3] = (htonl(mcast_ip)>>16) & 0x7f;
-	mcast_mac[2] = 0x5e;
-	mcast_mac[1] = 0x0;
-	mcast_mac[0] = 0x1;
-	return eth_current->mcast(eth_current, mcast_mac, join);
-}
-
-/* the 'way' for ethernet-CRC-32. Spliced in from Linux lib/crc32.c
- * and this is the ethernet-crc method needed for TSEC -- and perhaps
- * some other adapter -- hash tables
- */
-#define CRCPOLY_LE 0xedb88320
-u32 ether_crc(size_t len, unsigned char const *p)
-{
-	int i;
-	u32 crc;
-	crc = ~0;
-	while (len--) {
-		crc ^= *p++;
-		for (i = 0; i < 8; i++)
-			crc = (crc >> 1) ^ ((crc & 1) ? CRCPOLY_LE : 0);
-	}
-	/* an reverse the bits, cuz of way they arrive -- last-first */
-	crc = (crc >> 16) | (crc << 16);
-	crc = (crc >> 8 & 0x00ff00ff) | (crc << 8 & 0xff00ff00);
-	crc = (crc >> 4 & 0x0f0f0f0f) | (crc << 4 & 0xf0f0f0f0);
-	crc = (crc >> 2 & 0x33333333) | (crc << 2 & 0xcccccccc);
-	crc = (crc >> 1 & 0x55555555) | (crc << 1 & 0xaaaaaaaa);
-	return crc;
-}
-
+		char *ethprime = getenv ("ethprime");
+#if !defined(UBOOT_STAGE1)
+		unsigned char empty_mac[6]={0xFF,0xFF,0xFF,0xFF,0xFF,0xFF};
 #endif
 
 
-int eth_init(bd_t *bis)
-{
-	struct eth_device *old_current, *dev;
+		do {
+			if (eth_number)
+				puts (", ");
 
-	if (!eth_current) {
-		puts("No ethernet found.\n");
-		return -1;
+			if (ethprime && strcmp (dev->name, ethprime) == 0) {
+				eth_current = dev;
+				puts (" [PRIME]");
+			}
+
+#ifdef ASUS_PRODUCT
+#if defined(ASUS_RTN14U)
+			sprintf(enetvar, eth_number ? "eth%daddr" : "ethaddr", eth_number);
+			tmp = getenv (enetvar);
+			//kaiker ++
+			tmp = rt2880_gmac1_mac;
+			/*ASUS*/
+                        if (0xff != *(unsigned char *)0xBC440004)
+                        {
+                                tmp = (unsigned char *)0xBC440004;
+                                for (i=0; i<6; i++)
+                                        env_enetaddr[i] = tmp[i];
+                        }
+                        else
+                        {
+                                for (i=0; i<6; i++)
+                                {
+                                        env_enetaddr[i] = tmp ? simple_strtoul(tmp, &end, 16) : 0;
+                                        mac_temp[i] = env_enetaddr[i];
+                                        if(tmp)
+                                                tmp = (*end) ? end+1 : end;
+                                }
+                                mac_temp[i] = '\0';
+                                printf("\nSystem boot for the FIRST time ,Setting the MAC Address...\n");
+                                //replace(0x04, mac_temp);	// disable for tmp
+                        }
+			if (memcmp(env_enetaddr, "\0\0\0\0\0\0", 6)) {
+				if (memcmp(dev->enetaddr, "\0\0\0\0\0\0", 6) &&
+				    memcmp(dev->enetaddr, env_enetaddr, 6))
+				{
+					printf ("\nWarning: %s MAC addresses don't match:\n",
+						dev->name);
+					printf ("Address in SROM is         "
+					       "%02X:%02X:%02X:%02X:%02X:%02X\n",
+					       dev->enetaddr[0], dev->enetaddr[1],
+					       dev->enetaddr[2], dev->enetaddr[3],
+					       dev->enetaddr[4], dev->enetaddr[5]);
+					printf ("Address in environment is  "
+					       "%02X:%02X:%02X:%02X:%02X:%02X\n",
+					       env_enetaddr[0], env_enetaddr[1],
+					       env_enetaddr[2], env_enetaddr[3],
+					       env_enetaddr[4], env_enetaddr[5]);
+				}
+				
+				memcpy(dev->enetaddr, env_enetaddr, 6);
+			}
+#endif	/* ASUS_RTN14U */
+#endif
+
+#if defined(UBOOT_STAGE1)
+			eth_parse_enetaddr(CONFIG_ETHADDR, rt2880_gmac1_mac);
+#else
+#define RAMAC0_OFFSET	0x04
+			//get Ethernet mac address from flash
+			ra_factory_read(rt2880_gmac1_mac, RAMAC0_OFFSET, 6);
+
+			//if flash is empty, use default mac address
+			if (memcmp(rt2880_gmac1_mac, empty_mac, 6) == 0)
+				eth_parse_enetaddr(CONFIG_ETHADDR, rt2880_gmac1_mac);
+
+			if (memcmp (rt2880_gmac1_mac, "\0\0\0\0\0\0", 6) == 0)
+				eth_parse_enetaddr(CONFIG_ETHADDR, rt2880_gmac1_mac);
+#endif	/* ! UBOOT_STAGE1 */
+
+			memcpy(dev->enetaddr, rt2880_gmac1_mac, 6);
+
+#define GDMA1_MAC_ADRL  0x2C
+#define GDMA1_MAC_ADRH  0x30
+			//set my mac to gdma register
+			regValue = (rt2880_gmac1_mac[0] << 8)|(rt2880_gmac1_mac[1]);
+			*(volatile u_long *)(dev->iobase + GDMA1_MAC_ADRH)= regValue;
+
+			regValue = (rt2880_gmac1_mac[2] << 24) | (rt2880_gmac1_mac[3] <<16) | 
+			           (rt2880_gmac1_mac[4] << 8) | rt2880_gmac1_mac[5];
+			*(volatile u_long *)(dev->iobase + GDMA1_MAC_ADRL)= regValue;
+
+			eth_number++;
+			dev = dev->next;
+		} while(dev != eth_devices);
+
+#ifdef CONFIG_NET_MULTI
+		/* update current ethernet name */
+		if (eth_current) {
+			char *act = getenv("ethact");
+			if (act == NULL || strcmp(act, eth_current->name) != 0)
+				setenv("ethact", eth_current->name);
+		} else
+			setenv("ethact", NULL);
+#endif
+		//printf("\n eth_current->name = %s\n",eth_current->name);
+		printf("\n");
 	}
 
-	/* Sync environment with network devices */
+	return eth_number;
+}
+
+#ifdef CONFIG_NET_MULTI
+void eth_set_enetaddr(int num, char *addr) {
+	struct eth_device *dev;
+	unsigned char enetaddr[6];
+	char *end;
+	int i;
+
+	debug ("eth_set_enetaddr(num=%d, addr=%s)\n", num, addr);
+
+	if (!eth_devices)
+		return;
+
+	for (i=0; i<6; i++) {
+		enetaddr[i] = addr ? simple_strtoul(addr, &end, 16) : 0;
+		if (addr)
+			addr = (*end) ? end+1 : end;
+	}
+
 	dev = eth_devices;
-	do {
-		uchar env_enetaddr[6];
-
-		if (eth_getenv_enetaddr_by_index("eth", dev->index,
-						 env_enetaddr))
-			memcpy(dev->enetaddr, env_enetaddr, 6);
-
+	while(num-- > 0) {
 		dev = dev->next;
-	} while (dev != eth_devices);
+
+		if (dev == eth_devices)
+			return;
+	}
+
+	debug ( "Setting new HW address on %s\n"
+		"New Address is             %02X:%02X:%02X:%02X:%02X:%02X\n",
+		dev->name,
+		dev->enetaddr[0], dev->enetaddr[1],
+		dev->enetaddr[2], dev->enetaddr[3],
+		dev->enetaddr[4], dev->enetaddr[5]);
+
+	memcpy(dev->enetaddr, enetaddr, 6);
+}
+#endif
+int eth_init(bd_t *bis)
+{
+	struct eth_device* old_current;
+
+	if (!eth_current)
+		return 0;
 
 	old_current = eth_current;
 	do {
-		debug("Trying %s\n", eth_current->name);
+		debug ("Trying %s\n", eth_current->name);
 
-		if (eth_current->init(eth_current, bis) >= 0) {
+		if (eth_current->init(eth_current, bis)) {
 			eth_current->state = ETH_STATE_ACTIVE;
-
-			return 0;
+			printf("\n ETH_STATE_ACTIVE!! \n");
+			return 1;
 		}
-		debug("FAIL\n");
+		printf  ("FAIL\n");
+        //kaiker
+		return (-1);
 
 		eth_try_another(0);
 	} while (old_current != eth_current);
 
-	return -1;
+	return 0;
 }
 
 void eth_halt(void)
@@ -436,7 +414,7 @@ void eth_halt(void)
 	eth_current->state = ETH_STATE_PASSIVE;
 }
 
-int eth_send(void *packet, int length)
+int eth_send(volatile void *packet, int length)
 {
 	if (!eth_current)
 		return -1;
@@ -452,95 +430,43 @@ int eth_rx(void)
 	return eth_current->recv(eth_current);
 }
 
-#ifdef CONFIG_API
-static void eth_save_packet(void *packet, int length)
-{
-	char *p = packet;
-	int i;
-
-	if ((eth_rcv_last+1) % PKTBUFSRX == eth_rcv_current)
-		return;
-
-	if (PKTSIZE < length)
-		return;
-
-	for (i = 0; i < length; i++)
-		eth_rcv_bufs[eth_rcv_last].data[i] = p[i];
-
-	eth_rcv_bufs[eth_rcv_last].length = length;
-	eth_rcv_last = (eth_rcv_last + 1) % PKTBUFSRX;
-}
-
-int eth_receive(void *packet, int length)
-{
-	char *p = packet;
-	void *pp = push_packet;
-	int i;
-
-	if (eth_rcv_current == eth_rcv_last) {
-		push_packet = eth_save_packet;
-		eth_rx();
-		push_packet = pp;
-
-		if (eth_rcv_current == eth_rcv_last)
-			return -1;
-	}
-
-	if (length < eth_rcv_bufs[eth_rcv_current].length)
-		return -1;
-
-	length = eth_rcv_bufs[eth_rcv_current].length;
-
-	for (i = 0; i < length; i++)
-		p[i] = eth_rcv_bufs[eth_rcv_current].data[i];
-
-	eth_rcv_current = (eth_rcv_current + 1) % PKTBUFSRX;
-	return length;
-}
-#endif /* CONFIG_API */
-
 void eth_try_another(int first_restart)
 {
-	static struct eth_device *first_failed;
-	char *ethrotate;
-
-	/*
-	 * Do not rotate between network interfaces when
-	 * 'ethrotate' variable is set to 'no'.
-	 */
-	ethrotate = getenv("ethrotate");
-	if ((ethrotate != NULL) && (strcmp(ethrotate, "no") == 0))
-		return;
+	static struct eth_device *first_failed = NULL;
 
 	if (!eth_current)
 		return;
 
-	if (first_restart)
+	if (first_restart) {
 		first_failed = eth_current;
+	}
 
 	eth_current = eth_current->next;
 
-	eth_current_changed();
+#ifdef CONFIG_NET_MULTI
+	/* update current ethernet name */
+	{
+		char *act = getenv("ethact");
+		if (act == NULL || strcmp(act, eth_current->name) != 0)
+			setenv("ethact", eth_current->name);
+	}
 
-	if (first_failed == eth_current)
+	if (first_failed == eth_current) {
 		NetRestartWrap = 1;
+	}
+#endif
 }
 
+#ifdef CONFIG_NET_MULTI
 void eth_set_current(void)
 {
-	static char *act;
-	static int  env_changed_id;
-	struct eth_device *old_current;
-	int	env_id;
+	char *act;
+	struct eth_device* old_current;
 
 	if (!eth_current)	/* XXX no current */
 		return;
 
-	env_id = get_env_id();
-	if ((act == NULL) || (env_changed_id != env_id)) {
-		act = getenv("ethact");
-		env_changed_id = env_id;
-	}
+	act = getenv("ethact");
 	if (act != NULL) {
 		old_current = eth_current;
 		do {
@@ -550,10 +476,14 @@ void eth_set_current(void)
 		} while (old_current != eth_current);
 	}
 
-	eth_current_changed();
+	setenv("ethact", eth_current->name);
 }
+#endif
 
-char *eth_get_name(void)
+#if defined(CONFIG_NET_MULTI)
+char *eth_get_name (void)
 {
-	return eth_current ? eth_current->name : "unknown";
+	return (eth_current ? eth_current->name : "unknown");
 }
+#endif
+#endif

@@ -38,7 +38,7 @@ void ubi_dbg_dump_ec_hdr(const struct ubi_ec_hdr *ec_hdr)
 	dbg_msg("erase counter header dump:");
 	dbg_msg("magic          %#08x", be32_to_cpu(ec_hdr->magic));
 	dbg_msg("version        %d",    (int)ec_hdr->version);
-	dbg_msg("ec             %llu",  (long long)be64_to_cpu(ec_hdr->ec));
+	dbg_msg("ec             %lu",  (unsigned long)be64_to_cpu(ec_hdr->ec));
 	dbg_msg("vid_hdr_offset %d",    be32_to_cpu(ec_hdr->vid_hdr_offset));
 	dbg_msg("data_offset    %d",    be32_to_cpu(ec_hdr->data_offset));
 	dbg_msg("hdr_crc        %#08x", be32_to_cpu(ec_hdr->hdr_crc));
@@ -65,8 +65,8 @@ void ubi_dbg_dump_vid_hdr(const struct ubi_vid_hdr *vid_hdr)
 	dbg_msg("data_size %d",   be32_to_cpu(vid_hdr->data_size));
 	dbg_msg("used_ebs  %d",   be32_to_cpu(vid_hdr->used_ebs));
 	dbg_msg("data_pad  %d",   be32_to_cpu(vid_hdr->data_pad));
-	dbg_msg("sqnum     %llu",
-		(unsigned long long)be64_to_cpu(vid_hdr->sqnum));
+	dbg_msg("sqnum     %lu",
+		(unsigned long)be64_to_cpu(vid_hdr->sqnum));
 	dbg_msg("hdr_crc   %08x", be32_to_cpu(vid_hdr->hdr_crc));
 	dbg_msg("volume identifier header hexdump:");
 }
@@ -86,7 +86,7 @@ void ubi_dbg_dump_vol_info(const struct ubi_volume *vol)
 	dbg_msg("name_len        %d", vol->name_len);
 	dbg_msg("usable_leb_size %d", vol->usable_leb_size);
 	dbg_msg("used_ebs        %d", vol->used_ebs);
-	dbg_msg("used_bytes      %lld", vol->used_bytes);
+	dbg_msg("used_bytes      %ld", (long)vol->used_bytes);
 	dbg_msg("last_eb_bytes   %d", vol->last_eb_bytes);
 	dbg_msg("corrupted       %d", vol->corrupted);
 	dbg_msg("upd_marker      %d", vol->upd_marker);
@@ -164,7 +164,7 @@ void ubi_dbg_dump_seb(const struct ubi_scan_leb *seb, int type)
 	if (type == 0) {
 		dbg_msg("lnum     %d", seb->lnum);
 		dbg_msg("scrub    %d", seb->scrub);
-		dbg_msg("sqnum    %llu", seb->sqnum);
+		dbg_msg("sqnum    %lu", (unsigned long)seb->sqnum);
 		dbg_msg("leb_ver  %u", seb->leb_ver);
 	}
 }
@@ -180,7 +180,7 @@ void ubi_dbg_dump_mkvol_req(const struct ubi_mkvol_req *req)
 	dbg_msg("volume creation request dump:");
 	dbg_msg("vol_id    %d",   req->vol_id);
 	dbg_msg("alignment %d",   req->alignment);
-	dbg_msg("bytes     %lld", (long long)req->bytes);
+	dbg_msg("bytes     %ld", (long)req->bytes);
 	dbg_msg("vol_type  %d",   req->vol_type);
 	dbg_msg("name_len  %d",   req->name_len);
 

@@ -592,7 +592,7 @@ static int sync_erase(struct ubi_device *ubi, struct ubi_wl_entry *e, int tortur
 	struct ubi_ec_hdr *ec_hdr;
 	unsigned long long ec = e->ec;
 
-	dbg_wl("erase PEB %d, old EC %llu", e->pnum, ec);
+	dbg_wl("erase PEB %d, old EC %lu", e->pnum, (unsigned long)ec);
 
 	err = paranoid_check_ec(ubi, e->pnum, e->ec);
 	if (err > 0)
@@ -612,13 +612,13 @@ static int sync_erase(struct ubi_device *ubi, struct ubi_wl_entry *e, int tortur
 		 * Erase counter overflow. Upgrade UBI and use 64-bit
 		 * erase counters internally.
 		 */
-		ubi_err("erase counter overflow at PEB %d, EC %llu",
-			e->pnum, ec);
+		ubi_err("erase counter overflow at PEB %d, EC %lu",
+			e->pnum, (unsigned long)ec);
 		err = -EINVAL;
 		goto out_free;
 	}
 
-	dbg_wl("erased PEB %d, new EC %llu", e->pnum, ec);
+	dbg_wl("erased PEB %d, new EC %lu", e->pnum, (unsigned long)ec);
 
 	ec_hdr->ec = cpu_to_be64(ec);
 
@@ -670,8 +670,8 @@ static void check_protection_over(struct ubi_device *ubi)
 			break;
 		}
 
-		dbg_wl("PEB %d protection over, abs_ec %llu, PEB abs_ec %llu",
-		       pe->e->pnum, ubi->abs_ec, pe->abs_ec);
+		dbg_wl("PEB %d protection over, abs_ec %lu, PEB abs_ec %lu",
+		       pe->e->pnum, (unsigned long)ubi->abs_ec, (unsigned long)pe->abs_ec);
 		rb_erase(&pe->rb_aec, &ubi->prot.aec);
 		rb_erase(&pe->rb_pnum, &ubi->prot.pnum);
 		wl_tree_add(pe->e, &ubi->used);
@@ -1422,6 +1422,8 @@ int ubi_thread(void *u)
  */
 static void cancel_pending(struct ubi_device *ubi)
 {
+	if (!ubi->works.next || !ubi->works.prev)
+		return;
 	while (!list_empty(&ubi->works)) {
 		struct ubi_work *wrk;
 
@@ -1538,6 +1540,7 @@ int ubi_wl_init_scan(struct ubi_device *ubi, struct ubi_scan_info *si)
 	if (ubi->avail_pebs < WL_RESERVED_PEBS) {
 		ubi_err("no enough physical eraseblocks (%d, need %d)",
 			ubi->avail_pebs, WL_RESERVED_PEBS);
+		err = -ENOSPC;
 		goto out_free;
 	}
 	ubi->avail_pebs -= WL_RESERVED_PEBS;
@@ -1640,7 +1643,7 @@ static int paranoid_check_ec(struct ubi_device *ubi, int pnum, int ec)
 	read_ec = be64_to_cpu(ec_hdr->ec);
 	if (ec != read_ec) {
 		ubi_err("paranoid check failed for PEB %d", pnum);
-		ubi_err("read EC is %lld, should be %d", read_ec, ec);
+		ubi_err("read EC is %ld, should be %d", (long)read_ec, ec);
 		ubi_dbg_dump_stack();
 		err = 1;
 	} else

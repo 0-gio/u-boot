@@ -46,8 +46,8 @@
 #include <ubi_uboot.h>
 #include "ubi.h"
 
-#if (CONFIG_SYS_MALLOC_LEN < (512 << 10))
-#error Malloc area too small for UBI, increase CONFIG_SYS_MALLOC_LEN to >= 512k
+#if (CFG_MALLOC_LEN < (512 << 10))
+#error Malloc area too small for UBI, increase CFG_MALLOC_LEN to >= 512k
 #endif
 
 /* Maximum length of the 'mtd=' parameter */
@@ -478,19 +478,19 @@ static int attach_by_scanning(struct ubi_device *ubi)
 
 	err = ubi_eba_init_scan(ubi, si);
 	if (err)
-		goto out_wl;
+		goto out_vtbl;
 
 	err = ubi_wl_init_scan(ubi, si);
 	if (err)
-		goto out_vtbl;
+		goto out_eba;
 
 	ubi_scan_destroy_si(si);
 	return 0;
 
+out_eba:
+	ubi_eba_close(ubi);
 out_vtbl:
 	vfree(ubi->vtbl);
-out_wl:
-	ubi_wl_close(ubi);
 out_si:
 	ubi_scan_destroy_si(si);
 	return err;
@@ -670,7 +670,7 @@ static int autoresize(struct ubi_device *ubi, int vol_id)
 	 */
 	ubi->vtbl[vol_id].flags &= ~UBI_VTBL_AUTORESIZE_FLG;
 
-	if (ubi->avail_pebs == 0) {
+	if (ubi->avail_pebs < MIN_AVAILABLE_PEB) {
 		struct ubi_vtbl_record vtbl_rec;
 
 		/*
@@ -686,7 +686,7 @@ static int autoresize(struct ubi_device *ubi, int vol_id)
 	} else {
 		desc.vol = vol;
 		err = ubi_resize_volume(&desc,
-					old_reserved_pebs + ubi->avail_pebs);
+					old_reserved_pebs + ubi->avail_pebs - MIN_AVAILABLE_PEB);
 		if (err)
 			ubi_err("cannot auto-resize volume %d", vol_id);
 	}
@@ -830,7 +830,7 @@ int ubi_attach_mtd_dev(struct mtd_info *mtd, int ubi_num, int vid_hdr_offset)
 
 	ubi_msg("attached mtd%d to ubi%d", mtd->index, ubi_num);
 	ubi_msg("MTD device name:            \"%s\"", mtd->name);
-	ubi_msg("MTD device size:            %llu MiB", ubi->flash_size >> 20);
+	ubi_msg("MTD device size:            %lu MiB", (unsigned long)ubi->flash_size >> 20);
 	ubi_msg("number of good PEBs:        %d", ubi->good_peb_count);
 	ubi_msg("number of bad PEBs:         %d", ubi->bad_peb_count);
 	ubi_msg("max. allowed volumes:       %d", ubi->vtbl_slots);
