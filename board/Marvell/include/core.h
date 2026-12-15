@@ -91,8 +91,6 @@ extern unsigned int INTERNAL_REG_BASE_ADDR;
 #define _1G		0x40000000
 #define _2G		0x80000000
 
-typedef enum _bool{false,true} bool;
-
 /* Little to Big endian conversion macros */
 
 #ifdef LE /* Little Endian */
