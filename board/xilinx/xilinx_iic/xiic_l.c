@@ -1,4 +1,4 @@
-/* $Id: //depot/sw/releases/9.5/boot/u-boot/board/xilinx/xilinx_iic/xiic_l.c#1 $ */
+/* $Id: xiic_l.c,v 1.2 2002/12/05 19:32:40 meinelte Exp $ */
 /******************************************************************************
 *
 *	XILINX IS PROVIDING THIS DESIGN, CODE, OR INFORMATION "AS IS"
