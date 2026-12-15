@@ -2,20 +2,15 @@
 *	TFTP server     File: cmd_tftpServer.c
 */
 
-#include <common.h>
-#if defined(CONFIG_ASUS_PRODUCT)
-#include <gpio.h>
-#include <bootm.h>
 #include <cmd_tftpServer.h>
+#include <configs/rt2880.h>
+#include <spi_api.h>
+#include <nand_api.h>
 #include <malloc.h>
-#include <asm/errno.h>
+#include "../autoconf.h"
 
-#if defined(CONFIG_UBI_SUPPORT)
+#if defined(UBI_SUPPORT)
 #include "../drivers/mtd/ubi/ubi-media.h"
-#endif
-
-#if defined(CONFIG_AQR_PHYADDR)
-#include <netdev.h>
 #endif
 
 #ifdef CFG_DIRECT_FLASH_TFTP
@@ -26,13 +21,6 @@ extern flash_info_t flash_info[CFG_MAX_FLASH_BANKS];/* info for FLASH chips   */
 struct stage2_loc g_s2_loc;
 #endif
 
-const unsigned char trx_magic[4] =		"\x27\x05\x19\x56";	/* Image Magic Number */
-const unsigned char nvram_magic[4] =		"\x46\x4C\x53\x48";	/* 'FLSH' */
-const unsigned char nvram_magic_mac0[4] =	"\x4D\x41\x43\x30";	/* 'MAC0' Added by PaN */
-const unsigned char nvram_magic_mac1[4] =	"\x4D\x41\x43\x31";	/* 'MAC1' Added by PaN */
-const unsigned char nvram_magic_rdom[4] =	"\x52\x44\x4F\x4D";	/* 'RDOM' Added by PaN */
-const unsigned char nvram_magic_asus[4] =	"\x41\x53\x55\x53";	/* 'ASUS' Added by PaN */
-
 static int	TftpServerPort;		/* The UDP port at their end		*/
 static int	TftpOurPort;		/* The UDP port at our end		*/
 static int	TftpTimeoutCount;
@@ -41,123 +29,37 @@ static ulong	TftpLastBlock;		/* last packet sequence number received */
 static ulong	TftpBlockWrapOffset;	/* memory offset due to wrapping	*/
 static int	TftpState;
 
-int g_rescue_mode = 0;
-int g_led_intv = 1;
-
 uchar asuslink[] = "ASUSSPACELINK";
 uchar maclink[] = "snxxxxxxxxxxx";
 #define PTR_SIZE	0x800000	// 0x390000
 #define BOOTBUF_SIZE	0x30000
-uchar MAC0[20], RDOM[7], ASUS[24], nvramcmd[60];
-unsigned char *ptr, *tail;
+uchar MAC0[13], RDOM[7], ASUS[24], nvramcmd[60];
+unsigned char *ptr;
 uint16_t RescueAckFlag = 0;
 uint32_t copysize = 0;
 uint32_t offset = 0;
 int rc = 0;
 int MAC_FLAG = 0;
 int env_loc = 0;
-int ubi_damaged = 0;
 
 static void _tftpd_open(void);
-static void TftpHandler(uchar * pkt, unsigned dport, struct in_addr sip, unsigned sport, unsigned len);
+static void TftpHandler(uchar * pkt, unsigned dest, unsigned src, unsigned len);
 static void RAMtoFlash(void);
 #if !defined(UBOOT_STAGE1)
 static void SolveTRX(void);
 #endif
-image_header_t header = { 0 };
-extern int do_bootm(cmd_tbl_t *, int, int, char * const []);
-extern int do_reset(cmd_tbl_t *, int, int, char * const []);
-#if defined(CONFIG_AQR_PHYADDR)
-extern int ipq_board_fw_download(unsigned int phy_addr);
-extern void __ipq_qca_aquantia_phy_init(void);
-#endif
+extern image_header_t header;
+extern int do_bootm(cmd_tbl_t *, int, int, char *[]);
+extern int do_reset(cmd_tbl_t *, int, int, char *[]);
 
-extern struct in_addr TempServerIP;
-extern bootm_headers_t images;		/* pointers to os/initrd/fdt images */
+extern IPaddr_t TempServerIP;
 
-/*
- * @return:
- * 	>0:	firmware good, length of firmware
- *	=0:	not defined
- *	<0:	invalid firmware
- */
-int check_trx(int argc, char * const argv[])
+#if (CONFIG_COMMANDS & CFG_CMD_TFTPSERVER)
+int check_trx(int argc, char *argv[])
 {
-	cmd_tbl_t cmd_t;
-
-	images.verify = 1;
-	if (ptr)
-		images.rescue_image = 1;
-	argc--; argv++;
-	if (!do_bootm_states(&cmd_t, 0, argc, argv, BOOTM_STATE_START | BOOTM_STATE_FINDOS, &images, 1))
-		return sizeof(image_header_t) + images.os.image_len;
-
-	return -1;
-}
-
-int program_bootloader(ulong addr, ulong len)
-{
-	void *hdr = (void *)addr;
-	const ulong max_xfer_size =
-#if defined(UBOOT_STAGE1)
-		CFG_BOOTSTAGE1_SIZE;
-#else
-		CFG_MAX_BOOTLOADER_BINARY_SIZE;
-#endif
-
-	if (len > max_xfer_size) {
-		printf("Abort: Bootloader is too big or download aborted!\n");
-		return -1;
-	}
-
-	switch (genimg_get_format(hdr)) {
-	case IMAGE_FORMAT_LEGACY:
-		/* Only FIT image is supported! */
-		return -2;
-
-#if defined(CONFIG_FIT)
-	case IMAGE_FORMAT_FIT:
-		if (!fit_check_format(hdr)) {
-			puts("Bad FIT image format!\n");
-			return -3;
-		}
-
-		if (!fit_all_image_verify(hdr)) {
-			puts("Bad hash in FIT image!\n");
-			return -4;
-		}
-
-		break;
-#endif
-	default:
-		puts("Unknown FIT image format!\n");
-		return -5;
-	}
-
-	printf("program: from(%08lx), to(%08x), size(%lx)\n", addr, CONFIG_SYS_FLASH_BASE, len);
-#if 0
-#if defined(UBOOT_STAGE1)
-	ranand_set_sbb_max_addr(CFG_BOOTSTAGE1_SIZE);
-	ra_flash_erase_write((uchar*) addr, CFG_FLASH_BASE, len, 1);
-	ranand_set_sbb_max_addr(0);
-#elif defined(UBOOT_STAGE2)
-	if (len <= CFG_BOOTSTAGE1_SIZE) {
-		ranand_set_sbb_max_addr(CFG_BOOTSTAGE1_SIZE);
-		ra_flash_erase_write((uchar*) addr, CFG_FLASH_BASE, len, 1);
-		ranand_set_sbb_max_addr(0);
-	} else {
-		ranand_write_stage2(CONFIG_SYS_LOAD_ADDR, len);
-	}
-#else
-	ranand_set_sbb_max_addr(CFG_BOOTLOADER_SIZE);
-	ra_flash_erase_write((uchar*) addr, CONFIG_SYS_FLASH_BASE, len, 1);
-	ranand_set_sbb_max_addr(0);
-#endif
-#else
-	program_bootloader_fit_image(addr, len);
-#endif
-
-	return 0;
+	extern int verify_kernel_image(int, char *[], ulong *, ulong *, ulong *);
+	memset(&header, 0, sizeof(header));
+	return verify_kernel_image(argc, argv, NULL, NULL, NULL);
 }
 
 static void TftpdSend(void)
@@ -170,9 +72,9 @@ static void TftpdSend(void)
 	*	We will always be sending some sort of packet, so
 	*	cobble together the packet headers now.
 	*/
-	pkt = net_tx_packet + net_eth_hdr_size() + IP_UDP_HDR_SIZE;
-
-	switch (TftpState)
+	pkt = NetTxPacket + NetEthHdrSize() + IP_HDR_SIZE;
+	
+	switch (TftpState) 
 	{
 	case STATE_RRQ:
 		xp = pkt;
@@ -182,7 +84,7 @@ static void TftpdSend(void)
 		pkt = (uchar*)s;
 		len = pkt - xp;
 		break;
-
+		
 	case STATE_WRQ:
 		xp = pkt;
 		s = (ushort*)pkt;
@@ -191,14 +93,14 @@ static void TftpdSend(void)
 		pkt = (uchar*)s;
 		len = pkt - xp;
 		break;
-
+		
 #ifdef ET_DEBUG
 		printf("send option \"timeout %s\"\n", (char *)pkt);
 #endif
 		pkt += strlen((char *)pkt) + 1;
 		len = pkt - xp;
 		break;
-
+		
 	case STATE_DATA:
 		xp = pkt;
 		s = (ushort*)pkt;
@@ -207,7 +109,7 @@ static void TftpdSend(void)
 		pkt = (uchar*)s;
 		len = pkt - xp;
 		break;
-
+		
 	case STATE_FINISHACK:
 		xp = pkt;
 		s = (ushort*)pkt;
@@ -216,7 +118,7 @@ static void TftpdSend(void)
 		pkt = (uchar*)s;
 		len = pkt - xp;
 		break;
-
+		
 	case STATE_TOO_LARGE:
 		xp = pkt;
 		s = (ushort*)pkt;
@@ -227,7 +129,7 @@ static void TftpdSend(void)
 		pkt += 14 /*strlen("File too large")*/ + 1;
 		len = pkt - xp;
 		break;
-
+		
 	case STATE_BAD_MAGIC:
 		xp = pkt;
 		s = (ushort*)pkt;
@@ -239,175 +141,43 @@ static void TftpdSend(void)
 		len = pkt - xp;
 		break;
 	}
-
-	net_send_udp_packet(net_server_ethaddr, net_server_ip, TftpServerPort, TftpOurPort, len);
+	
+	NetSendUDPPacket(NetServerEther, NetServerIP, TftpServerPort, TftpOurPort, len);
 }
 
 static void TftpTimeout(void)
 {
 	puts("T ");
-	net_set_timeout_handler(TFTPD_TIMEOUT * CONFIG_SYS_HZ, TftpTimeout);
+	NetSetTimeout(TIMEOUT * CFG_HZ, TftpTimeout);
 	TftpdSend();
 }
-
+	
 static void TftpdTimeout(void)
 {
 	puts("D ");
-	net_set_timeout_handler(TFTPD_TIMEOUT * CONFIG_SYS_HZ, TftpdTimeout);
+	NetSetTimeout(TIMEOUT * CFG_HZ, TftpdTimeout);
 }
 
-#if defined(UBOOT_STAGE1)
-static int load_stage2(cmd_tbl_t *cmdtp, int argc, char *argv[])
+	
+U_BOOT_CMD(
+	tftpd, 1, 1, do_tftpd,
+	"tftpd\t -load the data by tftp protocol\n",
+	NULL
+);
+	
+	
+int do_tftpd(cmd_tbl_t *cmdtp, int flag, int argc, char *argv[])
 {
-	int i, ret, space, nr_good = 0;
-	char addr1[] = "ffffffffXXX";
-	char *boot_argv[] = { NULL, addr1 };
-	struct stage2_loc *s2 = &g_s2_loc;
-	struct stage2_desc *desc;
-
-	if ((ret = ranand_check_and_fix_stage1())) {
-		char buf[16], *p;
-
-		printf("check & fix stage1 fail!!! (ret %d)\n", ret);
-		p = getenv("reprog_stage1_status");
-		if (!p || simple_strtol(p, NULL, 10) != ret) {
-			sprintf(buf, "%d", ret);
-			setenv("reprog_stage1_status", buf);
-			saveenv();
-		}
-	}
-
-	ranand_locate_stage2(s2);
-	/* check and fix every stage2 if necessary/possible */
-	for (i = 0, desc = &s2->desc[0];
-	     i < s2->count && s2->good;
-	     ++i, ++desc)
-	{
-		int ret, wlen = s2->good->blk_len;
-		unsigned char *ptr = s2->good->code;
-		image_header_t *hdr;
-
-		if (!desc->crc_error) {
-			nr_good++;
-			if (!desc->corrected && !desc->failed)
-				continue;
-
-			ptr = desc->code;
-			wlen = desc->blk_len;
-		}
-
-		hdr = (image_header_t*) ptr;
-		if (!ranand_check_space(desc->offset, wlen, desc->boundary)) {
-			printf("No space to program %x bytes stage2 code to %s@%x-%x\n",
-				wlen, desc->name, desc->offset, desc->boundary);
-			continue;
-		}
-		ranand_set_sbb_max_addr(desc->boundary);
-		printf("Reprogram %s@%x-%x (source %p, len %x): ",
-			desc->name, desc->offset, desc->boundary, ptr, wlen);
-		ret = ranand_erase_write(ptr, desc->offset, wlen);
-		if (ret != wlen) {
-			printf("fail. (ret %d)\n", ret);
-			continue;
-		}
-		nr_good++;
-	}
-	/* if it is possible to obtain more copy of stage2 code, reprogram whole stage2 area */
-	if (s2->good) {
-		space = ranand_check_space(CFG_BOOTSTAGE2_OFFSET, s2->good->blk_len, CFG_BOOTLOADER_SIZE);
-		if (nr_good < (space / s2->good->blk_len)) {
-			debug("Reprogram stage2 area to obtain more copy of stage2 code.\n");
-			ranand_write_stage2((unsigned int) s2->good->code, s2->good->len);
-			ranand_locate_stage2(s2);
-		}
-	}
-	ranand_set_sbb_max_addr(0);
-
-	if (!s2->good) {
-		printf(" \nHello!! Enter Recuse Mode: (Check error)\n\n");
-		if (net_loop(TFTPD) < 0)
-			return 1;
-	}
-
-	sprintf(addr1, "%x", s2->good->code);
-	do_bootm(cmdtp, 0, ARRAY_SIZE(boot_argv), boot_argv);
-
-	return 0;
-}
-#endif	/* UBOOT_STAGE1 */
-
-#if defined(CONFIG_DUAL_TRX)
-static int load_asus_firmware(cmd_tbl_t *cmdtp, int argc, char * const argv[])
-{
-	int i, trx_len = -1;
-	char addr[] = "ffffffffXXX", *load_trx[] = { NULL, addr };
-	char *boot_argv[] = { NULL, addr };
-	unsigned char buf1[4];
-	unsigned long kaddr[] = { CFG_KERN_ADDR, cfg_kern2_addr };
-
-	for (i = 0; i < ARRAY_SIZE(kaddr); ++i) {
-		snprintf(addr, sizeof(addr), "%lx", kaddr[i]);
-		trx_len = check_trx(ARRAY_SIZE(load_trx), load_trx);
-		if (trx_len <= CFG_BOOTLOADER_SIZE) {
-			printf("Firmware-%d damaged!\n", i + 1);
-			continue;
-		}
-
-#if defined(CONFIG_AQR_PHYADDR)
-		if (aqr_phy_chip() == AQR_PHY_107_113_A1B0) {
-			ipq_board_fw_download(CONFIG_AQR_PHYADDR);
-			__ipq_qca_aquantia_phy_init();
-		}
-#endif
-		do_bootm(cmdtp, 0, ARRAY_SIZE(boot_argv), boot_argv);
-	}
-
-	/* Both firmware damaged. enter rescue mode */
-	ubi_damaged = 0;
-	if (ra_flash_read(buf1, CFG_KERN_ADDR, 4) == -ENOENT)
-		ubi_damaged = 1;
-	printf(" \nHello!! Enter Recuse Mode: (Check error)\n\n");
-	if (net_loop(TFTPD) < 0)
-		return 1;
-
-	return 0;
-}
-#else	/* !CONFIG_DUAL_TRX */
-static int load_asus_firmware(cmd_tbl_t *cmdtp, int argc, char * const argv[])
-{
-	if (check_trx(argc, argv) <= 0) {
-		printf(" \nHello!! Enter Recuse Mode: (Check error)\n\n");
-		if (net_loop(TFTPD) < 0)
-			return 1;
-	}
-
-#if defined(CONFIG_AQR_PHYADDR)
-	if (aqr_phy_chip() == AQR_PHY_107_113_A1B0) {
-		ipq_board_fw_download(CONFIG_AQR_PHYADDR);
-		__ipq_qca_aquantia_phy_init();
-	}
-#endif
-	do_bootm(cmdtp, 0, argc, argv);
-
-	return 0;
-}
-#endif	/* CONFIG_DUAL_TRX */
-
-int do_tftpd(cmd_tbl_t *cmdtp, int flag, int argc, char * const argv[])
-{
-	int ret = 0;
-
 #if ! defined(UBOOT_STAGE1)
 	const int press_times = 1;
 	int i = 0;
 
-	if (DETECT())		/* Reset to default button */
+	if(DETECT())		/* Reset to default button */
 	{
-		wan_red_led_on();
-		printf(" \n## Enter Rescue Mode ##\n");
+		printf(" \n## Enter Rescue Mode ##\n");		
 		setenv("autostart", "no");
 		/* Wait forever for an image */
-		if (net_loop(TFTPD) < 0)
+		if (NetLoop(TFTPD) < 0) 
 			return 1;
 	}
 	else if (DETECT_WPS())	/* WPS button */
@@ -419,14 +189,15 @@ int do_tftpd(cmd_tbl_t *cmdtp, int flag, int argc, char * const argv[])
 
 		if (i >= press_times) {
 			while (DETECT_WPS()) {
-				udelay(90000);
+				udelay(500000);
+
 				i++;
 				if (i & 1)
-					power_led_on();
+					LEDON();
 				else
-					power_led_off();
+					LEDOFF();
 			}
-			leds_off();
+			LEDOFF();
 
 			reset_to_default();
 			do_reset (NULL, 0, 0, NULL);
@@ -436,85 +207,232 @@ int do_tftpd(cmd_tbl_t *cmdtp, int flag, int argc, char * const argv[])
 #endif /* ! UBOOT_STAGE1 */
 	{
 #if defined(UBOOT_STAGE1)
-		ret = load_stage2(cmdtp, argc, argv);
-#elif defined(CONFIG_DUAL_TRX)
-		ret = load_asus_firmware(cmdtp, argc, argv);
+		int i, ret, space, nr_good = 0;
+		char addr1[] = "ffffffffXXX";
+		char *boot_argv[] = { NULL, addr1 };
+		struct stage2_loc *s2 = &g_s2_loc;
+		struct stage2_desc *desc;
+
+		if ((ret = ranand_check_and_fix_stage1())) {
+			char buf[16], *p;
+
+			printf("check & fix stage1 fail!!! (ret %d)\n", ret);
+			p = getenv("reprog_stage1_status");
+			if (!p || simple_strtol(p, NULL, 10) != ret) {
+				sprintf(buf, "%d", ret);
+				setenv("reprog_stage1_status", buf);
+				saveenv();
+			}
+		}
+
+		ranand_locate_stage2(s2);
+		/* check and fix every stage2 if necessary/possible */
+		for (i = 0, desc = &s2->desc[0];
+		     i < s2->count && s2->good;
+		     ++i, ++desc)
+		{
+			int ret, wlen = s2->good->blk_len;
+			unsigned char *ptr = s2->good->code;
+			image_header_t *hdr;
+
+			if (!desc->crc_error) {
+				nr_good++;
+				if (!desc->corrected && !desc->failed)
+					continue;
+
+				ptr = desc->code;
+				wlen = desc->blk_len;
+			}
+
+			hdr = (image_header_t*) ptr;
+			if (!ranand_check_space(desc->offset, wlen, desc->boundary)) {
+				printf("No space to program %x bytes stage2 code to %s@%x-%x\n",
+					wlen, desc->name, desc->offset, desc->boundary);
+				continue;
+			}
+			ranand_set_sbb_max_addr(desc->boundary);
+			printf("Reprogram %s@%x-%x (source %p, len %x): ",
+				desc->name, desc->offset, desc->boundary, ptr, wlen);
+			ret = ranand_erase_write(ptr, desc->offset, wlen);
+			if (ret != wlen) {
+				printf("fail. (ret %d)\n", ret);
+				continue;
+			}
+			nr_good++;
+		}
+		/* if it is possible to obtain more copy of stage2 code, reprogram whole stage2 area */
+		if (s2->good) {
+			space = ranand_check_space(CFG_BOOTSTAGE2_OFFSET, s2->good->blk_len, CFG_BOOTLOADER_SIZE);
+			if (nr_good < (space / s2->good->blk_len)) {
+				debug("Reprogram stage2 area to obtain more copy of stage2 code.\n");
+				ranand_write_stage2((unsigned int) s2->good->code, s2->good->len);
+				ranand_locate_stage2(s2);
+			}
+		}
+		ranand_set_sbb_max_addr(0);
+
+		if (!s2->good) {
+			printf(" \nHello!! Enter Recuse Mode: (Check error)\n\n");
+			if (NetLoop(TFTPD) < 0)
+				return 1;
+		}
+
+		sprintf(addr1, "%x", s2->good->code);
+		do_bootm(cmdtp, 0, ARRAY_SIZE(boot_argv), boot_argv);
+#elif defined(DUAL_TRX)
+		int r;
+		int trx1_len = -1, trx2_len = -1;
+		unsigned int src = 0, dest = 0, len = 0;
+		/* In most cases, we use CFG_LOAD_ADDR to load firmware without heading image header.
+		 * If we want to use same area to read good firmware and overwrite bad one, we should subtract
+		 * heading image header size from address.  If not, you have to read firmware from flash again.
+		 */
+		unsigned char *buf_addr = (unsigned char*)(CFG_LOAD_ADDR - sizeof(image_header_t));
+		char addr1[] = "ffffffffXXX", addr2[] = "ffffffffXXX";
+		char *load_trx1[] = { NULL, addr1 };
+		char *load_trx2[] = { NULL, addr2 };
+		char *boot_argv[] = { NULL, addr1 };
+
+		sprintf(addr1, "%x", CFG_KERN_ADDR);
+		sprintf(addr2, "%x", CFG_KERN2_ADDR);
+		trx2_len = check_trx(ARRAY_SIZE(load_trx2), load_trx2);
+		trx1_len = check_trx(ARRAY_SIZE(load_trx1), load_trx1);
+
+		if (trx1_len <= CFG_BOOTLOADER_SIZE)
+			trx1_len = 0;
+		if (trx2_len <= CFG_BOOTLOADER_SIZE)
+			trx2_len = 0;
+
+		if (trx1_len > 0 && trx2_len <= 0) {
+			/* 1st fw good; 2nd fw damaged. Fix 2nd fw and boot from 1st fw. */
+			boot_argv[1] = addr1;
+			src  = CFG_KERN_ADDR;
+			dest = CFG_KERN2_ADDR;
+			len  = trx1_len;
+		}
+		else if (trx1_len <= 0 && trx2_len > 0) {
+			/* 1st fw damaged; 2nd fw good. Fix 1st fw and boot from 1st fw. */
+			boot_argv[1] = addr1;
+			src  = CFG_KERN2_ADDR;
+			dest = CFG_KERN_ADDR;
+			len  = trx2_len;
+		}
+		else if (trx1_len <= 0 && trx2_len <= 0) {
+			/* Both firmware damaged. enter rescue mode */
+			printf(" \nHello!! Enter Recuse Mode: (Check error)\n\n");
+			if (NetLoop(TFTPD) < 0)
+				return 1;
+		}
+		else {
+			/* Both firmware are good. Boot from 1st fw. */
+			boot_argv[1] = addr1;
+		}
+
+		if (src && dest && len) {
+			printf("Copy firmware from %x to %x, length %x\n", src, dest, len);
+			r = ra_flash_read(buf_addr, src, len);
+			if (r) {
+				printf("Read firmware from %x, length %x fail. (len %x, r = %d)\n", src, len, r);
+			} else {
+				r = ra_flash_erase_write(buf_addr, dest, len, 0);
+				if (r)
+					printf("Write firmware to %x, length %x fail. (r = %d)\n", dest, len, r);
+			}
+
+			/* If we cannot recover 1st firmware for some reason,
+			 * boot from 2nd firmware instead.
+			 */
+			if (r && dest == CFG_KERN_ADDR) {
+				printf("Switch to 2nd firmware!\n");
+				boot_argv[1] = addr2;
+			}
+		}
+
+		do_bootm(cmdtp, 0, ARRAY_SIZE(boot_argv), boot_argv);
 #else
-		ret = load_asus_firmware(cmdtp, argc, argv);
-#endif	/* CONFIG_DUAL_TRX */
+		if (check_trx(argc, argv) <= 0)
+		{
+			printf(" \nHello!! Enter Recuse Mode: (Check error)\n\n");
+			if (NetLoop(TFTPD) < 0) 
+				return 1;
+		}
+		
+		do_bootm(cmdtp, 0, argc, argv);
+#endif	/* DUAL_TRX */
 	}
-
-	return ret;
+	
+	return 0;
 }
-
-U_BOOT_CMD(
-	tftpd, 1, 1, do_tftpd,
-	"tftpd\t -load the data by tftp protocol\n",
-	NULL
-);
-
+	
+	
+	
 void TftpdStart(void)
 {
-	ptr = (unsigned char*) CONFIG_SYS_LOAD_ADDR;
+	ptr = (unsigned char*) CFG_LOAD_ADDR;
 
 #if defined(CONFIG_NET_MULTI)
 	printf("Using %s device\n", eth_get_name());
 #endif
-	//puts(" \nTFTP from server ");	print_IPaddr(net_server_ip);
-	printf("\nOur IP address is:(%pI4)\nWait for TFTP request...\n", &net_ip);
+	//puts(" \nTFTP from server ");	print_IPaddr(NetServerIP);
+	puts("\nOur IP address is:(");	
+	print_IPaddr(NetOurIP);
+	puts(")\nWait for TFTP request...\n");
 	/* Check if we need to send across this subnet */
-	if (net_gateway.s_addr && net_netmask.s_addr) {
-		struct in_addr OurNet, ServerNet;
-
-		OurNet.s_addr = net_ip.s_addr & net_netmask.s_addr;
-		ServerNet.s_addr = net_server_ip.s_addr & net_netmask.s_addr;
-
-		if (OurNet.s_addr != ServerNet.s_addr)
-			printf("sending through gateway %pI4\n", &net_gateway);
+	if (NetOurGatewayIP && NetOurSubnetMask) 
+	{
+		IPaddr_t OurNet 	= NetOurIP    & NetOurSubnetMask;
+		IPaddr_t ServerNet 	= NetServerIP & NetOurSubnetMask;
+		
+		if (OurNet != ServerNet)
+		{
+			puts("; sending through gateway ");
+			print_IPaddr(NetOurGatewayIP) ;
+		}
 	}
 
 	memset(ptr,0,sizeof(ptr));
 	_tftpd_open();
 }
-
+	
 static void _tftpd_open()
 {
 
 	printf("tftpd open\n");	// tmp test
-	net_set_timeout_handler(TFTPD_TIMEOUT * CONFIG_SYS_HZ * 2, TftpdTimeout);
-	net_set_udp_handler(TftpHandler);
-
+	NetSetTimeout(TIMEOUT * CFG_HZ * 2, TftpdTimeout);
+    	NetSetHandler(TftpHandler);
+	
 	TftpOurPort = PORT_TFTP;
 	TftpTimeoutCount = 0;
 	TftpState = STATE_RRQ;
 	TftpBlock = 0;
-
+	
 	/* zero out server ether in case the server ip has changed */
-	memset(net_server_ethaddr, 0, 6);
+	memset(NetServerEther, 0, 6);
 }
-
-
-static void TftpHandler(uchar * pkt, unsigned dport, struct in_addr sip, unsigned sport, unsigned len)
+	
+	
+static void TftpHandler(uchar * pkt, unsigned dest, unsigned src, unsigned len)
 {
 	ushort proto;
 	volatile ushort *s;
+	int i;
 
-	if (dport != TftpOurPort)
+	if (dest != TftpOurPort) 
 	{
 		return;
 	}
 	/* don't care the packets that donot send to TFTP port */
-
-	if (TftpState != STATE_RRQ && sport != TftpServerPort)
+	
+	if (TftpState != STATE_RRQ && src != TftpServerPort)
 	{
 		return;
 	}
-
+	
 	if (len < 2)
 	{
 		return;
 	}
-
+	
 	len -= 2;
 	/* warning: don't use increment (++) in ntohs() macros!! */
 	s = (ushort*)pkt;
@@ -525,51 +443,62 @@ static void TftpHandler(uchar * pkt, unsigned dport, struct in_addr sip, unsigne
 	{
 	case TFTP_RRQ:
 
-		printf("\n Get read request from:(%pI4)\n", &TempServerIP);
-		net_copy_ip(&net_server_ip,&TempServerIP);
+		printf("\n Get read request from:(");
+		print_IPaddr(TempServerIP);
+		printf(")\n");
+		NetCopyIP(&NetServerIP,&TempServerIP);
 
-		TftpServerPort = sport;
+		TftpServerPort = src;
 		TftpBlock = 1;
-		TftpBlockWrapOffset = 0;
+		TftpBlockWrapOffset = 0;		
 		TftpState = STATE_RRQ;
-
-		if (!memcmp(pkt, asuslink, 13) || !memcmp(pkt, maclink, 13)) {
-			/* it's the firmware transmitting situation */
-			/* here get the IP address in little-endian from the first packet. */
-			NetCopy_LEIP(&net_ip, pkt + 13);
-			printf("Firmware Restoration assigns IP address: %pI4\n", &net_ip);
+		
+		for (i=0; i<13; i++) 
+		{
+			if (*pkt++ != asuslink[i])
+				break;
 		}
-
-                /* Adjust subnetmask if net_ip and net_server_ip are not in the same domain.
-		 * If there are two IP address, in different subnet, are assigned to one network adapter.
-		 *
-		 * Sometimes, IP address of PC may changes, e.g. 169.254.x.y ==> 192.168.1.x.
-		 * But, Firmware Restoration doesn't updates it's IP address and assigns IP address in first subnet to us.
-		 * Below patch guarantees TFTP packst which is used to response ASPSSPACELINK is send to PC.
-		 * But, Firmware Restoration may not be able to send TFTP data packet which contains rescue image to us
-		 * due to those packets are sended to PC's default gateway instead.
-		 */
-		if ((net_ip.s_addr & net_netmask.s_addr) != (net_server_ip.s_addr & net_netmask.s_addr)) {
-			while ( net_netmask.s_addr &&
-				((net_ip.s_addr & net_netmask.s_addr) !=
-				 (net_server_ip.s_addr & net_netmask.s_addr))) {
-                                net_netmask.s_addr <<= 1;
-                        }
-			printf("New netmask: %pI4\n", &net_netmask);
+		if (i==13) 
+		{ /* it's the firmware transmitting situation */
+			/* here get the IP address from the first packet. */
+			NetOurIP = (*pkt++) & 0x000000ff;
+			NetOurIP<<=8;
+			NetOurIP|= (*pkt++) & 0x000000ff;
+			NetOurIP<<=8;
+			NetOurIP|= (*pkt++) & 0x000000ff;
+			NetOurIP<<=8;
+			NetOurIP|= (*pkt++) & 0x000000ff;
 		}
-
+		else
+		{
+			for (i=0; i<13; i++)
+			{
+				if (*pkt++ != maclink[i])
+					break;
+			}
+			if(i==13)
+			{
+				/* here get the IP address from the first packet. */
+				NetOurIP = (*pkt++) & 0x000000ff;
+				NetOurIP<<=8;
+				NetOurIP|= (*pkt++) & 0x000000ff;
+				NetOurIP<<=8;
+				NetOurIP|= (*pkt++) & 0x000000ff;
+				NetOurIP<<=8;
+				NetOurIP|= (*pkt++) & 0x000000ff;
+			}
+		}
+		
 		TftpdSend();//send a vacant Data packet as a ACK
 		break;
-
+		
 	case TFTP_WRQ:
-		TftpServerPort = sport;
+		TftpServerPort = src;
 		TftpBlock = 0;
 		TftpState = STATE_WRQ;
 		TftpdSend();
-		tail = ptr;
-		copysize = 0;
 		break;
-
+		
 	case TFTP_DATA:
 		//printf("case TFTPDATA\n");	// tmp test
 		if (len < 2)
@@ -585,13 +514,13 @@ static void TftpHandler(uchar * pkt, unsigned dport, struct in_addr sip, unsigne
 		if (TftpBlock == 0)
 		{
 			printf("\n\t %lu MB reveived\n\t ", TftpBlockWrapOffset>>20);
-		}
-		else
+		} 
+		else 
 		{
-			if (((TftpBlock - 1) % 10) == 0)
+			if (((TftpBlock - 1) % 10) == 0) 
 			{/* print out progress bar */
 				puts("#");
-			}
+			} 
 			else
 				if ((TftpBlock % (10 * HASHES_PER_LINE)) == 0)
 				{
@@ -599,45 +528,46 @@ static void TftpHandler(uchar * pkt, unsigned dport, struct in_addr sip, unsigne
 				}
 		}
 		if (TftpState == STATE_WRQ)
-		{
+		{		
 			/* first block received */
 			TftpState = STATE_DATA;
-			TftpServerPort = sport;
+			TftpServerPort = src;
 			TftpLastBlock = 0;
 			TftpBlockWrapOffset = 0;
 			printf("\n First block received  \n");
 			//printf("Load Addr is %x\n", ptr);	// tmp test
 			//ptr = 0x80100000;
-
+			
 			if (TftpBlock != 1)
 			{	/* Assertion */
 				printf("\nTFTP error: "
 					"First block is not block 1 (%ld)\n"
 					"Starting again\n\n",
 					TftpBlock);
-				net_start_again();
+				NetStartAgain();
 				break;
 			}
 		}
-
+		
 		if (TftpBlock == TftpLastBlock)
 		{	/* Same block again; ignore it. */
-			printf("\n Same block again; ignore it \n");
+			printf("\n Same block again; ignore it \n"); 
 			break;
 		}
 		TftpLastBlock = TftpBlock;
-		net_set_timeout_handler(TFTPD_TIMEOUT * CONFIG_SYS_HZ, TftpTimeout);
+		NetSetTimeout(TIMEOUT * CFG_HZ, TftpTimeout);
+		
+      		offset = (TftpBlock - 1) * TFTP_BLOCK_SIZE;
+		copysize = offset + len;/* the total length of the data */
 
-		copysize += len;	/* the total length of the data */
-		(void)memcpy(tail, pkt + 2, len);/* store the data part to RAM */
-		tail += len;
-
+		(void)memcpy((void *)(ptr+ offset), pkt+2, len);/* store the data part to RAM */
+		
 		/*
 		*	Acknowledge the block just received, which will prompt
 		*	the Server for the next one.
 		*/
 		TftpdSend();
-
+		
 		if (len < TFTP_BLOCK_SIZE)
 		{
 		/*
@@ -645,26 +575,25 @@ static void TftpHandler(uchar * pkt, unsigned dport, struct in_addr sip, unsigne
 		*/
 			puts("\ndone\n");
 			TftpState = STATE_FINISHACK;
-			net_set_state(NETLOOP_SUCCESS);
+			NetState = NETLOOP_SUCCESS;
 			RAMtoFlash();
 		}
 		break;
-
+		
 	case TFTP_ERROR:
 		printf("\nTFTP error: '%s' (%d)\n",
 			pkt + 2, ntohs(*(ushort *)pkt));
 		puts("Starting again\n\n");
-		net_start_again();
+		NetStartAgain();
 		break;
-
+		
 	default:
 		break;
-
+		
 	}
 }
 
 
-#if !defined(CONFIG_SYS_NO_FLASH)
 void flash_perrormsg (int err)
 {
 	switch (err) {
@@ -699,18 +628,12 @@ void flash_perrormsg (int err)
 		break;
 	}
 }
-#else
-void flash_perrormsg (int err)
-{
-	printf("Flash error code: %d\n", err);
-}
-#endif
 
-#if defined(CONFIG_UBI_SUPPORT)
+#if defined(UBI_SUPPORT)
 /* Program UBI image with or without OOB information to UBI_DEV.  */
 int SolveUBI(void)
 {
-	printf("Solve UBI, ptr=0x%p\n", ptr);
+	printf("Solve UBI, ptr=0x%x\n", ptr);
 	return __SolveUBI(ptr, CFG_UBI_DEV_OFFSET, copysize);
 }
 #endif
@@ -718,18 +641,16 @@ int SolveUBI(void)
 static void RAMtoFlash(void)
 {
 	int i=0, parseflag=0;
-	void *hdr;
 #if !defined(UBOOT_STAGE1)
 	int j=0;
 	uchar mac_temp[7],secretcode[9];
 	uint8_t SCODE[5] = {0x53, 0x43, 0x4F, 0x44, 0x45};
-	char *end;
-	unsigned char *tmp;
+	char *end ,*tmp;
 #endif
 
 	printf("RAMtoFLASH\n");	// tmp test
-	/* Check for the TRX magic. If it's a TRX image, then proceed to flash it. */
-	if (!memcmp(ptr, trx_magic, sizeof(trx_magic)) && (copysize > CFG_MAX_BOOTLOADER_BINARY_SIZE))
+    /* Check for the TRX magic. If it's a TRX image, then proceed to flash it. */
+	if ((*(unsigned long *) (ptr) == TRX_MAGIC) && (copysize > CFG_MAX_BOOTLOADER_BINARY_SIZE))
 	{
 #if defined(UBOOT_STAGE1)
 		printf("not support Firmware in Uboot Stage1 !!!\n");
@@ -741,7 +662,7 @@ static void RAMtoFlash(void)
 		SolveTRX();
 #endif /* UBOOT_STAGE1 */
 	}
-#if defined(CONFIG_UBI_SUPPORT)
+#if defined(UBI_SUPPORT)
 	else if (be32_to_cpu(*(uint32_t *)ptr) == UBI_EC_HDR_MAGIC) {
 		int r;
 
@@ -749,7 +670,7 @@ static void RAMtoFlash(void)
 		printf("Download of 0x%x bytes completed\n", copysize);
 		if ((r = SolveUBI()) != 0) {
 			printf("rescue UBI image failed! (r = %d)\n", r);
-			net_set_state(NETLOOP_FAIL);
+			NetState = NETLOOP_FAIL;
 			TftpState = STATE_FINISHACK;
 			RescueAckFlag = 0x0000;
 			for (i = 0; i < 6; i++)
@@ -769,24 +690,26 @@ static void RAMtoFlash(void)
 #endif
 	else
 	{
-		const char *q;
+		const char __attribute__((aligned(4))) nvram_magic[4];
+		const char *p = &nvram_magic[0], *q;
 		unsigned int magic_offset = 0x2FFF0;
 
 		if (CFG_MAX_BOOTLOADER_BINARY_SIZE > 0x30000)
 			magic_offset = CFG_MAX_BOOTLOADER_BINARY_SIZE - 7;
 
-		printf("Magic number offset: %x\n", magic_offset);
-		q = (char*)(ptr + magic_offset);
+		*((unsigned long*)p) = NVRAM_MAGIC;	/* little-endian only */
+		q = ptr + magic_offset;
 		printf("upgrade boot code\n");	// tmp test
 
 #if defined(UBOOT_STAGE1) || defined(UBOOT_STAGE2)
-		if (copysize > 0 && copysize <= CFG_BOOTSTAGE1_SIZE && !memcmp(ptr, trx_magic))	// uboot Stage1
+		if (copysize > 0 && copysize <= CFG_BOOTSTAGE1_SIZE && *(unsigned long *) (ptr) == TRX_MAGIC)	// uboot Stage1
 		{
 			ulong addr = (ulong)ptr, len = copysize;
 
 			printf(" Download of 0x%x bytes completed\n", copysize);
 			printf("Write boot Stage1 binary to FLASH \n");
-			rc = program_bootloader(addr, len);
+			ranand_set_sbb_max_addr(0);
+			rc = ra_flash_erase_write((uchar*) addr, CFG_FLASH_BASE, len, 1);
 			parseflag = 5;	//avoid to write
 		}
 		else
@@ -796,34 +719,33 @@ static void RAMtoFlash(void)
 			/* ptr + magic_offset may not aligned to 4-bytes boundary.
 			 * use char pointer to access it instead.
 			 */
-			if (copysize >= (magic_offset+4) &&
-				!memcmp(q, nvram_magic, sizeof(nvram_magic)) &&
-				memcmp(ptr, nvram_magic_mac0, sizeof(nvram_magic_mac0)) &&
-				memcmp(ptr, nvram_magic_mac1, sizeof(nvram_magic_mac1)) &&
-				memcmp(ptr, nvram_magic_rdom, sizeof(nvram_magic_rdom)) &&
-				memcmp(ptr, nvram_magic_asus, sizeof(nvram_magic_asus)))
+			if (copysize >= (magic_offset+4) && (p[0] == q[0] && p[1] == q[1] && p[2] == q[2] && p[3] == q[3])
+				&& (*(unsigned long *) (ptr) != NVRAM_MAGIC_MAC0)
+				&& (*(unsigned long *) (ptr) != NVRAM_MAGIC_MAC1)
+				&& (*(unsigned long *) (ptr) != NVRAM_MAGIC_RDOM )
+				&& (*(unsigned long *) (ptr) != NVRAM_MAGIC_ASUS ))
 			{
 				printf(" Download of 0x%x bytes completed\n", copysize);
 				printf("Write bootloader binary to FLASH \n");
 				parseflag = 1;
 			}
 #if ! defined(UBOOT_STAGE1)
-			else if (!memcmp(ptr, nvram_magic_mac0, sizeof(nvram_magic_mac0)))
+			else if( *(unsigned long *) (ptr) == NVRAM_MAGIC_MAC0 )
 			{
 				printf("  Download of 0x%x bytes completed\n", copysize);
-				memset(MAC0, 0, sizeof(MAC0));
 				for (i=0; i<17; i++)
 					MAC0[i] = ptr[4+i];
-
+				MAC0[i]='\0';
+				
 				i = i + 4;
 				/* Debug message */
-				if ((ptr[i]==SCODE[0])
-					&&(ptr[i+1]== SCODE[1])
-					&&(ptr[i+2]== SCODE[2])
-					&&(ptr[i+3]== SCODE[3])
+				if ((ptr[i]==SCODE[0]) 
+					&&(ptr[i+1]== SCODE[1]) 
+					&&(ptr[i+2]== SCODE[2]) 
+					&&(ptr[i+3]== SCODE[3]) 
 					&&(ptr[i+4]== SCODE[4]))
 				{
-					for (i=26,j=0; i<34; i++)
+					for (i=26,j=0; i<34; i++) 
 					{
 						secretcode[j] = ptr[i];
 						printf("secretcode[%d]=%x, ptr[%d]=%x\n", j, secretcode[j], i, ptr[i]);
@@ -837,113 +759,157 @@ static void RAMtoFlash(void)
 				tmp=MAC0;
 				for (i=0; i<6; i++)
 				{
-					mac_temp[i] = tmp ? simple_strtoul((char*) tmp, &end, 16) : 0;
+					mac_temp[i] = tmp ? simple_strtoul(tmp, &end, 16) : 0;
 					if (tmp)
-						tmp= (uchar*) ((*end) ? end+1 : end);
+						tmp= (*end) ? end+1 : end;
 				}
 				mac_temp[i] = '\0';
-
+				
 				printf("Write MAC0 = %s  to FLASH \n", MAC0);
 				MAC_FLAG=1;
 				rc = replace(0x4, mac_temp, 7);
-				sprintf((char*) nvramcmd, "nvram set et0macaddr=%s", (char*) MAC0);
+				sprintf(nvramcmd, "nvram set et0macaddr=%s", MAC0);
 				printf("%s\n", nvramcmd);
-
+				
 				parseflag = 2;
 			}
-			else if (!memcmp(ptr, nvram_magic_rdom, sizeof(nvram_magic_rdom)))
+			else if ( *(unsigned long *) (ptr) == NVRAM_MAGIC_RDOM ) 
 			{
 				for (i=0; i<6; i++)
 					RDOM[i] = ptr[8+i];
 				RDOM[i] = '\0';
 				rc = replace(0x4e, RDOM, 7);
 				printf("Write RDOM = %s  to FLASH \n", RDOM);
-				sprintf((char*) nvramcmd, "nvram set regulation_domain=%s", (char*) RDOM);
+                		sprintf(nvramcmd, "nvram set regulation_domain=%s", RDOM);
 				printf("%s\n", nvramcmd);
 				parseflag = 3;
 			}
-			else if (!memcmp(ptr, nvram_magic_asus, sizeof(nvram_magic_asus)))
+			else if (*(unsigned long *)(ptr) == NVRAM_MAGIC_ASUS) 
 			{
-				memset(ASUS, 0, sizeof(ASUS));
 				for (i=0; i<23; i++)
 					ASUS[i] = ptr[4+i];
-				memset(MAC0, 0, sizeof(MAC0));
+				ASUS[i] = '\0';
 				for (i=0; i<17; i++)
 					MAC0[i] = ASUS[i];
-				memset(RDOM, 0, sizeof(RDOM));
+				MAC0[i]  = '\0';
 				rc = replace(0x4, mac_temp, 7);
 				for (i=0; i<6; i++)
 					RDOM[i] = ASUS[17+i];
-				printf("Write MAC0 = %s  to FLASH \n", (char*) MAC0);
-				sprintf((char*) nvramcmd, "nvram set et0macaddr=%s", (char*) MAC0);
+				RDOM[i] = '\0';
+				printf("Write MAC0 = %s  to FLASH \n", MAC0);
+				sprintf(nvramcmd, "nvram set et0macaddr=%s", MAC0);
 				printf("%s\n", nvramcmd);
 				rc = replace(0x4e, RDOM, 7);
 				printf("Write RDOM = %s  to FLASH \n", RDOM);
-				sprintf((char*) nvramcmd, "nvram set regulation_domain=%s", (char*) RDOM);
+				sprintf(nvramcmd, "nvram set regulation_domain=%s", RDOM);
 				printf("%s\n", nvramcmd);
 				parseflag = 4;
 			}
 #endif	/* ! UBOOT_STAGE1 */
-			else
+			else 
 			{
 				parseflag = -1;
-				printf("Download of 0x%x bytes completed\n", copysize);
+				printf("Download of 0x%x bytes completed\n", copysize);		
 				printf("Warning, Bad Magic word!!\n");
-				net_set_state(STATE_BAD_MAGIC);
+				NetState=STATE_BAD_MAGIC;
 				TftpdSend();
 				copysize = 0;
 			}
-
+			
 		}
 		else if (copysize > CFG_MAX_BOOTLOADER_BINARY_SIZE)
 		{
 			parseflag = 0;
 			printf("    Download of 0x%x bytes completed\n", copysize);
+			printf("Write kernel and filesystem binary to FLASH (0xbfc30000)\n");
 		}
-		else
+		else 
 		{
 			parseflag = -1;
 			copysize = 0;
 			printf("Downloading image time out\n");
 		}
-
-
-		if (copysize == 0)
+		
+		
+		if (copysize == 0) 
 			return;    /* 0 bytes, don't flash */
-
+		
 		if (parseflag != 0)
 			copysize = CFG_MAX_BOOTLOADER_BINARY_SIZE;
+		
+		if (parseflag == 1)
+		{
+			char *argv[2];
+			char buf[16];
 
-		if (parseflag == 1 && memcmp(ptr, trx_magic, sizeof(trx_magic))) {
-			printf("Not uboot trx image!\n");
-			parseflag = -1;
-			rc = -1;
+			sprintf(buf, "0x%08x", ptr);
+			argv[0] = NULL;
+			argv[1] = buf;
+			if((rc = check_trx(2, argv)) <= 0)
+			{
+				printf("# image checksum error #\n");
+				parseflag = -1;
+			}
 		}
-		/* skip .trx header */
-		hdr = (void*) (ptr + sizeof(image_header_t));
-		copysize -= sizeof(image_header_t);
-		if (parseflag == 1 && genimg_get_format(hdr) != IMAGE_FORMAT_FIT) {
-			puts("Unknown uboot FIT image format!\n");
-			parseflag = -1;
-			rc = -1;
+
+		printf("  BootLoader Programming...\n");
+		
+		if (parseflag == 1)
+		{
+			ulong addr = (ulong)ptr, len = copysize;
+
+#if defined(CFG_ENV_IS_IN_NAND)
+			/* NAND boot use UIMAGE. Don't skip UIMAGE header. */
+#elif defined(CFG_ENV_IS_IN_SPI)
+			addr += 0x40;
+			len -= 0x40;
+#else	/* CFG_ENV_IS_IN_FLASH */
+#ifdef ASUS_EAN66
+			addr += 0x40;
+			len -= 0x40;
+#endif
+#endif
+
+		        printf("copy imge to sdram, addr = 0x%x len = 0x%x\n", ptr, len);
+#if defined(CFG_ENV_IS_IN_NAND) || defined(CFG_ENV_IS_IN_SPI)
+#if defined(UBOOT_STAGE1) || defined(UBOOT_STAGE2)
+			ranand_write_stage2(addr, len);
+			rc = 0;
+#else
+			ranand_set_sbb_max_addr(CFG_BOOTLOADER_SIZE);
+			rc = ra_flash_erase_write((uchar*) addr, CFG_FLASH_BASE, len, 1);
+			ranand_set_sbb_max_addr(0);
+#endif /* UBOOT_STAGE1 */
+#else
+#ifdef ASUS_EAN66
+			printf("\n Erase Uboot block !!\n");
+			rc = ra_flash_erase_write((uchar*) addr, CFG_FLASH_BASE, len, 1);
+			printf("@ done @ \n");
+#else			
+#warning		FIXME: rewrite below code to new flash wrapper function.
+			flash_sect_protect(0, 0xBF000000, 0xBF02FFFF);	// disable for tmp
+			printf("\n Erase Uboot block !!\n From 0xBF000000 To 0xBF02FFFF\n");
+			flash_sect_erase(0xBF000000, 0xBF02FFFF);		// disable for tmp
+			rc = flash_write((uchar *)(ptr), (ulong)0xBF000000, copysize);
+			flash_sect_protect(1, 0xBF000000, 0xBF02FFFF);	// disable for tmp
+#endif
+#endif
 		}
-
-		printf("parseflag %d\n", parseflag);
-		if (parseflag == 1 && (rc = program_bootloader((ulong)hdr, copysize)) != 0)
-			parseflag = -1;
-
-		if (rc) {
+		
+		if (rc)
+		{
 			printf("rescue failed!\n");
 			flash_perrormsg(rc);
-			net_set_state(NETLOOP_FAIL);
+			NetState = NETLOOP_FAIL; 
 			/* Network loop state */
 			TftpState = STATE_FINISHACK;
 			RescueAckFlag= 0x0000;
 			for (i=0; i<6; i++)
 				TftpdSend();
-			return;
+			return;			
 		}
-		else {
+		else
+		{
 			printf("done. %d bytes written\n",copysize);
 			TftpState = STATE_FINISHACK;
 			RescueAckFlag= 0x0001;
@@ -952,6 +918,9 @@ static void RAMtoFlash(void)
 			if (parseflag != 0)
 			{
 				printf("SYSTEM RESET \n\n");
+				//NetCopyIP(&NetOurIP,&((IPaddr_t)(0x0101A8C0)));
+				NetOurIP=(IPaddr_t)0x0101A8C0;
+				//printf("\nTempOurIP=%x",(ulong)NetOurIP);
 				udelay(500);
 				do_reset(NULL, 0, 0, NULL);
 			}
@@ -964,65 +933,95 @@ static void RAMtoFlash(void)
 static void SolveTRX(void)
 {
 	int  i = 0;
-	int rc = 0;
+	int rrc = 0;
 	ulong count = 0;
 	int e_end = 0;
-	int reset = 0;
 
-	printf("Solve TRX, ptr=0x%x\n", (uint) ptr);
+	printf("Solve TRX, ptr=0x%x\n", ptr);
 	load_addr = (unsigned long)ptr;
-	if (check_trx(0, NULL) <= 0) {
-		rc = reset = 1;
-		printf("Check trx error!\n\n");
+	if (check_trx(0, NULL) <= 0)
+	{
+		printf("Check trx error! SYSTEM RESET!!!\n\n");
+		udelay(500);
+		do_reset (NULL, 0, 0, NULL);
 	}
-	else {
+	else
+	{
 		count = copysize;
-
-		if (count == 0) {
+		
+		if (count == 0) 
+		{
 			puts ("Zero length ???\n");
 			return;
 		}
-
+		
+		//puts ("Copy to Flash... ");
+		// erase linux
 		e_end = CFG_KERN_ADDR + count;
+		printf("first e_end is %x\n", e_end);	// tmp test
+		#if 0	// disable for tmp
+                if (0 != get_addr_boundary(&e_end))
+		{
+		    printf("get addr boundary err!\n");
+                    return;
+		}
+		#endif
 
-		printf("\n Erase kernel block !!\n From %x To %x (%lu/h:%lx)\n",
+#if defined(CFG_ENV_IS_IN_NAND) || defined(CFG_ENV_IS_IN_SPI)
+		printf("\n Erase kernel block !!\n From %x To %x (%d/h:%x)\n",
 			CFG_KERN_ADDR, e_end, count, count);
 		rc = ra_flash_erase_write(ptr, CFG_KERN_ADDR, count, 0);
-#if defined(CONFIG_DUAL_TRX)
+#if defined(DUAL_TRX)
 		if (rc)
-			printf("Write 1st firmware fail. (r = %d)\n", rc);
-		rc = ra_flash_erase_write(ptr, cfg_kern2_addr, count, 0);
+			printf("Write 1st firmware fail. (r = %d)\n");
+		rc = ra_flash_erase_write(ptr, CFG_KERN2_ADDR, count, 0);
 		if (rc)
-			printf("Write 2nd firmware fail. (r = %d)\n", rc);
+			printf("Write 2nd firmware fail. (r = %d)\n");
 #else
 		if (rc)
-			printf("Write firmware fail. (r = %d)\n", rc);
+			printf("Write firmware fail. (r = %d)\n");
 #endif
-	}
+#else
+#ifdef ASUS_EAN66
+		printf("Erase linux kernel block !! From 0x%X To 0x%X\n", CFG_KERN_ADDR, e_end);
+		rc = ra_flash_erase_write(ptr, CFG_KERN_ADDR, count, 0);
+#else		
+#warning	FIXME: rewrite below code to new flash wrapper function.
+		flash_sect_protect(0, 0xbc450000, 0xbc7fffff);	// disable for tmp
 
-	if (rc) {
-		printf("rescue failed! (%d)\n", rc);
-		net_set_state(NETLOOP_FAIL);
-		TftpState = STATE_FINISHACK;
-		RescueAckFlag= 0x0000;
-		for (i=0; i<6; i++)
-			TftpdSend();
-	}
-	else {
-		printf("done. %lu bytes written\n", count);
-		TftpState = STATE_FINISHACK;
-		RescueAckFlag= 0x0001;
-		for (i=0; i<6; i++)
-			TftpdSend();
-		reset = 1;
-	}
+		flash_sect_erase(CFG_KERN_ADDR, e_end);	// disable for tmp
+		printf ("\n Copy %d bytes to Flash... ", count);		
+		rrc = flash_write((uchar *)ptr, CFG_KERN_ADDR, count);	// disable for tmp
 
-	if (reset) {
-		printf("\nSYSTEM RESET!!!\n\n");
-		udelay(500);
-		do_reset(NULL, 0, 0, NULL);
+		flash_sect_protect(1, 0xbc450000, 0xbc7fffff);	// disable for tmp
+#endif
+#endif
+		
+		if (rrc) 
+		{
+			printf("rescue failed!\n");
+			flash_perrormsg(rrc);
+			NetState = NETLOOP_FAIL;
+			TftpState = STATE_FINISHACK;
+			RescueAckFlag= 0x0000;
+			for (i=0; i<6; i++)
+				TftpdSend();
+			return;
+		}
+		else
+		{
+			printf("done. %d bytes written\n", count);
+			TftpState = STATE_FINISHACK;
+			RescueAckFlag= 0x0001;
+			for (i=0; i<6; i++)
+				TftpdSend();
+			printf("\nRT2880 SYSTEM RESET!!!\n\n");
+            udelay(500);
+			do_reset(NULL, 0, 0, NULL);
+			return;
+		}
 	}
 }
 #endif /* ! UBOOT_STAGE1 */
 
-#endif	/* CONFIG_ASUS_PRODUCT */
+#endif

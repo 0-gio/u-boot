@@ -1,72 +1,156 @@
 #
-# SPDX-License-Identifier:	GPL-2.0+
+# (C) Copyright 2000-2004
+# Wolfgang Denk, DENX Software Engineering, wd@denx.de.
+#
+# See file CREDITS for list of people who contributed to this
+# project.
+#
+# This program is free software; you can redistribute it and/or
+# modify it under the terms of the GNU General Public License as
+# published by the Free Software Foundation; either version 2 of
+# the License, or (at your option) any later version.
+#
+# This program is distributed in the hope that it will be useful,
+# but WITHOUT ANY WARRANTY; without even the implied warranty of
+# MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.	See the
+# GNU General Public License for more details.
+#
+# You should have received a copy of the GNU General Public License
+# along with this program; if not, write to the Free Software
+# Foundation, Inc., 59 Temple Place, Suite 330, Boston,
+# MA 02111-1307 USA
 #
 
-obj-$(CONFIG_$(SPL_)DM)		+= core/
-obj-$(CONFIG_$(SPL_)CLK)	+= clk/
-obj-$(CONFIG_$(SPL_)LED)	+= led/
-obj-$(CONFIG_$(SPL_)PINCTRL)	+= pinctrl/
-obj-$(CONFIG_$(SPL_)RAM)	+= ram/
+include $(TOPDIR)/config.mk
 
-ifdef CONFIG_SPL_BUILD
+# CFLAGS += -DET_DEBUG -DDEBUG
 
-obj-$(CONFIG_SPL_I2C_SUPPORT) += i2c/
-obj-$(CONFIG_SPL_GPIO_SUPPORT) += gpio/
-obj-$(CONFIG_SPL_MMC_SUPPORT) += mmc/
-obj-$(CONFIG_SPL_MPC8XXX_INIT_DDR_SUPPORT) += ddr/fsl/
-obj-$(CONFIG_SYS_MVEBU_DDR_A38X) += ddr/marvell/a38x/
-obj-$(CONFIG_SYS_MVEBU_DDR_AXP) += ddr/marvell/axp/
-obj-$(CONFIG_ALTERA_SDRAM) += ddr/altera/
-obj-$(CONFIG_SPL_SERIAL_SUPPORT) += serial/
-obj-$(CONFIG_SPL_SPI_FLASH_SUPPORT) += mtd/spi/
-obj-$(CONFIG_SPL_SPI_SUPPORT) += spi/
-obj-$(CONFIG_SPL_POWER_SUPPORT) += power/ power/pmic/
-obj-$(CONFIG_SPL_POWER_SUPPORT) += power/regulator/
-obj-$(CONFIG_SPL_MTD_SUPPORT) += mtd/
-obj-$(CONFIG_SPL_NAND_SUPPORT) += mtd/nand/
-obj-$(CONFIG_SPL_DRIVERS_MISC_SUPPORT) += misc/
-obj-$(CONFIG_SPL_ONENAND_SUPPORT) += mtd/onenand/
-obj-$(CONFIG_SPL_DMA_SUPPORT) += dma/
-obj-$(CONFIG_SPL_ETH_SUPPORT) += net/
-obj-$(CONFIG_SPL_ETH_SUPPORT) += net/phy/
-obj-$(CONFIG_SPL_USBETH_SUPPORT) += net/phy/
-obj-$(CONFIG_SPL_MUSB_NEW_SUPPORT) += usb/musb-new/
-obj-$(CONFIG_SPL_USBETH_SUPPORT) += usb/gadget/
-obj-$(CONFIG_SPL_WATCHDOG_SUPPORT) += watchdog/
-obj-$(CONFIG_SPL_USB_HOST_SUPPORT) += usb/host/
-obj-$(CONFIG_OMAP_USB_PHY) += usb/phy/
-obj-$(CONFIG_SPL_SATA_SUPPORT) += block/
+LIB	= libdrivers.a
 
-else
+OBJS	= rt2880_eth.o #i2c_drv.o
 
-obj-y += adc/
-obj-$(CONFIG_DM_DEMO) += demo/
-obj-$(CONFIG_BIOSEMU) += bios_emulator/
-obj-y += block/
-obj-$(CONFIG_BOOTCOUNT_LIMIT) += bootcount/
-obj-$(CONFIG_QCA_COMMON) += clk/
-obj-$(CONFIG_CPU) += cpu/
-obj-y += crypto/
-obj-$(CONFIG_FPGA) += fpga/
-obj-y += hwmon/
-obj-y += misc/
-obj-y += pcmcia/
-obj-y += dfu/
-obj-y += rtc/
-obj-y += sound/
-obj-y += timer/
-obj-y += tpm/
-obj-y += twserial/
-obj-y += video/
-obj-y += watchdog/
-obj-$(CONFIG_QE) += qe/
-obj-$(CONFIG_U_QE) += qe/
-obj-y += memory/
-obj-y += pwm/
-obj-y += input/
-# SOC specific infrastructure drivers.
-obj-y += soc/
-obj-$(CONFIG_REMOTEPROC) += remoteproc/
-obj-y += thermal/
-
+ifeq ($(RALINK_MDIO_ACCESS_FUN),ON)
+OBJS	+= mii_mgr.o
 endif
+
+ifeq ($(CFG_ENV_IS), IN_FLASH)
+OBJS	+= spi_drv.o 
+endif
+
+ifeq ($(CFG_ENV_IS), IN_SPI)
+ ifeq ($(RT6855A_MP), y)
+ OBJS	+= spi_rt6855A_flash.o 
+ else
+ ifeq ($(MT7621_MP), y)
+ OBJS	+= spi_rt6855A_flash.o 
+ else
+ ifeq ($(MT7628_MP), y)
+ OBJS	+= spi_rt6855A_flash.o 
+ else
+ OBJS	+= spi_flash.o 
+ endif
+ endif
+ endif
+ ifeq ($(RT3883_MP), y)
+ OBJS	+= spi_drv.o 
+ endif
+endif
+
+ifeq ($(CFG_ENV_IS), IN_NAND)
+ ifeq ($(MT7621_MP), y)
+	OBJS    += nand/mtk_nand.o nand/bmt.o nand/nand_base.o nand/nand_ids.o
+ else
+OBJS	+= nand_flash.o 
+ endif
+ ifeq ($(RT3883_MP), y)
+ OBJS	+= spi_drv.o 
+ endif
+endif
+
+ifeq ($(NAND_SUPPORT),y)
+OBJS	+= nand_flash.o
+endif
+
+ifeq ($(NAND_FLASH_BMT_MTK),y)
+OBJS += bmt.o
+endif
+
+ifeq ($(SWITCH_CHIP_RTL8367RB),y)
+SWITCH_DIR := RTL8367RB_API_Driver_V1.2.12-20140609
+
+CFLAGS += -D_LITTLE_ENDIAN -I$(TOPDIR)/include/$(SWITCH_DIR)/
+#CFLAGS += -DDSL_ENABLE_ALL_RTK_FUNC
+
+OBJS += $(SWITCH_DIR)/smi.o $(SWITCH_DIR)/myrtk.o
+
+OBJS += $(SWITCH_DIR)/rtk_api.o
+OBJS += $(SWITCH_DIR)/rtl8367b_asicdrv.o
+OBJS += $(SWITCH_DIR)/rtl8367b_asicdrv_acl.o
+OBJS += $(SWITCH_DIR)/rtl8367b_asicdrv_cputag.o
+OBJS += $(SWITCH_DIR)/rtl8367b_asicdrv_dot1x.o
+OBJS += $(SWITCH_DIR)/rtl8367b_asicdrv_eee.o
+#OBJS += $(SWITCH_DIR)/rtl8370_asicdrv_eeelldp.o
+OBJS += $(SWITCH_DIR)/rtl8367b_asicdrv_fc.o
+OBJS += $(SWITCH_DIR)/rtl8367b_asicdrv_green.o
+OBJS += $(SWITCH_DIR)/rtl8367b_asicdrv_igmp.o
+OBJS += $(SWITCH_DIR)/rtl8367b_asicdrv_inbwctrl.o
+OBJS += $(SWITCH_DIR)/rtl8367b_asicdrv_interrupt.o
+OBJS += $(SWITCH_DIR)/rtl8367b_asicdrv_hsb.o
+OBJS += $(SWITCH_DIR)/rtl8367b_asicdrv_led.o
+OBJS += $(SWITCH_DIR)/rtl8367b_asicdrv_lut.o
+OBJS += $(SWITCH_DIR)/rtl8367b_asicdrv_meter.o
+OBJS += $(SWITCH_DIR)/rtl8367b_asicdrv_mib.o
+OBJS += $(SWITCH_DIR)/rtl8367b_asicdrv_mirror.o
+OBJS += $(SWITCH_DIR)/rtl8367b_asicdrv_misc.o
+#OBJS += $(SWITCH_DIR)/rtl8370_asicdrv_oam.o
+OBJS += $(SWITCH_DIR)/rtl8367b_asicdrv_phy.o
+OBJS += $(SWITCH_DIR)/rtl8367b_asicdrv_port.o
+OBJS += $(SWITCH_DIR)/rtl8367b_asicdrv_portIsolation.o
+OBJS += $(SWITCH_DIR)/rtl8367b_asicdrv_qos.o
+#OBJS += $(SWITCH_DIR)/rtl8370_asicdrv_rldp.o
+OBJS += $(SWITCH_DIR)/rtl8367b_asicdrv_rma.o
+#OBJS += $(SWITCH_DIR)/rtl8370_asicdrv_rrcp.o
+OBJS += $(SWITCH_DIR)/rtl8367b_asicdrv_scheduling.o
+#OBJS += $(SWITCH_DIR)/rtl8370_asicdrv_specialCongest.o
+OBJS += $(SWITCH_DIR)/rtl8367b_asicdrv_storm.o
+OBJS += $(SWITCH_DIR)/rtl8367b_asicdrv_svlan.o
+OBJS += $(SWITCH_DIR)/rtl8367b_asicdrv_trunking.o
+OBJS += $(SWITCH_DIR)/rtl8367b_asicdrv_unknownMulticast.o
+OBJS += $(SWITCH_DIR)/rtl8367b_asicdrv_vlan.o
+OBJS += $(SWITCH_DIR)/rtl8367b_asicdrv_eav.o
+endif
+
+ifeq ($(MTK_XHCI), ON)
+OBJS	+= usb/host/xhci.o usb/host/xhci-mem.o usb/host/xhci-ring.o usb/host/xhci-mtk.o usb/host/xhci-mtk-power.o usb/host/xhci-mtk-scheduler.o usb/host/mtk-phy.o usb/host/mtk-phy-ahb.o usb/host/mtk-phy-7621.o
+endif
+
+ifeq ($(RALINK_OHCI), ON)
+OBJS	+= ohci-hcd.o
+endif
+
+ifeq ($(RALINK_EHCI), ON)
+OBJS	+= ehci-hcd.o ehci-ra.o
+endif
+ 
+ifeq ($(RALINK_EPHY_TESTER), ON)
+OBJS   += phy_val.o 
+endif
+ifeq ($(MTK_MSDC), ON)
+OBJS	+= msdc/mmc_core.o msdc/mmc_test.o msdc/msdc.o msdc/msdc_cust.o msdc/ts_msdc.o
+endif
+
+OBJS += flash_wrapper.o
+
+all:	$(LIB)
+
+$(LIB): $(OBJS)
+	$(AR) crv $@ $(OBJS)
+
+#########################################################################
+
+.depend:	Makefile $(OBJS:.o=.c)
+		$(CC) -M $(CFLAGS) $(OBJS:.o=.c) > $@
+
+sinclude .depend
+
+#########################################################################

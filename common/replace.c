@@ -3,9 +3,9 @@
 *	This file includes a function that is used to replace the 
 *	values in RF buffer.
 *
-*	return rc
-*	=0:	replace successful
-*	!=0:	fail
+*	return rc 	=0: replace successful
+*						 !=0:	fail	
+							
 *
 **********************************************************/
 
@@ -100,45 +100,56 @@ U_BOOT_CMD(
 );
 #endif	/* DEBUG_FACTORY_RW */
 
-/* Check bootloader version number
- * @return:
- * 	1:	match.
- * 	0:	different.
- */
+
+extern const char *model, *blver, *bl_stage;
+
 int chkVer(void)
 {
 	uchar rfbuf[4];
+#if defined(ASUS_RPAC87) || defined(ASUS_RTAC85U) || defined(ASUS_RTN800HP)
+	ulong addr = 0xff7a;	// 4 bytes
+#else
+	ulong addr = 0x18a;
+#endif
 
-	memset(rfbuf, 0x0, sizeof(rfbuf));
-	ra_factory_read(rfbuf, OFFSET_BOOT_VER, 4);
+	memset(rfbuf, 0x0, 4);
+	ra_factory_read(rfbuf, addr, 4);
         printf("\n%s bootloader%s version: %c.%c.%c.%c\n", model, bl_stage, blver[0], blver[1], blver[2], blver[3]);
 
-	if (!memcmp(rfbuf, blver, sizeof(rfbuf)))
+	if((rfbuf[0] == blver[0]) && (rfbuf[1] == blver[1]) && (rfbuf[2] == blver[2]) && (rfbuf[3] == blver[3]))
+	{
 		return 1;
-
-	return 0;
+	}
+	else
+	{
+		return 0;
+	}
 }
 
-/* Check whether MAC address is valid or not.
- * @return:
- * 	0:	valid
- *     -1:	multicast MAC address
- *     -2:	empty MAC address
- */
 int chkMAC(void)
-{
-	uchar p[6];
-	uchar empty_mac[6] = { 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF };
+{	
+	uchar rfbuf[0x06];
+#if defined(ASUS_RTN14U)// LAN & 2.4G MAC
+	ulong addr = 0x4; // Change to first block
+#else
+	ulong addr = 0x4;
+#endif
 
-	ra_factory_read(p, RAMAC0_OFFSET, 6);
+	memset(rfbuf, 0, 0x06);
+	ra_factory_read(rfbuf, addr, 6);
 
-	printf("MAC Address: %02X:%02X:%02X:%02X:%02X:%02X\n", p[0], p[1], p[2], p[3], p[4], p[5]);
-	if (!memcmp(p, empty_mac, sizeof(p))) {
+	printf("MAC Address: %02X:%02X:%02X:%02X:%02X:%02X\n",
+		(unsigned char)rfbuf[0],(unsigned char)rfbuf[1],(unsigned char)rfbuf[2],
+		(unsigned char)rfbuf[3],(unsigned char)rfbuf[4],(unsigned char)rfbuf[5]);
+
+	if((rfbuf[0] == 0xff) && (rfbuf[1] == 0xff) && (rfbuf[2] == 0xff) && (rfbuf[3] == 0xff) && (rfbuf[4] == 0xff) && (rfbuf[5] == 0xff))
+	{
 		printf("\ninvalid mac ff:ff:ff:ff:ff:ff\n");
 		return -2;
 	}
 
-	if (p[0] & 0x01) {
+	if(rfbuf[0] & 0x01)
+	{
 		printf("\nerr mac with head 01\n");
 		return -1;
 	}
